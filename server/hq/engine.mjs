@@ -16,7 +16,7 @@ import { LIBRARIAN_POSITION, canDelegate, companyCto, ticketPlans, effectiveTick
 import { MODEL_ALIASES } from './catalog.mjs';
 import { createDriveBridge } from './drive.mjs';
 import { createDesk } from './desk.mjs';
-import { normalizeUsage, isOut, kindOrder, TIGHT_PCT, pickBackup, budgetBrief, projectKinds } from './budget.mjs';
+import { normalizeUsage, quotaPool, isOut, kindOrder, TIGHT_PCT, pickBackup, budgetBrief, projectKinds } from './budget.mjs';
 import { backgroundVerify } from './verify-background.mjs';
 import { reserveVerify, releaseVerify } from './verify.mjs';
 import { normalizeScope, reservationScope, scopesOverlap, relatedRoots } from './lanes.mjs';
@@ -74,7 +74,7 @@ async function drainGroup(pid) {
 export function createEngine({ store, dataDir, port, emitHook = () => {}, log = console, usage = () => null,
   watchdog = {}, gitOps: G = git, platform = process.platform, windows = { spawn: spawnWindowsJob, inspect: inspectWindowsJob },
   now = Date.now, workflow = {} }) {
-  // hạn mức của 3 tài khoản CLI (văn phòng đọc), và các CLI vừa báo hết hạn mức: kind -> đến khi nào
+  // Mốc đặt lại do CLI báo, theo nhóm hạn mức của model trong lượt chạy.
   const outMarks = {};
   const budget = () => normalizeUsage(usage());
   const db = () => store.db;
@@ -236,7 +236,12 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     return lane.projectId !== other.projectId || scopesOverlap(lane.scope, other.scope);
   }
   const memberFor = (projectId, agentId) => rosterFor(projectId).find((a) => a.id === agentId);
-  const hasQuota = (agent, limits = budget()) => !isOut(limits, outMarks, agent.kind, now());
+  const hasQuota = (agent, limits = budget()) => !isOut(limits, outMarks, agent, now());
+  function markOut(agent, resetsAt) {
+    const pool = quotaPool(agent);
+    const until = resetsAt || budget()[pool]?.until || now() + 60 * 60e3;
+    outMarks[pool] = Math.max(outMarks[pool] || 0, until);
+  }
   const hasCLI = agent => Boolean(resolveBin(agent.kind, db().settings));
 
   // ---------- ticket ----------
@@ -412,7 +417,8 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     !a.standby && (PEER_ROLES.has(a.role) || (a.perms?.review && !['lead', 'cto'].includes(a.role))) :
     a.perms?.review && !ROLES[a.role]?.readOnly);
   function pickReviewer(t) {
-    const cands = rosterFor(t.projectId).filter((a) => canReview(a, t) && !isOut(budget(), outMarks, a.kind) && resolveBin(a.kind, db().settings));
+    const limits = budget();
+    const cands = rosterFor(t.projectId).filter((a) => canReview(a, t) && hasQuota(a, limits) && hasCLI(a));
     const parentLead = t.parentId && store.ticket(t.parentId)?.assignee;
     const assignee = memberFor(t.projectId, t.assignee);
     return cands.find((a) => a.role === 'reviewer') || cands.find((a) => a.id === parentLead) ||
@@ -718,7 +724,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       warn(reason) { note(t, 'hệ thống', 'B1 · chậm · ' + reason, 'warning'); store.save(); },
       stop() {
         if (run.stopReason.cause === 'quota' && !L.quotaRejected) {
-          outMarks[agent.kind] = Math.max(outMarks[agent.kind] || 0, budget()[agent.kind]?.until || now() + 60 * 60e3);
+          markOut(agent);
         }
         if (!L.finishing || L.background) stopRun(runId);
         store.save();
@@ -731,8 +737,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       if (e.t === 'tool') { run.tools++; L.lastTool = e.name; tail(`🔧 ${e.name} ${JSON.stringify(e.input || {}).slice(0, 200)}`); hook('PreToolUse', { tool_name: e.name, tool_input: e.input || {} }); }
       if (e.t === 'toolDone' && L.lastTool) hook('PostToolUse', { tool_name: L.lastTool, tool_input: {}, tool_response: {} });
       if (e.t === 'quota') {
-        const until = e.resetsAt || now() + 60 * 60e3;
-        outMarks[agent.kind] = Math.max(outMarks[agent.kind] || 0, until);
+        markOut(agent, e.resetsAt);
         if (e.rejected) L.quotaRejected = true;
       }
       if (e.t === 'result') {
@@ -894,7 +899,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     }
     const usage = budget(), order = kindOrder(db().settings);
     const skill = role => ['dev', 'backend'].includes(role) ? 'server' : role;
-    const score = a => Number(usage[a.kind]?.pct >= TIGHT_PCT) * 100 +
+    const score = a => Number(usage[quotaPool(a)]?.pct >= TIGHT_PCT) * 100 +
       Number(runningFor(a.id) >= (a.maxParallel || 1)) * 20 +
       Number((a.model || a.kind) === (agent.model || agent.kind)) * 10 + order.indexOf(a.kind);
     // Khi nguồn dùng CLI tùy chỉnh, không tự gửi bàn giao sang CLI dò thấy trên
@@ -903,7 +908,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     // Vé giao đích danh qua CTO không được tự chuyển sang pool.
     const candidates = mode === 'review' ? roster.filter(a => canReview(a, t))
       : t.delegatedBy ? [] : t.skill ? poolMembers(t) : roster.filter(a => skill(a.role) === skill(agent.role));
-    const next = candidates.filter(a => configured(a) && a.id !== agent.id && (cause !== 'quota' || a.kind !== agent.kind) &&
+    const next = candidates.filter(a => configured(a) && a.id !== agent.id && (cause !== 'quota' || quotaPool(a) !== quotaPool(agent)) &&
       hasQuota(a, usage) && !(a.kind === 'agy' && L.lane?.reader) && hasCLI(a))
       .sort((a, b) => score(a) - score(b))[0];
     if (next) {
@@ -961,7 +966,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       const cause = L.denied ? 'permission' : quota ? 'quota' : config ? 'config' : empty ? 'empty' : 'exit';
       const reason = L.denied || quota || config || (empty ? 'CLI kết thúc nhưng không có báo cáo bằng văn bản hoặc qua HQ.'
         : 'CLI thoát lỗi (mã ' + code + '): ' + (L.spawnError ? run.summary : diagnostics.at(-1) || run.summary));
-      if (quota) outMarks[agent.kind] = Math.max(outMarks[agent.kind] || 0, budget()[agent.kind]?.until || now() + 60 * 60e3);
+      if (quota) markOut(agent);
       run.stopReason = { code: 'S4', cause, reason, at: end.endedAt, minutes: (end.endedAt - run.startedAt) / 60000 };
     }
     if (run.stopReason) {
@@ -1231,11 +1236,11 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     return assignFromPool(t, next, `Chờ ${member.name} hơn 5 phút → chuyển ${t.id} cho ${next.name}`);
   }
 
-  // Hạn mức dùng chung theo CLI. Vé có skill chỉ chuyển sang người cùng kỹ năng.
+  // Vé có skill chỉ chuyển sang người cùng kỹ năng và còn hạn mức ở nhóm khác.
   function reroute(t, member, when) {
     const limits = budget();
     const choices = !t.skill || t.delegatedBy ? [] : poolMembers(t).filter(a =>
-      a.kind !== member.kind && hasQuota(a, limits) && hasCLI(a));
+      quotaPool(a) !== quotaPool(member) && hasQuota(a, limits) && hasCLI(a));
     const backup = !t.skill && !t.delegatedBy && pickBackup(db(), member, limits, outMarks, now(),
       a => memberFor(t.projectId, a.id) && hasCLI(a));
     const next = choices.find(a => !runningFor(a.id)) || choices[0] || (backup && memberFor(t.projectId, backup.agent.id));
@@ -1463,7 +1468,8 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         const members = rosterFor(project.id).filter(x => !a.id || x.id === a.id);
         return members.map((x) => {
           const n = runningFor(x.id);
-          const quota = !u ? '' : isOut(u, outMarks, x.kind) ? 'HẾT hạn mức' : u[x.kind]?.pct != null ? `hạn mức đã dùng ${u[x.kind].pct}%` : 'hạn mức chưa rõ';
+          const pct = u?.[quotaPool(x)]?.pct;
+          const quota = !u ? '' : isOut(u, outMarks, x, now()) ? 'HẾT hạn mức' : pct != null ? `hạn mức đã dùng ${pct}%` : 'hạn mức chưa rõ';
           const q = db().tickets.filter((k) => k.projectId === project.id && k.assignee === x.id && ['todo', 'doing'].includes(k.status)).length;
           const info = ROLES[x.role];
           const department = DEPARTMENTS[info?.department]?.label || '—';
