@@ -16,7 +16,7 @@ Chạy `node scripts/hq-simulate.mjs` bằng Node 24 để xuất tải, kết q
 | Vé duy nhất bị trả lại, theo `computeMetrics` | 4/20 (20%) | 4/20 (20%) | 4/20 (20%) |
 | Phút agent theo vai trò | dev 312, lead 48, tester 40 | dev 312, reviewer 8, tester 10 | dev 312, reviewer 8, tester 10 |
 
-Cả gate fail và reviewer reject đều tăng `ticket.rejects`, khớp quy tắc engine. JSON báo số vé theo nguồn trong `rejectedBy`. `computeMetrics` đếm mỗi vé có `rejects > 0` một lần và chia cho 20 vé. Cột FIFO giữ nguyên lịch tham chiếu T-111 và áp dụng cách đếm đã sửa.
+Cả gate fail và reviewer reject đều tăng `ticket.rejects`, khớp quy tắc engine. Trong JSON, `rejectedBy.gate` và `rejectedBy.reviewer` đếm số vé theo từng nguồn. `rejectedBy.uniqueTickets` lấy trực tiếp từ `computeMetrics().rejectedTickets`, đếm mỗi vé có `rejects > 0` một lần. Tỷ lệ trả lại dùng mẫu số 20 vé. Cột FIFO giữ nguyên lịch tham chiếu T-111 và áp dụng cách đếm đã sửa.
 
 Lịch T-162 giảm tổng chờ review từ 18 xuống 8 phút. Tổng chờ và tổng thực hiện review đều dưới 15 phút khi xét từng chỉ số. Ba chỉ tiêu còn hụt gồm 60–70 phút cho cả đợt (84 phút), trên 5/7 ghế bận trung bình (3,93/7) và dưới 15% vé bị trả lại (20%). Reviewer trả 0 vé trong chính sách sau vì cổng đã trả cả 4 vé lỗi để sửa.
 

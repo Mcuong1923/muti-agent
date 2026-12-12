@@ -68,11 +68,11 @@ test('Fixture thật, tải độc lập và bất biến lịch cả hai lượ
     assert.equal(result.metrics.wallMs, result.wallMinutes * 60_000);
     assert.deepEqual(simulate(result.mode, structuredClone(expected), structuredClone(result.fixture)), result);
   }
-  assert.deepEqual(before.rejectedBy, { gate: 0, reviewer: 4 });
+  assert.deepEqual(before.rejectedBy, { gate: 0, reviewer: 4, uniqueTickets: 4 });
   assert.equal(before.events.filter(e => e.phase === 'review').length, 24);
   assert.equal(before.events.filter(e => e.phase === 'qa-manual' && e.end - e.start === 2).length, 20);
   for (const result of [afterFifo, after]) {
-    assert.deepEqual(result.rejectedBy, { gate: 4, reviewer: 0 });
+    assert.deepEqual(result.rejectedBy, { gate: 4, reviewer: 0, uniqueTickets: 4 });
     assert.equal(result.gateCaught, 4);
     assert.equal(result.metrics.gateCount, 24);
     assert.equal(result.machineMinutes, 44);

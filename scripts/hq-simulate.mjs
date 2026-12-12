@@ -186,7 +186,11 @@ export function simulate(mode, input = workload, fixture = []) {
     ...(before || s.item.highRisk ? { reviewWaitMs: s.reviewWait * MINUTE } : {}) }));
   const metrics = computeMetrics({ tickets, runs, from: EPOCH, to: stamp(now) });
   const gateCaught = tickets.filter(ticket => ticket.gates.some(gate => gate.ok === false)).length;
-  const rejectedBy = { gate: gateCaught, reviewer: states.filter(state => state.reviewerRejects > 0).length };
+  const rejectedBy = {
+    gate: gateCaught,
+    reviewer: states.filter(state => state.reviewerRejects > 0).length,
+    uniqueTickets: metrics.rejectedTickets,
+  };
   return { mode, workload: structuredClone(input), fixture, tickets, runs, events, machine, wallMinutes: now,
     machineMinutes: machine.reduce((sum, m) => sum + m.end - m.start, 0),
     reviewWaitMinutes: states.reduce((sum, s) => sum + s.reviewWait, 0), reviewExecutionMinutes, gateCaught, rejectedBy, metrics };
