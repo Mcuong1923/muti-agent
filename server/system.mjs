@@ -52,9 +52,10 @@ export function fmtDur(sec) {
 
 /* ---------- raw readings: ./platform ---------- */
 const { processes, memory, disk, listeners, cwds, liteProcs, established, footprints } = OS;
-function descendants(kids, pid) {
-  const out = [], stack = [...(kids.get(pid) || [])];
-  while (stack.length) { const c = stack.pop(); out.push(c); stack.push(...(kids.get(c) || [])); }
+export function descendants(kids, pid) {
+  // A snapshot can contain cycles when Windows reuses a parent PID. Count each process only once.
+  const out = [], seen = new Set([pid]), stack = [...(kids.get(pid) || [])];
+  while (stack.length) { const c = stack.pop(); if (seen.has(c)) continue; seen.add(c); out.push(c); stack.push(...(kids.get(c) || [])); }
   return out;
 }
 const treeMem = (P, root) => [root, ...descendants(P.kids, root)].reduce((s, pid) => s + (P.procs.get(pid)?.mem || 0), 0);
@@ -199,10 +200,13 @@ function devLabel(p) {
   const script = a.split(/\s+/).slice(1).find((x) => x && !x.startsWith('-'));
   return script ? `${bin} ${path.basename(script)}` : bin;
 }
-function rootOf(P, pid) {
+export function rootOf(P, pid) {
   // Climb through npm/pnpm/node wrappers so "Stop" stops the whole dev server, not just its worker.
-  let cur = P.procs.get(pid);
+  // A cycle has no safe root to offer as a stop target.
+  let cur = P.procs.get(pid); const seen = new Set();
   while (cur) {
+    if (seen.has(cur.pid)) return null;
+    seen.add(cur.pid);
     const parent = P.procs.get(cur.ppid);
     if (!parent || parent.pid <= 1 || !mine(parent) || !TREE_BIN.test(binOf(parent.comm)) || parent.comm.includes('.app/')) break;
     cur = parent;
@@ -210,10 +214,10 @@ function rootOf(P, pid) {
   return cur ? cur.pid : pid;
 }
 const appOf = (comm) => OS.appOf(comm);
-function protectedPids(P) {
-  const set = new Set([1, process.pid]);
-  let cur = P.procs.get(process.pid);
-  while (cur && cur.ppid > 1) { set.add(cur.ppid); cur = P.procs.get(cur.ppid); }
+export function protectedPids(P, ownPid = process.pid) {
+  const set = new Set([1, ownPid]);
+  let cur = P.procs.get(ownPid);
+  while (cur && cur.ppid > 1 && !set.has(cur.ppid)) { set.add(cur.ppid); cur = P.procs.get(cur.ppid); }
   return set;
 }
 
@@ -321,7 +325,7 @@ async function buildSnapshot(open = true) {
     if (!p || !mine(p) || guard.has(pid) || p.comm.includes('.app/')) continue;
     if (!DEV_BIN.test(binOf(p.comm)) && !/next-server|vite|webpack/.test(p.args)) continue;
     const root = rootOf(P, pid);
-    if (guard.has(root)) continue;
+    if (root == null || guard.has(root)) continue;
     const d = devRoots.get(root) || { pid: root, ports: new Set(), listener: pid };
     for (const port of set) d.ports.add(port);
     devRoots.set(root, d);
@@ -505,7 +509,7 @@ export async function sysAction({ action, target, force, start, items }) {
     const list = (Array.isArray(items) ? items : []).slice(0, 40).map((x) => ({ pid: Number(x?.target), start: Number(x?.start) }));
     const snap = await buildSnapshot(), P = await processes(), guard = protectedPids(P);
     const idle = new Map(snap.claude.filter((c) => !c.busy).map((c) => [c.pid, c]));
-    const go = list.filter(({ pid, start: st }) => { const cur = P.procs.get(pid); return idle.has(pid) && !guard.has(pid) && cur && Number.isFinite(st) && Math.abs(cur.start - st) <= 3; });
+    const go = list.filter(({ pid, start: st }) => { const cur = P.procs.get(pid); return idle.has(pid) && !guard.has(pid) && !descendants(P.kids, pid).some((child) => guard.has(child)) && cur && Number.isFinite(st) && Math.abs(cur.start - st) <= 3; });
     if (!go.length) { cache = null; return { ok: false, closed: [], message: tr('server.sys.result.notOffered') }; }
     const trees = go.map(({ pid }) => [...descendants(P.kids, pid).reverse(), pid]);
     for (const t of trees.flat()) { try { process.kill(t, 'SIGTERM'); } catch { /* already gone */ } }
@@ -522,7 +526,8 @@ export async function sysAction({ action, target, force, start, items }) {
     const offered = new Set([...snap.devServers.map((d) => d.pid), ...snap.claude.filter((c) => !c.busy || force).map((c) => c.pid), ...snap.orphans.map((o) => o.pid)]);
     if (!offered.has(pid)) return { ok: false, message: tr('server.sys.result.notOffered') };
     const P = await processes();
-    if (protectedPids(P).has(pid)) return { ok: false, message: tr('server.sys.result.protected') };
+    const guard = protectedPids(P);
+    if (guard.has(pid) || descendants(P.kids, pid).some((child) => guard.has(child))) return { ok: false, message: tr('server.sys.result.protected') };
     // A PID can be reused once its process exits: only signal the process the user actually saw (same start time).
     const cur = P.procs.get(pid);
     if (!cur) { cache = null; return { ok: true, message: tr('server.sys.result.gone') }; }
