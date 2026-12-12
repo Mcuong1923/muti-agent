@@ -79,6 +79,36 @@ function safeLog(text) {
     .replace(/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g, '[đã ẩn khóa riêng]'));
 }
 
+const CI_TEST_FILE = /(?:^|[\s/\\('"`[\]])((?:tests?|__tests__)(?:[\\/][A-Za-z0-9._-]+)+\.(?:[cm]?[jt]sx?))(?=$|[:)\s'"`\]\r\n,])/g;
+function extractCITestScope(logs) {
+  const found = new Set();
+  for (const line of String(logs || '').split(/\r?\n/)) {
+    const body = line.includes('\t') ? line.slice(line.lastIndexOf('\t') + 1) : line;
+    if (/^(?:\d{4}-\d{2}-\d{2}T[\d:.]+Z\s+)?(?:✔|✓|ok \d+\b)/.test(body.trim())) continue;
+    CI_TEST_FILE.lastIndex = 0;
+    for (let m; (m = CI_TEST_FILE.exec(line));) {
+      const before = line.slice(0, m.index + 1);
+      if (/(?:^|[\s/\\('"`[\]])node_modules[\\/][^)\s'"`\]\r\n]*$/i.test(before)) continue;
+      const rel = m[1].replaceAll('\\', '/');
+      const parts = rel.split('/');
+      if (parts.some((seg) => !seg || seg === '.' || seg === '..' || seg.includes('**'))) continue;
+      found.add(rel);
+      if (found.size >= 20) return [...found];
+    }
+  }
+  return found.size ? [...found] : ['test/', '.github/'];
+}
+
+function findOpenCITicket(store, projectId, sha, runUrl) {
+  const open = (store.db?.tickets || []).filter(
+    (t) => t && t.projectId === projectId && t.status !== 'done' && t.status !== 'cancelled',
+  );
+  const textOf = (t) => `${t.title || ''}\n${t.body || ''}`;
+  return open.find((t) => (sha && textOf(t).includes(sha)) || (runUrl && textOf(t).includes(runUrl))) ||
+    open.find((t) => String(t.title || '').toLowerCase().includes('sửa ci')) ||
+    null;
+}
+
 export function createCI({ store, note = () => {}, notifyCommander = () => {}, createTicket = () => {},
   run = runCommand, debounceMs = 180_000, pollMs = 15_000 } = {}) {
   const jobs = new Map();
@@ -132,13 +162,20 @@ export function createCI({ store, note = () => {}, notifyCommander = () => {}, c
             let logs = 'Không đọc được log lỗi';
             try { logs = safeLog(await command(p, 'gh', ['run', 'view', String(current.databaseId), '--repo', watch.repo, '--log-failed'])); } catch { /* vé sửa vẫn có bằng chứng run */ }
             const summary = (logs.split(/\r?\n/).filter((line) => /error|fail|not ok|exception|×/i.test(line)).slice(-30).join('\n') || logs.slice(-3000)).slice(0, 6000);
-            await createTicket({ projectId: p.id, title: `Sửa CI sau ${watch.ticket.id}`, createdBy: 'hệ thống',
-              assignee: (!store.agent || store.agent(watch.ticket.assignee)) ? watch.ticket.assignee || undefined : undefined, skill: 'ci', parentId: watch.ticket.parentId || null,
-              scope: ['**'], accept: ['node --test test/*.test.mjs tests/unit/*.test.mjs', 'npx eslint .'],
-              body: `CI đỏ trên ${BRANCH}, SHA ${sha}.\n${view.url || current.url || ''}\n\n${summary}` });
-            // Đánh dấu ngay sau khi tạo thành công, trước các ghi chú có thể lỗi và khiến poll thử lại.
-            job.failedRuns.add(runKey);
-            inform(watch.ticket, `CI đỏ: đã tạo vé sửa cho bản ${sha.slice(0, 12)}`, 'error');
+            const runUrl = view.url || current.url || '';
+            const existing = findOpenCITicket(store, p.id, sha, runUrl);
+            if (existing) {
+              inform(existing, `CI đỏ trên ${BRANCH}, SHA ${sha.slice(0, 12)} (sau ${watch.ticket.id})${runUrl ? ` ${runUrl}` : ''}\n${summary}`, 'error');
+              job.failedRuns.add(runKey);
+            } else {
+              await createTicket({ projectId: p.id, title: `Sửa CI sau ${watch.ticket.id}`, createdBy: 'hệ thống',
+                skill: 'ci', parentId: watch.ticket.parentId || null,
+                scope: extractCITestScope(logs), accept: ['node --test test/*.test.mjs tests/unit/*.test.mjs', 'npx eslint .'],
+                body: `CI đỏ trên ${BRANCH}, SHA ${sha}.\n${runUrl}\n\n${summary}` });
+              // Đánh dấu ngay sau khi tạo thành công, trước các ghi chú có thể lỗi và khiến poll thử lại.
+              job.failedRuns.add(runKey);
+              inform(watch.ticket, `CI đỏ: đã tạo vé sửa cho bản ${sha.slice(0, 12)}`, 'error');
+            }
           }
         } else inform(watch.ticket, `CI kết thúc: ${view.conclusion}; chưa xác nhận xanh.`, 'warning');
         if (p.ci?.sha === sha) save(p, { state: view.conclusion });
