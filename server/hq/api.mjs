@@ -54,7 +54,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
   // Không gửi Gemini API key ra trang web
   const publicSettings = (settings) => {
     const { gemini, ...rest } = settings;
-    return { ...rest, timeBoxes: { ...timeBoxes, ...settings.timeBoxes }, driveBridge: driveSettings(settings.driveBridge), gemini: { ...deskSettings(settings), apiKey: undefined } };
+    return { ...rest, timeBoxes: { ...timeBoxes, ...settings.timeBoxes }, driveBridge: driveSettings(settings.driveBridge ?? undefined), gemini: { ...deskSettings(settings), apiKey: undefined } };
   };
 
   async function projectStatus(p) {
@@ -288,6 +288,11 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
         await engine.drive.open();
         return json(res, 200, { ok: true });
       }
+      case '/hq/api/drive/review': {
+        if (req.method !== 'POST' || url.search || !b || Object.keys(b).length !== 2 ||
+            !Object.hasOwn(b, 'ticketId') || !Object.hasOwn(b, 'diff')) throw new Error('Cần mã ticket và unified diff để gửi rà soát');
+        return json(res, 200, engine.drive.review(b));
+      }
       case '/hq/api/command': {
         const project = store.project(b.projectId);
         if (!project) throw new Error('Chọn dự án để giao việc');
@@ -384,6 +389,8 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
       case '/hq/api/runs/stop': return json(res, 200, { ok: engine.stopRun(b.id) });
       case '/hq/api/settings': {
         if (Object.hasOwn(b, 'ciAutoPush') && b.ciAutoPush !== null && typeof b.ciAutoPush !== 'boolean') throw new Error('Cài đặt CI không hợp lệ');
+        const driveBridge = Object.hasOwn(b, 'driveBridge') ? driveSettings(b.driveBridge) : undefined;
+        if (driveBridge?.projectIds.some((id) => !store.project(id))) throw new Error('Danh sách Drive có dự án chưa đăng ký');
         const s = db().settings;
         if (b.timeBoxes != null) {
           const values = Object.entries(b.timeBoxes);
@@ -392,7 +399,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
           }
           s.timeBoxes = { ...s.timeBoxes, ...b.timeBoxes };
         }
-        if (Object.hasOwn(b, 'driveBridge')) s.driveBridge = driveSettings(b.driveBridge);
+        if (driveBridge) s.driveBridge = driveBridge;
         if (b.maxConcurrent != null) s.maxConcurrent = Math.max(1, Math.min(12, Number(b.maxConcurrent) || 3));
         if (b.autoRun != null) s.autoRun = !!b.autoRun;
         if (b.autoMerge != null) s.autoMerge = !!b.autoMerge;
