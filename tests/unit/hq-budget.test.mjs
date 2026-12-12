@@ -5,9 +5,13 @@ import { budgetRows } from '../../server/hq/ui/budget.js';
 
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } });
+// Node 20.9 chưa có navigator; module UI cần platform ngay khi import.
+const hasNavigator = 'navigator' in globalThis;
+if (!hasNavigator) globalThis.navigator = { platform: '' };
 after(() => {
   if (originalStorage) Object.defineProperty(globalThis, 'localStorage', originalStorage);
   else delete globalThis.localStorage;
+  if (!hasNavigator) delete globalThis.navigator;
 });
 const { budgetCard } = await import('../../server/hq/ui/organization.js');
 
