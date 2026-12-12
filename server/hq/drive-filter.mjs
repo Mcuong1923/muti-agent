@@ -3,19 +3,31 @@ import { redact } from '../redact.mjs';
 const SUMMARY_LIMIT = 1200;
 const DIFF_LIMIT = 64 * 1024;
 const MAX_LINE = 2 ** 31 - 1;
-const blockedSegment = /^(?:data|node_modules|\.git|\.next.*|\.env(?:[.-].*|rc)?|\.aws|\.ssh|\.gnupg|\.kube|\.npmrc|\.netrc|\.pypirc|\.htpasswd|db\.json|(?:credentials?|secrets?|service[-_]?account)(?:\..*)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|.+\.(?:db|sqlite[23]?|pem|key|p12|pfx|jks|kdbx)(?:[-.].*)?)$/iu;
-const pathMention = /(?:^|[^\p{L}\p{N}_.-])(?:data(?=[/\\])|(?:node_modules|\.git|\.next[\w.-]*|\.aws|\.ssh|\.gnupg|\.kube|\.env(?:[.-][\w.-]+|rc)?|db\.json|[\w.-]+\.(?:pem|key|p12|pfx|sqlite[23]?|db)|id_(?:rsa|dsa|ecdsa|ed25519))(?=$|[^\p{L}\p{N}_-]))/iu;
+const blockedSegment = /^(?:data|office-data|node_modules|\.git|\.next.*|\.env(?:[.-].*|rc)?|\.aws|\.ssh|\.gnupg|\.kube|\.npmrc|\.netrc|\.pypirc|\.htpasswd|(?:db|auth|oauth_creds|tokens?|vapid|\.claude)\.json(?:[-.].*)?|(?:credentials?|secrets?|service[-_]?account)(?:\..*)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|.+\.(?:db|sqlite[23]?|pem|key|p12|pfx|jks|kdbx)(?:[-.].*)?)$/iu;
+const pathMention = /(?:^|[^\p{L}\p{N}_.-])(?:(?:data|office-data)(?=[/\\])|(?:node_modules|\.git|\.next[\w.-]*|\.aws|\.ssh|\.gnupg|\.kube|\.npmrc|\.netrc|\.pypirc|\.htpasswd|\.env(?:[.-][\w.-]+|rc)?|(?:db|auth|oauth_creds|tokens?|vapid|\.claude)\.json|[\w.-]+\.(?:pem|key|p12|pfx|jks|kdbx|sqlite[23]?|db)|(?:credentials?|secrets?|service[-_]?account)\.[\w.-]+|id_(?:rsa|dsa|ecdsa|ed25519))(?=$|[^\p{L}\p{N}_-]))/iu;
 const privateKey = /-----BEGIN [A-Z0-9 -]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 -]*PRIVATE KEY(?: BLOCK)?-----|$)/gi;
 const credential = /-----BEGIN [A-Z0-9 -]*PRIVATE KEY(?: BLOCK)?-----|\b(?:AIza[\w-]{12,}|(?:sk|pk|rk)-[\w-]{8,}|gh[pousr]_[\w]{10,}|github_pat_[\w_]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[\w-]{10,}|eyJ[\w-]+\.eyJ[\w-]+)|:\/\/[^\s/:@]+:[^\s/@]+@/i;
-const secretAssignment = /(?:^|[^\p{L}\p{N}_-])(?:[\w-]{0,64}?(?:api[_ -]?key|access[_ -]?key|secret[_ -]?key|private[_ -]?key|ssh[_ -]?key|password|passwd|credential|authorization|database[_ -]?url)[\w-]{0,32}|(?:[\w-]{1,64}[_-])?(?:pwd|secret|token|cookie|pin)(?:s|[_-][\w-]{1,32}|code|number)?|mật\s+khẩu|mã\s+pin)["']?[ \t]*(?::(?!:)|=)(?!=)/iu;
-const secretPhrase = /(?:^|[^\p{L}\p{N}_-])(?:bearer\s+(?:[\w./+=-]{16,}|[\w./+=-]*[0-9./+=-][\w./+=-]{5,})|(?:mã\s+pin|pin)["']?[ \t]+[0-9]{3,}\b)/iu;
-const assignmentBreak = /(?:^|[^\p{L}\p{N}_-])(?:[\w-]+(?:api[_-]?key|password|secret|token|pin)|api[_ -]?key|password|secret|token|pin|mật\s+khẩu|mã\s+pin)["']?[ \t]*\n[ \t]*(?::|=)(?!=)/iu;
-const sqlStart = /\b(?:(?:insert|replace|merge)\s+into\b|delete\s+from\b|update\s+\S+\s+set\b|(?:create|alter|drop|truncate)\s+(?:(?:or\s+replace|temporary|unique)\s+)?(?:table|view|index|database|schema|function|procedure|trigger)\b|with\s+(?:recursive\s+)?[\w."-]+\s+as\s*\(|copy\s+\S[^\n;]*\s+from\s+stdin\b|select\s+(?:distinct\s+)?(?:\*|[^;\n]+?\s+from\b|['"(0-9]|\w+\s*\()|(?:grant|revoke)\s+.+\s+on\s+|set\s+(?:search_path|role)\b|begin\s+transaction\b)/iu;
-const sqlLead = /^\s*(?:SELECT|INSERT|REPLACE|MERGE|UPDATE|DELETE|WITH|CREATE|ALTER|DROP|TRUNCATE|COPY)\s*$|^\s*(?:SELECT|UPDATE)\s+(?:[\w."*]+(?:\s*,\s*[\w."*]+)*,?)\s*;?\s*$/u;
-const sqlContinuation = /^\s*(?:[(),;'"`$]|--|\/\*|(?:from|into|values|where|set|as|join|inner|left|right|cross|full|on|and|or|order|group|having|limit|offset|union|returning|select|commit|rollback|end)\b|[\w.*]+(?:[,;)]\s*|\s*(?:=|<>|!=|<=|>=|::).*)$|[\w.*]+$)/iu;
-const sourceLine = /(?:^|\s)(?:(?:const|let|var)\s+[\p{L}_$][\w$]*(?:\s*[:=]|;)|(?:export\s+(?:default\s+)?|(?:async\s+)?function\s*\w*\s*\(|class\s+\w+\s*(?:extends\s+\w+\s*)?\{|from\s+[\w.]+\s+import\s+|import\s+(?:[\w.*{}, ]+\s+from\s+|["'])|def\s+\w+\(|return\s+[^\s].*;))|=>|^\s*(?:[\w.$-]+\s*=|\$\s+\S|#!|[\w.$]+\([^)]*\)\s*;?$|[{}\[\];]+[,;]?\s*$)|<\/?[a-z][\w.-]*(?:\s+[^>]*|\/?)>/iu;
+const secretName = String.raw`(?:[\w-]{0,64}?(?:api[_ -]?key|access[_ -]?key|secret[_ -]?key|private[_ -]?key|ssh[_ -]?key|password|passwd|credential|authorization|database[_ -]?url|(?:client|app)[_ -]?secret|(?:access|auth|refresh|session|bearer|id)[_ -]?token|session[_ -]?cookie|(?:entry|login|admin)[_ -]?pin)[\w-]{0,32}|(?:[\w-]{1,64}[_-])?(?:pwd|secret|token|cookie|pin)(?:s|[_-][\w-]{1,32}|code|number)?|mật\s+khẩu|mã\s+pin)`;
+const secretLabel = String.raw`(?:^|[^\p{L}\p{N}_-])${secretName}["'\x60*_]{0,3}\]?[ \t]*`;
+const secretAssignment = new RegExp(secretLabel + String.raw`(?::(?!:)|=)(?!=)`, 'iu');
+const assignmentBreak = new RegExp(secretLabel + String.raw`\n(?:[ \t]*\n)*[ \t]*(?::(?!:)|=)(?!=)`, 'iu');
+const bearer = /\bbearer\s+[\w./+=-]{8,}/iu;
+const pinLabel = String.raw`(?:\bPIN|(?:^|[^\p{L}\p{N}_-])[Mm][Ãã][ \t]+[Pp][Ii][Nn]|^[ \t>"'\x60*_+-]*[Pp][Ii][Nn])["'\x60*_]{0,3}`;
+const pinPhrase = new RegExp(pinLabel + String.raw`[ \t]+[0-9]{3,}\b`, 'mu');
+const pinBreak = new RegExp(pinLabel + String.raw`[ \t]*\n(?:[ \t]*\n)*[ \t]*[0-9]{3,}\b`, 'mu');
+const sqlStart = /\b(?:(?:insert|replace|merge)\s+into\b|delete\s+from\b|update\s+\S+\s+set\b|(?:create|alter|drop|truncate)\s+(?:(?:or\s+replace|temporary|unique)\s+)?(?:table|view|index|database|schema|function|procedure|trigger)\b|with\s+(?:recursive\s+)?[\w."-]+\s+as\s*\(|copy\s+\S[^\n;]*\s+from\s+stdin\b|(?:grant|revoke)\s+.+\s+on\s+|set\s+(?:search_path|role)\b|begin\s+transaction\b)/iu;
+const sqlColumn = String.raw`(?:[\w.$*]+|"[^"]+"|\x60[^\x60]+\x60|\[[^\]]+\])`;
+const sqlField = String.raw`${sqlColumn}(?:[ \t]+as[ \t]+${sqlColumn})?`;
+const sqlSelect = new RegExp(String.raw`\bselect[ \t]+(?:distinct[ \t]+)?(?:\*|['"(0-9]|[\w.]+\s*\(|${sqlField}(?:[ \t]*,[ \t]*${sqlField})*(?:[ \t]+from\b|[ \t]*[,;]\s*$))`, 'iu');
+const sqlLead = /^\s*(?:select|insert|replace|merge|update|delete|with|create|alter|drop|truncate|copy)\s*$/iu;
+const sqlContinuation = /^\s*(?:[(),;'"`$]|--|\/\*|(?:from|into|values|where|set|as|join|inner|left|right|cross|full|on|and|or|order\s+by|group\s+by|having|limit|offset|union|returning|select|commit|rollback|end)\b|[\w.*]+(?:[,;)]\s*|\s*(?:=|<>|!=|<=|>=|::).*)$)/iu;
+const sqlNeedsValue = /(?:[,=]|\b(?:select|distinct|insert|into|replace|merge|update|delete|with|recursive|create|alter|drop|truncate|copy|from|where|set|as|join|on|values|by|table|view|index|function|procedure))\s*$/iu;
+const sourceLine = /(?:^|\s)(?:(?:const|let|var)\s+[\p{L}_$][\w$]*(?:\s*[:=]|;)|export\s+(?:default\s+|\{|\*\s+|type\s+\w+\s*=)|(?:async\s+)?function\s*\w*\s*\(|class\s+\w+\s*(?:extends\s+\w+\s*)?\{|from\s+[\w.]+\s+import\s+|import\s+(?:[\w.*{}, ]+\s+from\s+|[{"'])|def\s+\w+\(|return\s+[^\s].*;)|=>|^\s*(?:[\w.$-]+\s*=|\$\s+\S|#!|[\w.$]+\([^)]*\)\s*;?$|[{}\[\];]+[,;]?\s*$)|<\/?[a-z][\w.-]*(?:\s+[^>]*|\/?)>/iu;
 const fence = /^\s*(`{3,}|~{3,})(.*)$/u;
-const pastedDiff = /^(?:diff --git |index [\da-f]+\.\.[\da-f]+|--- |\+\+\+ |@@ |[ +-]|\\ No newline at end of file)/u;
+const pastedDiff = /^(?:diff --git |index [\da-f]+\.\.[\da-f]+|(?:old mode|new mode|new file mode|deleted file mode|(?:dis)?similarity index|rename from|rename to|copy from|copy to) |--- |\+\+\+ |@@ |[ +-]|\\ No newline at end of file)/u;
+const stripQuote = (line) => line.replace(/^(?:[ \t]*>[ \t]?)+/u, '');
+const stripListMarker = (line) => line.replace(/^\s*(?:[-+*]|\d+[.)])\s+/u, '');
+const stripInlineCode = (line) => line.replace(/(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/gu, '');
 
 const normalizeLines = (s) => s.replace(/\r\n?/g, '\n');
 const knownSecrets = (secrets) => [...new Set(secrets.filter(s => typeof s === 'string' && s).map(normalizeLines))]
@@ -23,7 +35,7 @@ const knownSecrets = (secrets) => [...new Set(secrets.filter(s => typeof s === '
 
 function containsSecret(text, secrets) {
   return secrets.some(secret => text.includes(secret)) || credential.test(text) || secretAssignment.test(text) ||
-    secretPhrase.test(text) || assignmentBreak.test(text);
+    bearer.test(text) || pinPhrase.test(text) || assignmentBreak.test(text) || pinBreak.test(text);
 }
 
 // Theo dõi giá trị nhiều dòng để các dòng thân khối không lọt qua bộ lọc từng dòng.
@@ -52,46 +64,56 @@ const openBlock = (state) => state.quote || state.depth;
 export function summary(value, secrets = []) {
   const known = knownSecrets(secrets);
   const replacement = known.some(s => '[đã ẩn]'.includes(s)) ? '' : '[đã ẩn]';
-  const mask = (text) => known.reduce((result, secret) => result.replaceAll(secret, replacement), text);
-  const lines = mask(normalizeLines(String(value ?? '')).replace(privateKey, '')).split('\n');
+  const mask = (text, keepLines = false) => known.reduce((result, secret) => result.replaceAll(secret,
+    replacement + (keepLines ? secret.replace(/[^\n]/gu, '') : '')), text);
+  const text = normalizeLines(String(value ?? '')).replace(privateKey, '');
+  const lines = text.split('\n').map(stripQuote);
+  // Giữ số dòng khi che bí mật để kiểm cấu trúc theo nguyên văn và chỉ xuất dòng đã che.
+  const masked = mask(mask(text, true).split('\n').map(stripQuote).join('\n'), true).split('\n');
   const safe = [];
-  let fenced, sql, source, setting, copied = false, diff = false;
+  let fenced, sql, source, setting, copied = false, diff = false, indentedCode = false;
+  let nextNonblank = 0;
 
-  for (const [index, raw] of lines.entries()) {
-    const markdown = raw.replace(/^\s*(?:>\s*)+/u, '');
-    const tick = fence.exec(markdown.replace(/^\s*(?:[-+*]|\d+[.)])\s+/u, ''));
+  for (const [index, markdown] of lines.entries()) {
+    if (copied) {
+      if (markdown === '\\.') copied = false;
+      continue;
+    }
+    const content = stripListMarker(markdown);
+    const tick = fence.exec(content);
     if (fenced) {
       if (tick && tick[1][0] === fenced[0] && tick[1].length >= fenced.length && !tick[2].trim()) fenced = null;
       continue;
     }
     if (tick) { fenced = tick[1]; continue; }
 
-    if (diff && pastedDiff.test(raw)) continue;
+    if (diff && pastedDiff.test(markdown)) continue;
     diff = /^(?:diff --git |@@ -\d)/u.test(markdown);
     if (diff) continue;
 
-    if (copied) {
-      if (raw.trim() === '\\.') copied = false;
-      continue;
-    }
     if (setting) {
-      const indented = raw.search(/\S/u) > setting.indent;
-      if (setting.next && !raw.trim()) continue;
+      const indented = markdown.search(/\S/u) > setting.indent;
+      if (!markdown.trim() && (setting.next || setting.indented)) continue;
       if (setting.next || openBlock(setting) || (setting.indented && indented)) {
-        scanBlock(raw, setting);
-        setting.next = /\\\s*$|^\s*[:=]\s*$/u.test(raw);
+        scanBlock(markdown, setting);
+        setting.next = /\\\s*$|^\s*[:=]\s*$/u.test(markdown);
         if (!setting.next && !openBlock(setting) && !setting.indented) setting = null;
         continue;
       }
       setting = null;
     }
     const label = secretAssignment.exec(markdown);
-    const next = lines[index + 1] ?? '';
-    if (label || secretPhrase.test(markdown) || credential.test(markdown) ||
-        (assignmentBreak.test(markdown + '\n' + next) && /^\s*[:=]/u.test(next))) {
+    if (nextNonblank <= index) {
+      nextNonblank = index + 1;
+      while (nextNonblank < lines.length && !lines[nextNonblank].trim()) nextNonblank++;
+    }
+    const next = lines[nextNonblank] ?? '';
+    const pair = markdown + '\n' + next;
+    const splitSetting = assignmentBreak.test(pair) || pinBreak.test(pair);
+    if (label || pinPhrase.test(markdown) || bearer.test(markdown) || credential.test(markdown) || splitSetting) {
       const tail = label ? markdown.slice(label.index + label[0].length).trim() : '';
-      if (label || /^\s*[:=]/u.test(next)) {
-        const state = { quote: '', depth: 0, indent: raw.search(/\S/u),
+      if (label || splitSetting) {
+        const state = { quote: '', depth: 0, indent: markdown.search(/\S/u),
           next: !tail || /\\$/u.test(tail), indented: !tail || /^[|>][1-9+-]{0,2}(?:\s|$)/u.test(tail) };
         scanBlock(tail, state);
         if (state.next || state.indented || openBlock(state)) setting = state;
@@ -99,36 +121,43 @@ export function summary(value, secrets = []) {
       continue;
     }
 
-    if (sql && (openBlock(sql) || /^\s/u.test(raw) || sqlContinuation.test(markdown))) {
-      if (scanBlock(markdown, sql, true)) sql = null;
+    if (sql && !content.trim()) continue;
+    const continuingSql = sql && (openBlock(sql) || sql.needsValue || sqlContinuation.test(content));
+    if (continuingSql || sqlStart.test(content) || sqlSelect.test(content) || sqlLead.test(content) ||
+        (/^\s*(?:select|update|copy)\b/iu.test(content) && /^\s*(?:from|set)\b/iu.test(next))) {
+      if (!continuingSql) sql = { quote: '', depth: 0, copy: /\bcopy\b/iu.test(content) };
+      copied = sql.copy && (/\bfrom\s+stdin\b/iu.test(content) || (sql.from && /^\s*stdin\b/iu.test(content)));
+      sql.from = /\bfrom\s*$/iu.test(content);
+      sql.needsValue = sqlNeedsValue.test(content);
+      if (scanBlock(content, sql, true)) sql = null;
       continue;
     }
     sql = null;
-    if (sqlStart.test(markdown) || sqlLead.test(markdown) ||
-        /^\s*(?:select|update|copy)\b/iu.test(markdown) && /^\s*(?:from|set)\b/iu.test(next)) {
-      copied = /\bcopy\b.+\bfrom\s+stdin\b/i.test(markdown);
-      sql = { quote: '', depth: 0 };
-      if (scanBlock(markdown, sql, true)) sql = null;
-      continue;
-    }
 
     if (source) {
       scanBlock(markdown, source);
-      if (!openBlock(source)) source = null;
+      if (!openBlock(source) && !/(?:=|=>|\\)\s*$/u.test(markdown)) source = null;
       continue;
     }
-    const prose = markdown.replace(/(`+)([^\n]*?)\1(?!`)/gu, '');
-    if (pathMention.test(prose)) continue;
+    if (/^(?: {4}|\t)/u.test(markdown) && (indentedCode || !lines[index - 1]?.trim())) {
+      indentedCode = true;
+      continue;
+    }
+    if (!markdown.trim()) continue;
+    indentedCode = false;
+    const prose = stripInlineCode(content);
+    if (pathMention.test(prose.normalize('NFKC'))) continue;
     if (sourceLine.test(prose)) {
       source = { quote: '', depth: 0 };
       scanBlock(prose, source);
-      if (!openBlock(source)) source = null;
+      if (!openBlock(source) && !/(?:=|=>|\\)\s*$/u.test(prose)) source = null;
       continue;
     }
-    safe.push(redact(prose.trim()));
+    safe.push(redact(stripInlineCode(masked[index]).trim()));
   }
 
-  return mask(safe.filter(Boolean).join(' ')).slice(0, SUMMARY_LIMIT).replace(/\p{Surrogate}$/u, '');
+  const joined = safe.filter(Boolean).join(' ').replace(/(\[đã ẩn\]) (?=[.,!?;:)])/gu, '$1');
+  return mask(joined).slice(0, SUMMARY_LIMIT).replace(/\p{Surrogate}$/u, '');
 }
 
 const invalidDiff = () => new Error('Diff không hợp lệ hoặc vượt giới hạn 64 KiB');
@@ -153,7 +182,7 @@ function checkPath(encoded, prefix, hasSecret) {
   const relative = decoded.slice(prefix.length);
   for (const spelling of new Set([relative, relative.normalize('NFKC')])) {
     if (hasSecret(spelling) || /[\\:"\p{C}]/u.test(spelling) || spelling.split('/').some(part =>
-      !part || part !== part.trim() || part.endsWith('.') || blockedSegment.test(part))) throw unsafeDiff();
+      !part || part !== part.trimEnd() || part.endsWith('.') || blockedSegment.test(part.trimStart()))) throw unsafeDiff();
   }
   return relative;
 }
@@ -218,9 +247,11 @@ function fileHunks(lines, { index, paths }, hasSecret) {
     const hunk = /^@@ -(\d{1,10})(?:,(\d{1,10}))? \+(\d{1,10})(?:,(\d{1,10}))? @@(?: .*)?$/u.exec(lines[index++]);
     if (!hunk) throw invalidDiff();
     const ranges = [range(hunk[1], hunk[2]), range(hunk[3], hunk[4])];
+    const skipped = ranges[0].offset - sides[0].end;
+    if (skipped !== ranges[1].offset - sides[1].end) throw invalidDiff();
     for (const [sideIndex, side] of sides.entries()) {
       const { offset, size } = ranges[sideIndex];
-      if (offset < side.end || (side.path === null && (offset || size)) || (side.noNewline && size)) throw invalidDiff();
+      if (skipped < 0 || (side.path === null && (offset || size)) || (side.noNewline && (size || skipped))) throw invalidDiff();
       if (offset > side.end) flush(side);
       side.end = offset + size;
     }
