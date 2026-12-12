@@ -141,7 +141,7 @@ function codexAdd(L) {
 }
 
 /* ---------- Antigravity IDE ---------- */
-function agSection(g) {
+export function agSection(g) {
   const cur = currentAiAccount(g);
   const s = section(g.app, [tr('ai.count', { n: g.list.length }), g.picked && tr('ai.ag.model', { model: g.picked })].filter(Boolean).join(' · '));
   s.dataset.tool = 'ag';
@@ -171,9 +171,11 @@ function agSection(g) {
       acts.append(btn(tr('mac.add.cancel'), '', () => setAsk()));
       q.append(acts); b.append(q);
     }
-    const rows = antigravityRows(a, inUse && g.picked);
-    for (const r of rows) bar(b, r.label, r.pct, r.resetsAt, inUse && r.picked ? tr('ai.ag.inUseModel') : '');
-    if (!rows.length) b.append(el('small', 'plan-other-note', tr('mac.meter.noData')));
+    const rows = antigravityRows(a);
+    const visibleRows = [...rows].sort((a, b) => Number(!!b.picked) - Number(!!a.picked) || Number(b.pct != null) - Number(a.pct != null)).slice(0, 3);
+    for (const r of visibleRows) bar(b, r.label, r.pct, r.resetsAt, inUse && r.picked ? tr('ai.ag.inUseModel') : '');
+    if (!rows.some((r) => r.pct != null)) b.append(el('small', 'plan-other-note', tr(rows.length ? 'ai.ag.staleQuota' : 'ai.ag.noQuota')));
+    b.append(el('small', 'plan-other-note', tr('ai.ag.groupUnavailable')));
     s.append(b);
   }
   if (cur && g.list.length) s.append(el('small', 'plan-other-note ai-src', tr('ai.ag.source', { app: g.app })));
@@ -242,8 +244,8 @@ export function agLine(g) {
   if (g.pending) return [tr('ai.tab.pending'), 'warn'];
   if (!a) return [tr('ai.tab.signedOut'), 'off'];
   if (a.until > Date.now()) return [outShort(a.until), 'critical'];
-  const rows = antigravityRows(a, g.picked);
-  const r = (g.picked && rows.find((row) => row.label === g.picked)) || rows.find((row) => row.pct != null);
+  const rows = antigravityRows(a);
+  const r = tight(rows.filter((row) => row.pct != null));
   return r?.pct != null ? [`${r.label.split(' ')[0]} ${r.pct}%`, level(r.pct)] : [tr('mac.meter.noData'), 'off'];
 }
 function renderTabs(tools) {
@@ -317,7 +319,7 @@ function loadHq(box) {
 export function renderAi() {
   const box = $('plan-ai'); if (!box) return;
   drawHq(box); loadHq(box);
-  const ai = state.ai, showCodex = !!ai?.codex && (ai.codex.cli || ai.codex.list.length), showAg = !!ai?.ag && (ai.ag.note !== 'noDb' || ai.ag.list.length);
+  const ai = state.ai, showCodex = !!ai?.codex && (ai.codex.cli || ai.codex.list.length), showAg = !!ai?.ag;
   renderTabs([{ k: 'claude', name: 'Claude', line: claudeLine() }, showCodex && { k: 'codex', name: 'Codex', line: codexLine(ai.codex) }, showAg && { k: 'ag', name: 'Antigravity', line: agLine(ai.ag) }].filter(Boolean));
   box.hidden = (!showCodex && !showAg) || tab === 'claude';
   if (!showCodex && !showAg) { box.replaceChildren(); return; }

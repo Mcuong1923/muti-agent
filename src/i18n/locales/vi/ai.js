@@ -32,6 +32,9 @@ export default {
   },
   ag: {
     model: 'model đang chọn: {model}',
+    staleQuota: 'Số quota model đã qua giờ đặt lại; chờ Antigravity cập nhật.',
+    noQuota: 'Antigravity chưa lưu quota model cho tài khoản này.',
+    groupUnavailable: 'Hạn mức 5 giờ và tuần của Gemini / Claude + GPT: xem trong Antigravity → View Usage.',
     noDb: 'Không đọc được cài đặt của {app} (đã cài {app} và lệnh sqlite3 chưa?).',
     pending: 'Sẽ đổi sang {name} lúc bạn rời máy một lúc, hoặc khi bạn tắt {app}.',
     restartNow: 'Tắt và mở lại ngay',

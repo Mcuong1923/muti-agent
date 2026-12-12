@@ -7,9 +7,47 @@ import { execFileSync } from 'node:child_process';
 import { createAntigravityAccounts, makeDb, KEYS, tokenOf, statusOf, pickedModel, quotaRows, outUntil } from '../../server/antigravity-accounts.mjs';
 
 import { token, status, prefs, RESET } from '../e2e/fake-antigravity.mjs';
+import { state } from '../../src/office/core/state.js';
 
 let sqlite = true;
 try { execFileSync('sqlite3', ['-version'], { stdio: 'ignore' }); } catch { sqlite = false; }
+
+test('account display limits model rows while the chip considers every live model', async () => {
+  const previousDocument = globalThis.document, previousLocation = globalThis.location, previousLocal = state.isLocal;
+  class Element {
+    constructor() { this.children = []; this.dataset = {}; this.style = {}; this.textContent = ''; }
+    append(...children) { this.children.push(...children); }
+    setAttribute() {}
+    addEventListener() {}
+  }
+  globalThis.document = { createElement: () => new Element(), documentElement: { dataset: {}, lang: 'vi' } };
+  globalThis.location = { search: '' };
+  state.isLocal = false;
+  try {
+    const { agLine, agSection } = await import('../../src/office/ui/ai-accounts.js');
+    const now = Date.now();
+    const rows = [
+      { label: 'Expired', pct: 99, resetsAt: now - 1 },
+      { label: 'First', pct: 20, resetsAt: now + 60_000 },
+      { label: 'Selected', pct: 30, picked: true, resetsAt: now + 60_000 },
+      { label: 'Second', pct: 40, resetsAt: now + 60_000 },
+      { label: 'Tightest', pct: 98, resetsAt: now + 60_000 },
+    ];
+    const g = { app: 'Antigravity', now: 'a', list: [{ id: 'a', rows }, { id: 'b', rows: rows.map((r) => ({ ...r, resetsAt: now - 1 })) }] };
+    const section = agSection(g);
+    const blocks = section.children.filter((child) => child.className?.includes('ai-acct'));
+    const meters = (block) => block.children.filter((child) => child.className === 'hl-m');
+    assert.deepEqual(meters(blocks[0]).map((m) => m.children[0].textContent), ['Selected', 'First', 'Second']);
+    const expired = blocks[1].children.filter((child) => child.className === 'plan-other-note' && / · /.test(child.textContent));
+    assert.equal(expired.length, 3);
+    assert.ok(expired[0].textContent.startsWith('Selected ·'));
+    assert.deepEqual(agLine(g), ['Tightest 98%', 'critical']);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document; else globalThis.document = previousDocument;
+    if (previousLocation === undefined) delete globalThis.location; else globalThis.location = previousLocation;
+    state.isLocal = previousLocal;
+  }
+});
 
 function setup() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'office-ag-')), file = path.join(root, 'state.vscdb');
@@ -22,6 +60,18 @@ function setup() {
   return { ag, db, ide, changes, signIn, seatWho };
 }
 const idOf = (ag, who) => ag.out().list.find((a) => a.email === `${who}@example.com`)?.id;
+
+test('expired model readings remain unknown and fresh alternatives take precedence', () => {
+  const now = 2_000_000_000_000;
+  const models = [
+    { id: 1, name: 'Gemini Pro (High)', left: 0, resetsAt: now },
+    { id: 2, name: 'Gemini Pro (Low)', left: 0.25, resetsAt: now + 1000 },
+    { id: 3, name: 'Claude Sonnet', left: 0.1, resetsAt: now - 1 },
+    { id: 4, name: 'Invalid', left: NaN, resetsAt: now + 1000 },
+  ];
+  const rows = quotaRows(models, 1, now);
+  assert.deepEqual(rows.map((r) => [r.label, r.pct, r.picked]), [['Gemini Pro', 75, true], ['Claude Sonnet', null, false]]);
+});
 
 test('the IDE\'s records: the sign-in, the account and its quotas, the model in use', () => {
   const t = tokenOf(token('a'));
