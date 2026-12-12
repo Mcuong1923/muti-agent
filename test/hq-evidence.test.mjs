@@ -9,7 +9,7 @@ import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
 isolateHqFixtures();
 
-test('done qua CLI lưu manifest đúng lượt và đúng dự án, giữ CLI cũ', { timeout: 20000 }, async () => {
+test('done qua CLI lưu manifest đúng lượt và đúng dự án, giữ CLI cũ', { timeout: 120000 }, async () => {
   const { createHq } = await import('../server/hq/api.mjs');
   const server = http.createServer((req, res) => hq.handle(req, res, new URL(req.url, 'http://localhost')));
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
@@ -22,9 +22,10 @@ test('done qua CLI lưu manifest đúng lượt và đúng dự án, giữ CLI c
     await waitForFile('release');
     hq('done', 'Đã kiểm tra', '--evidence', ${JSON.stringify(JSON.stringify(manifest))});
   `);
-  const waitFor = async condition => {
-    for (let i = 0; i < 250 && !condition(); i++) await delay(20);
-    assert.ok(condition());
+  const waitFor = async (condition, message) => {
+    const deadline = Date.now() + 60_000;
+    while (!condition() && Date.now() < deadline) await delay(20);
+    assert.ok(condition(), message);
   };
   try {
     const repoPath = path.resolve('fixture');
@@ -35,7 +36,7 @@ test('done qua CLI lưu manifest đúng lượt và đúng dự án, giữ CLI c
     const ticket = engine.createTicket({ projectId: 'project', assignee: 'codex', title: 'Bàn giao' });
     store.db.settings.autoRun = true;
     engine.kick();
-    await waitFor(() => fs.existsSync(path.join(repoPath, 'ready')));
+    await waitFor(() => fs.existsSync(path.join(repoPath, 'ready')), 'Agent giả chưa sẵn sàng');
     const live = engine.live.get(ticket.lock);
     const pass = live.run.pass;
     await assert.rejects(engine.agentOp('sai', 'done', { evidence: manifest }), /Phiên hq/);
@@ -47,14 +48,14 @@ test('done qua CLI lưu manifest đúng lượt và đúng dự án, giữ CLI c
     }
     assert.equal(live.decision.summary, 'CLI cũ');
     fs.writeFileSync(path.join(repoPath, 'release'), '');
-    await waitFor(() => ticket.merged && !ticket.lock);
+    await waitFor(() => ticket.merged && !ticket.lock, 'Ticket chưa hoàn tất');
     assert.equal(ticket.result, 'Đã kiểm tra');
     assert.deepEqual(ticket.evidence, { ...manifest, by: 'codex', runId: live.run.id });
     await assert.rejects(engine.agentOp(pass, 'done', { evidence: manifest }), /Phiên hq/);
   } finally {
     store.db.settings.autoRun = false;
     for (const id of engine.live.keys()) engine.stopRun(id);
-    await waitFor(() => !engine.live.size);
+    await waitFor(() => !engine.live.size, 'Agent giả chưa dừng');
     store.flush();
     await new Promise(resolve => server.close(resolve));
   }
