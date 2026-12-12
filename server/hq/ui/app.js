@@ -574,10 +574,12 @@ const settings = {
       <div><label for="g-image">Model tạo ảnh</label><input id="g-image" list="g-image-models" value="${esc(S.desk?.imageModel || '')}" placeholder="Tự chọn model ảnh đầu tiên"><datalist id="g-image-models"></datalist></div></div>
     <div class="row" style="margin-top:8px">${S.desk?.hasKey ? '<button type="button" id="g-load">Tải danh sách model</button><button type="button" class="danger" id="g-clear">Xóa key</button>' : ''}<span class="grow"></span></div>
     <h2>Cầu nối Drive</h2>
-    <p class="faint">Dùng thư mục Drive đồng bộ hai chiều để trao đổi thủ công câu hỏi, câu trả lời và kế hoạch. Chỉ chọn thư mục tin cậy.</p>
+    <p class="faint">Chỉ đồng bộ Markdown qua thư mục Drive riêng Hypexus-Bridge; không chọn hay đưa repo hoặc data vào thư mục này. Chỉ cấp quyền cho người tin cậy theo từng tệp cần trao đổi.</p>
+    <p class="faint">Trong thư mục dự án: câu hỏi ở hoi/L-*.md, trả lời tại tra-loi/L-*.md; kế hoạch đặt tại ke-hoach/*.md. Đặt phản hồi chung tại hoi/phan-hoi-&lt;slug&gt;.md (slug chỉ gồm chữ ASCII thường, số và dấu gạch ngang) để tạo ticket CTO; tệp đã giao được lưu tại hoi/da-giao/.</p>
+    <p class="faint">Yêu cầu rà soát được tạo từ trang Tra cứu tại duyet/R-&lt;uuid&gt;.md và không sửa sau khi xuất. Đặt câu trả lời cùng mã tại hoi/R-&lt;uuid&gt;.md; mỗi mã chỉ được nhận một lần, tạo ticket CTO gắn ticket gốc và chuyển tệp vào hoi/da-giao/.</p>
     <label class="inline"><input type="checkbox" id="drive-enabled" ${s.driveBridge?.enabled ? 'checked' : ''}> Bật cầu nối Drive</label>
     <label for="drive-path">Đường dẫn thư mục Drive</label><input id="drive-path" value="${esc(s.driveBridge?.path || '')}" placeholder="/đường/dẫn/tuyệt/đối" aria-describedby="drive-path-help">
-    <p id="drive-path-help" class="faint">Nhập đường dẫn tuyệt đối trên máy chạy Hypexus khi bật cầu nối.</p>
+    <p id="drive-path-help" class="faint">Nhập đường dẫn tuyệt đối tới thư mục Hypexus-Bridge riêng trên máy chạy Hypexus khi bật cầu nối.</p>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="primary" id="s-save">Lưu cài đặt</button></div></div>`;
   },
   bind() {
