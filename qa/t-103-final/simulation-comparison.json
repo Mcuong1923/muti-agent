@@ -1,0 +1,134 @@
+{
+  "executions": 2,
+  "identicalBytes": true,
+  "sha256": "0af4961fd435665aae70c211209cebf2134d14f04224294bb943d2f5494e3f47",
+  "fakeAgentProcessesPerExecution": 40,
+  "schedulesPerExecution": 3,
+  "results": {
+    "before": {
+      "wallMinutes": 115,
+      "agentMinutes": 400.0,
+      "averageBusySeats": 3.4782608695652173,
+      "reviewWaitMinutes": 31,
+      "reviewExecutionMinutes": 48,
+      "rejectedBy": {
+        "gate": 0,
+        "reviewer": 4,
+        "uniqueTickets": 4
+      },
+      "ticketCount": 20,
+      "rejectRate": 0.2,
+      "machineMinutes": 0,
+      "gateCount": 0,
+      "gateMinutes": 0.0,
+      "roleMinutes": {
+        "dev": 312.0,
+        "lead": 48.0,
+        "tester": 40.0
+      }
+    },
+    "afterFifo": {
+      "wallMinutes": 84,
+      "agentMinutes": 330.0,
+      "averageBusySeats": 3.9285714285714284,
+      "reviewWaitMinutes": 18,
+      "reviewExecutionMinutes": 8,
+      "rejectedBy": {
+        "gate": 4,
+        "reviewer": 0,
+        "uniqueTickets": 4
+      },
+      "ticketCount": 20,
+      "rejectRate": 0.2,
+      "machineMinutes": 44,
+      "gateCount": 24,
+      "gateMinutes": 24.0,
+      "roleMinutes": {
+        "dev": 312.0,
+        "reviewer": 8.0,
+        "tester": 10.0
+      }
+    },
+    "after": {
+      "wallMinutes": 84,
+      "agentMinutes": 330.0,
+      "averageBusySeats": 3.9285714285714284,
+      "reviewWaitMinutes": 8,
+      "reviewExecutionMinutes": 8,
+      "rejectedBy": {
+        "gate": 4,
+        "reviewer": 0,
+        "uniqueTickets": 4
+      },
+      "ticketCount": 20,
+      "rejectRate": 0.2,
+      "machineMinutes": 44,
+      "gateCount": 24,
+      "gateMinutes": 24.0,
+      "roleMinutes": {
+        "dev": 312.0,
+        "reviewer": 8.0,
+        "tester": 10.0
+      }
+    }
+  },
+  "shards": [
+    {
+      "ticketId": null,
+      "phase": "shard",
+      "shard": 0,
+      "start": 69,
+      "end": 74
+    },
+    {
+      "ticketId": null,
+      "phase": "shard",
+      "shard": 1,
+      "start": 69,
+      "end": 74
+    },
+    {
+      "ticketId": null,
+      "phase": "shard",
+      "shard": 2,
+      "start": 69,
+      "end": 74
+    },
+    {
+      "ticketId": null,
+      "phase": "shard",
+      "shard": 3,
+      "start": 69,
+      "end": 74
+    }
+  ],
+  "qa": [
+    {
+      "ticketId": "T-1",
+      "phase": "qa-visual",
+      "agent": 6,
+      "ready": 74,
+      "start": 74,
+      "end": 84
+    }
+  ],
+  "matchesDocumentation": true,
+  "documentation": {
+    "sha256": "b1db946b05a60fd122deb5365f617c4a1164810f126c155ccbe8758a7c555a56",
+    "bytes": 4594,
+    "blob": "cc787b8916822497105d87939961473afed3022d"
+  },
+  "kpi": {
+    "duration60to70": false,
+    "busySeatsOver5": false,
+    "reviewWaitUnder15": true,
+    "rejectRateUnder15Percent": false
+  },
+  "limits": [
+    "Đồng hồ logic, không phải thời gian chạy engine thật.",
+    "Mỗi lần chạy thực thi 40 fake-agent Codex/Antigravity; hai lịch sau dùng chung lượt fixture thứ hai.",
+    "Không đo quota, token, CPU, thời gian spawn hay tài nguyên shard; gate/shard giả định đủ máy.",
+    "Giữ 20 vé, 4 lỗi, 7 ghế, phụ thuộc và thời lượng; không đổi mẫu để đạt KPI.",
+    "ETA nhánh dài là thứ tự Lead giao vé; engine chỉ bảo đảm priority và peer trong cùng priority."
+  ]
+}

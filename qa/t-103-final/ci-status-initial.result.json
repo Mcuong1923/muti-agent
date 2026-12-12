@@ -1,0 +1,6 @@
+{
+  "command": "/Users/mcuong1910/testcode/multi-agent/hq/data/hq/bin/hq ci status",
+  "exitCode": 0,
+  "seconds": 0.082,
+  "log": "qa/t-103-final/ci-status-initial.log"
+}

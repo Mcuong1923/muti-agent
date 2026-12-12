@@ -1,0 +1,6 @@
+{
+  "command": "npx eslint .",
+  "exitCode": 0,
+  "seconds": 9.721,
+  "log": "qa/t-103-final/eslint.log"
+}

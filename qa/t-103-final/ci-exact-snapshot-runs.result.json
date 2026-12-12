@@ -1,0 +1,6 @@
+{
+  "command": "gh run list --repo Mcuong1923/muti-agent --commit 82475ff4dc5d85932a2e5cbb97a51e3c4e2f37b3 --limit 20 --json databaseId,headSha,headBranch,status,conclusion,name,createdAt,updatedAt,url",
+  "exitCode": 0,
+  "seconds": 0.654,
+  "log": "qa/t-103-final/ci-exact-snapshot-runs.log"
+}

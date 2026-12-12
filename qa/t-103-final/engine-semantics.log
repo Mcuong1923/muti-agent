@@ -1,0 +1,101 @@
+Nguồn: server/hq/engine.mjs
+SHA256: 255f89be3e1447c34fcf6e015135b27ccf2e23389eda01f8e2c3af4ec39c54be
+
+260:   function poolAssignee(ticket) {
+261:     const candidates = poolMembers(ticket);
+262:     const limits = budget();
+263:     const ready = candidates.filter(a => hasQuota(a, limits) && hasCLI(a));
+264:     const idle = ready.filter(a => !runningFor(a.id));
+265:     const queued = new Set(db().tickets.filter(isReady).map(t => t.status === 'review' ? t.reviewer : t.assignee));
+266:     const to = idle.find(a => !queued.has(a.id)) || idle[0] || ready[0] || candidates[0];
+267:     if (!to) throw new Error(`Không có người bạn được giao với kỹ năng ${ticket.skill}`);
+268:     return to;
+269:   }
+
+438:   function choosePeer(t) {
+439:     try {
+440:       const candidates = rosterFor(t.projectId).filter(a => canReview(a, t) && hasCLI(a));
+441:       const author = memberFor(t.projectId, t.assignee) || store.agent(t.assignee) || { id: t.assignee };
+442:       const limits = budget();
+443:       const available = candidates.filter(a => !runningFor(a.id) && hasQuota(a, limits));
+444:       const selected = peerGate?.pickPeer(available, author);
+445:       const peer = available.find(a => a.id === selected?.id);
+446:       if (peer) {
+447:         t.reviewer = peer.id;
+448:         note(t, 'hệ thống', `Chuyển peer review cho ${peer.name}`);
+449:         store.save();
+450:         return peer;
+451:       }
+452:       if (!peerGate || !candidates.length) {
+453:         requestCommanderReview(t); store.save();
+454:       }
+455:     } catch (err) {
+456:       if (t.status === 'review' && !t.commanderReviewRequested) {
+457:         note(t, 'hệ thống', `Không chọn được peer review: ${err.message}`, 'error');
+458:         requestCommanderReview(t); store.save();
+459:       }
+
+461:   }
+462: 
+463:   function tick(polling = false) {
+464:     if (shuttingDown) return;
+465:     const s = db().settings;
+466:     if (!s.autoRun) return;
+467:     const queue = db().tickets
+468:       .filter(isReady)
+469:       .sort((a, b) => (b.priority - a.priority) || Number(isPeer(b)) - Number(isPeer(a)) || (a.createdAt - b.createdAt));
+470:     const waitingWriters = [];
+471:     for (const t of queue) {
+472:       const mode = t.status === 'review' ? 'review' : 'work';
+473:       let member = memberFor(t.projectId, mode === 'review' ? t.reviewer : t.assignee);
+474:       if (mode === 'work' && member) member = scheduleAssignee(t, member);
+475:       if (t.status === 'blocked') continue;
+476:       if (isPeer(t) && (!canReview(member, t) || !hasQuota(member) || !hasCLI(member) || runningFor(member.id))) {
+477:         if (t.reviewer) { t.reviewer = ''; store.save(); }
+478:         if (peerGate === undefined) {
+479:           if (!loadingPeerGate) {
+480:             void loadPeerGate();
+481:             return;
+482:           }
+483:           // Kick xen giữa không lấy mất ghế. Nếu mô-đun treo, vòng poll vẫn cấp việc.
+484:           if (!polling) return;
+485:           continue;
+486:         }
+487:         member = choosePeer(t);
+488:         if (!member) continue;
+489:       }
+490:       const agent = structuredClone(member);
+491:       if (runningSlots().length >= (s.maxConcurrent || 3)) continue;
+
+1003: 
+1004:     if (mode === 'review') {
+1005:       if (d?.type === 'reject' && ok) {
+1006:         t.rejects++;
+1007:         note(t, agent.id, `Trả lại: ${d.note}`, 'reject');
+1008:         if (t.rejects >= 3) { t.status = 'blocked'; note(t, 'hệ thống', 'Bị trả lại 3 lần — cần commander xem', 'error'); notifyCommander(t, `${t.id} bị trả lại 3 lần, cần bạn xem`); }
+1009:         else { t.fixAfterReview = t.reviewSource || null; t.status = 'todo'; }
+
+1073:   async function runTicketGate(t, run) {
+1074:     const record = { startedAt: now(), endedAt: null, ok: null };
+1075:     (t.gates ||= []).push(record);
+1076:     store.save();
+1077:     let result;
+1078:     try {
+1079:       const gate = await workflowModule('gate');
+1080:       if (!gate) throw new Error('Mô-đun cổng nghiệm thu chưa có trong bản chạy này');
+1081:       result = await gate.runGate({ ticket: t, files: t.files, cwd: fs.realpathSync(t.worktree) });
+1082:     } catch (err) { result = { ok: false, log: err.message }; }
+1083:     record.endedAt = now();
+1084:     record.ok = result.ok === true;
+1085:     note(t, 'hệ thống', `Cổng nghiệm thu ${record.ok ? 'đạt' : 'không đạt'}\n${String(result.log || '')}`, 'gate');
+1086:     if (!record.ok) {
+1087:       t.rejects++;
+1088:       t.status = 'todo';
+1089:       return;
+1090:     }
+1091:     t.peerReview = t.risk === 'high' || Boolean(result.highRisk);
+1092:     if (t.peerReview) {
+1093:       t.reviewSource = run.id;
+1094:       t.reviewer = '';
+1095:       t.status = 'review';
+1096:       startReviewWait(t);

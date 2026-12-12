@@ -1,0 +1,6 @@
+{
+  "command": "gh api repos/Mcuong1923/muti-agent/contents/server/hq/ui/style.css?ref=d58790f3a547ad5888a80b61b1a1db3b50c9d988 --jq \"{sha:.sha,path:.path}\"",
+  "exitCode": 0,
+  "seconds": 0.611,
+  "log": "qa/t-103-final/t163-style-original.log"
+}

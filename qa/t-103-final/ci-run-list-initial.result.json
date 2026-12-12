@@ -1,0 +1,6 @@
+{
+  "command": "gh run list --repo Mcuong1923/muti-agent --limit 12 --json databaseId,headSha,headBranch,status,conclusion,name,createdAt,updatedAt,url",
+  "exitCode": 0,
+  "seconds": 1.895,
+  "log": "qa/t-103-final/ci-run-list-initial.log"
+}

@@ -1,0 +1,6 @@
+{
+  "command": "gh api repos/Mcuong1923/muti-agent/git/trees/8f7bac508d8baedb79188d1a05c474bf520a122d?recursive=1",
+  "exitCode": 0,
+  "seconds": 0.738,
+  "log": "qa/t-103-final/integration-tree-latest.log"
+}

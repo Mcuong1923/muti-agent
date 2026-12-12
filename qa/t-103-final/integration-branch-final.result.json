@@ -1,0 +1,6 @@
+{
+  "command": "gh api repos/Mcuong1923/muti-agent/branches/hq%2Fintegration",
+  "exitCode": 0,
+  "seconds": 0.626,
+  "log": "qa/t-103-final/integration-branch-final.log"
+}

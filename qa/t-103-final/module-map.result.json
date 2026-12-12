@@ -1,0 +1,6 @@
+{
+  "command": "node scripts/module-map.mjs --check",
+  "exitCode": 0,
+  "seconds": 0.067,
+  "log": "qa/t-103-final/module-map.log"
+}

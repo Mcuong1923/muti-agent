@@ -1,0 +1,4130 @@
+{
+  "before": {
+    "mode": "before",
+    "workload": [
+      {
+        "id": "T-1",
+        "minutes": 12,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-2",
+        "minutes": 14,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-3",
+        "minutes": 16,
+        "dependsOn": [],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-4",
+        "minutes": 18,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-5",
+        "minutes": 12,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-6",
+        "minutes": 14,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-7",
+        "minutes": 16,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-8",
+        "minutes": 18,
+        "dependsOn": [],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-9",
+        "minutes": 12,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-10",
+        "minutes": 14,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-11",
+        "minutes": 16,
+        "dependsOn": [
+          "T-1"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-12",
+        "minutes": 18,
+        "dependsOn": [
+          "T-2"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-13",
+        "minutes": 12,
+        "dependsOn": [
+          "T-3"
+        ],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-14",
+        "minutes": 14,
+        "dependsOn": [
+          "T-4"
+        ],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-15",
+        "minutes": 16,
+        "dependsOn": [
+          "T-5"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-16",
+        "minutes": 18,
+        "dependsOn": [
+          "T-6"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-17",
+        "minutes": 12,
+        "dependsOn": [
+          "T-7"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-18",
+        "minutes": 14,
+        "dependsOn": [
+          "T-8"
+        ],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-19",
+        "minutes": 16,
+        "dependsOn": [
+          "T-9"
+        ],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-20",
+        "minutes": 18,
+        "dependsOn": [
+          "T-10"
+        ],
+        "highRisk": false,
+        "defect": false
+      }
+    ],
+    "fixture": [
+      {
+        "id": "T-1",
+        "agent": "codex",
+        "content": "codex T-1",
+        "done": "Đã tạo T-1.txt",
+        "ok": true
+      },
+      {
+        "id": "T-2",
+        "agent": "antigravity",
+        "content": "antigravity T-2",
+        "done": "Đã tạo T-2.txt",
+        "ok": true
+      },
+      {
+        "id": "T-3",
+        "agent": "codex",
+        "content": "codex T-3",
+        "done": "Đã tạo T-3.txt",
+        "ok": true
+      },
+      {
+        "id": "T-4",
+        "agent": "antigravity",
+        "content": "antigravity T-4",
+        "done": "Đã tạo T-4.txt",
+        "ok": true
+      },
+      {
+        "id": "T-5",
+        "agent": "codex",
+        "content": "codex T-5",
+        "done": "Đã tạo T-5.txt",
+        "ok": true
+      },
+      {
+        "id": "T-6",
+        "agent": "antigravity",
+        "content": "antigravity T-6",
+        "done": "Đã tạo T-6.txt",
+        "ok": true
+      },
+      {
+        "id": "T-7",
+        "agent": "codex",
+        "content": "codex T-7",
+        "done": "Đã tạo T-7.txt",
+        "ok": true
+      },
+      {
+        "id": "T-8",
+        "agent": "antigravity",
+        "content": "antigravity T-8",
+        "done": "Đã tạo T-8.txt",
+        "ok": true
+      },
+      {
+        "id": "T-9",
+        "agent": "codex",
+        "content": "codex T-9",
+        "done": "Đã tạo T-9.txt",
+        "ok": true
+      },
+      {
+        "id": "T-10",
+        "agent": "antigravity",
+        "content": "antigravity T-10",
+        "done": "Đã tạo T-10.txt",
+        "ok": true
+      },
+      {
+        "id": "T-11",
+        "agent": "codex",
+        "content": "codex T-11",
+        "done": "Đã tạo T-11.txt",
+        "ok": true
+      },
+      {
+        "id": "T-12",
+        "agent": "antigravity",
+        "content": "antigravity T-12",
+        "done": "Đã tạo T-12.txt",
+        "ok": true
+      },
+      {
+        "id": "T-13",
+        "agent": "codex",
+        "content": "codex T-13",
+        "done": "Đã tạo T-13.txt",
+        "ok": true
+      },
+      {
+        "id": "T-14",
+        "agent": "antigravity",
+        "content": "antigravity T-14",
+        "done": "Đã tạo T-14.txt",
+        "ok": true
+      },
+      {
+        "id": "T-15",
+        "agent": "codex",
+        "content": "codex T-15",
+        "done": "Đã tạo T-15.txt",
+        "ok": true
+      },
+      {
+        "id": "T-16",
+        "agent": "antigravity",
+        "content": "antigravity T-16",
+        "done": "Đã tạo T-16.txt",
+        "ok": true
+      },
+      {
+        "id": "T-17",
+        "agent": "codex",
+        "content": "codex T-17",
+        "done": "Đã tạo T-17.txt",
+        "ok": true
+      },
+      {
+        "id": "T-18",
+        "agent": "antigravity",
+        "content": "antigravity T-18",
+        "done": "Đã tạo T-18.txt",
+        "ok": true
+      },
+      {
+        "id": "T-19",
+        "agent": "codex",
+        "content": "codex T-19",
+        "done": "Đã tạo T-19.txt",
+        "ok": true
+      },
+      {
+        "id": "T-20",
+        "agent": "antigravity",
+        "content": "antigravity T-20",
+        "done": "Đã tạo T-20.txt",
+        "ok": true
+      }
+    ],
+    "tickets": [
+      {
+        "id": "T-1",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-2",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 120000
+      },
+      {
+        "id": "T-3",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 120000
+      },
+      {
+        "id": "T-4",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [],
+        "reviewWaitMs": 180000
+      },
+      {
+        "id": "T-5",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 120000
+      },
+      {
+        "id": "T-6",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-7",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-8",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 120000
+      },
+      {
+        "id": "T-9",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [],
+        "reviewWaitMs": 180000
+      },
+      {
+        "id": "T-10",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 120000
+      },
+      {
+        "id": "T-11",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-12",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-13",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-14",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-15",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 120000
+      },
+      {
+        "id": "T-16",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-17",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 120000
+      },
+      {
+        "id": "T-18",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 240000
+      },
+      {
+        "id": "T-19",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [],
+        "reviewWaitMs": 60000
+      },
+      {
+        "id": "T-20",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [],
+        "reviewWaitMs": 360000
+      }
+    ],
+    "runs": [
+      {
+        "ticketId": "T-1",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1720000
+      },
+      {
+        "ticketId": "T-2",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1840000
+      },
+      {
+        "ticketId": "T-3",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1960000
+      },
+      {
+        "ticketId": "T-4",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 2080000
+      },
+      {
+        "ticketId": "T-5",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1720000
+      },
+      {
+        "ticketId": "T-6",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 1720000,
+        "endedAt": 2560000
+      },
+      {
+        "ticketId": "T-10",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 1720000,
+        "endedAt": 2560000
+      },
+      {
+        "ticketId": "T-1",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 1720000,
+        "endedAt": 1840000
+      },
+      {
+        "ticketId": "T-7",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "work",
+        "startedAt": 1840000,
+        "endedAt": 2800000
+      },
+      {
+        "ticketId": "T-5",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 1840000,
+        "endedAt": 1960000
+      },
+      {
+        "ticketId": "T-8",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 1960000,
+        "endedAt": 3040000
+      },
+      {
+        "ticketId": "T-2",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 1960000,
+        "endedAt": 2080000
+      },
+      {
+        "ticketId": "T-9",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "work",
+        "startedAt": 2080000,
+        "endedAt": 2800000
+      },
+      {
+        "ticketId": "T-3",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 2080000,
+        "endedAt": 2200000
+      },
+      {
+        "ticketId": "T-4",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 2200000,
+        "endedAt": 2320000
+      },
+      {
+        "ticketId": "T-11",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 2560000,
+        "endedAt": 3520000
+      },
+      {
+        "ticketId": "T-15",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 2560000,
+        "endedAt": 3520000
+      },
+      {
+        "ticketId": "T-6",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 2560000,
+        "endedAt": 2680000
+      },
+      {
+        "ticketId": "T-10",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 2680000,
+        "endedAt": 2800000
+      },
+      {
+        "ticketId": "T-12",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "work",
+        "startedAt": 2800000,
+        "endedAt": 3880000
+      },
+      {
+        "ticketId": "T-4",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "fix",
+        "startedAt": 2800000,
+        "endedAt": 2980000
+      },
+      {
+        "ticketId": "T-7",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 2800000,
+        "endedAt": 2920000
+      },
+      {
+        "ticketId": "T-9",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 2920000,
+        "endedAt": 3040000
+      },
+      {
+        "ticketId": "T-13",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 3040000,
+        "endedAt": 3760000
+      },
+      {
+        "ticketId": "T-4",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 3040000,
+        "endedAt": 3160000
+      },
+      {
+        "ticketId": "T-9",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "fix",
+        "startedAt": 3040000,
+        "endedAt": 3220000
+      },
+      {
+        "ticketId": "T-8",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 3160000,
+        "endedAt": 3280000
+      },
+      {
+        "ticketId": "T-14",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "work",
+        "startedAt": 3220000,
+        "endedAt": 4060000
+      },
+      {
+        "ticketId": "T-9",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 3280000,
+        "endedAt": 3400000
+      },
+      {
+        "ticketId": "T-16",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 3520000,
+        "endedAt": 4600000
+      },
+      {
+        "ticketId": "T-20",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 3520000,
+        "endedAt": 4600000
+      },
+      {
+        "ticketId": "T-11",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 3520000,
+        "endedAt": 3640000
+      },
+      {
+        "ticketId": "T-15",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 3640000,
+        "endedAt": 3760000
+      },
+      {
+        "ticketId": "T-18",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 3760000,
+        "endedAt": 4600000
+      },
+      {
+        "ticketId": "T-13",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 3760000,
+        "endedAt": 3880000
+      },
+      {
+        "ticketId": "T-17",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "work",
+        "startedAt": 3880000,
+        "endedAt": 4600000
+      },
+      {
+        "ticketId": "T-12",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 3880000,
+        "endedAt": 4000000
+      },
+      {
+        "ticketId": "T-19",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "work",
+        "startedAt": 4060000,
+        "endedAt": 5020000
+      },
+      {
+        "ticketId": "T-14",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 4060000,
+        "endedAt": 4180000
+      },
+      {
+        "ticketId": "T-16",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 4600000,
+        "endedAt": 4720000
+      },
+      {
+        "ticketId": "T-17",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 4720000,
+        "endedAt": 4840000
+      },
+      {
+        "ticketId": "T-18",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 4840000,
+        "endedAt": 4960000
+      },
+      {
+        "ticketId": "T-20",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 4960000,
+        "endedAt": 5080000
+      },
+      {
+        "ticketId": "T-14",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "fix",
+        "startedAt": 5020000,
+        "endedAt": 5200000
+      },
+      {
+        "ticketId": "T-19",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 5080000,
+        "endedAt": 5200000
+      },
+      {
+        "ticketId": "T-14",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 5200000,
+        "endedAt": 5320000
+      },
+      {
+        "ticketId": "T-19",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "fix",
+        "startedAt": 5200000,
+        "endedAt": 5380000
+      },
+      {
+        "ticketId": "T-19",
+        "role": "lead",
+        "agentId": 0,
+        "phase": "review",
+        "startedAt": 5380000,
+        "endedAt": 5500000
+      },
+      {
+        "ticketId": "T-1",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 5500000,
+        "endedAt": 5620000
+      },
+      {
+        "ticketId": "T-2",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 5620000,
+        "endedAt": 5740000
+      },
+      {
+        "ticketId": "T-3",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 5740000,
+        "endedAt": 5860000
+      },
+      {
+        "ticketId": "T-4",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 5860000,
+        "endedAt": 5980000
+      },
+      {
+        "ticketId": "T-5",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 5980000,
+        "endedAt": 6100000
+      },
+      {
+        "ticketId": "T-6",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 6100000,
+        "endedAt": 6220000
+      },
+      {
+        "ticketId": "T-7",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 6220000,
+        "endedAt": 6340000
+      },
+      {
+        "ticketId": "T-8",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 6340000,
+        "endedAt": 6460000
+      },
+      {
+        "ticketId": "T-9",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 6460000,
+        "endedAt": 6580000
+      },
+      {
+        "ticketId": "T-10",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 6580000,
+        "endedAt": 6700000
+      },
+      {
+        "ticketId": "T-11",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 6700000,
+        "endedAt": 6820000
+      },
+      {
+        "ticketId": "T-12",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 6820000,
+        "endedAt": 6940000
+      },
+      {
+        "ticketId": "T-13",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 6940000,
+        "endedAt": 7060000
+      },
+      {
+        "ticketId": "T-14",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 7060000,
+        "endedAt": 7180000
+      },
+      {
+        "ticketId": "T-15",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 7180000,
+        "endedAt": 7300000
+      },
+      {
+        "ticketId": "T-16",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 7300000,
+        "endedAt": 7420000
+      },
+      {
+        "ticketId": "T-17",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 7420000,
+        "endedAt": 7540000
+      },
+      {
+        "ticketId": "T-18",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 7540000,
+        "endedAt": 7660000
+      },
+      {
+        "ticketId": "T-19",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 7660000,
+        "endedAt": 7780000
+      },
+      {
+        "ticketId": "T-20",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-manual",
+        "startedAt": 7780000,
+        "endedAt": 7900000
+      }
+    ],
+    "events": [
+      {
+        "ticketId": "T-1",
+        "phase": "work",
+        "agent": 1,
+        "ready": 0,
+        "start": 0,
+        "end": 12
+      },
+      {
+        "ticketId": "T-2",
+        "phase": "work",
+        "agent": 2,
+        "ready": 0,
+        "start": 0,
+        "end": 14
+      },
+      {
+        "ticketId": "T-3",
+        "phase": "work",
+        "agent": 3,
+        "ready": 0,
+        "start": 0,
+        "end": 16
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "work",
+        "agent": 4,
+        "ready": 0,
+        "start": 0,
+        "end": 18
+      },
+      {
+        "ticketId": "T-5",
+        "phase": "work",
+        "agent": 5,
+        "ready": 0,
+        "start": 0,
+        "end": 12
+      },
+      {
+        "ticketId": "T-6",
+        "phase": "work",
+        "agent": 1,
+        "ready": 0,
+        "start": 12,
+        "end": 26
+      },
+      {
+        "ticketId": "T-10",
+        "phase": "work",
+        "agent": 5,
+        "ready": 0,
+        "start": 12,
+        "end": 26
+      },
+      {
+        "ticketId": "T-1",
+        "phase": "review",
+        "agent": 0,
+        "ready": 12,
+        "start": 12,
+        "end": 14
+      },
+      {
+        "ticketId": "T-7",
+        "phase": "work",
+        "agent": 2,
+        "ready": 0,
+        "start": 14,
+        "end": 30
+      },
+      {
+        "ticketId": "T-5",
+        "phase": "review",
+        "agent": 0,
+        "ready": 12,
+        "start": 14,
+        "end": 16
+      },
+      {
+        "ticketId": "T-8",
+        "phase": "work",
+        "agent": 3,
+        "ready": 0,
+        "start": 16,
+        "end": 34
+      },
+      {
+        "ticketId": "T-2",
+        "phase": "review",
+        "agent": 0,
+        "ready": 14,
+        "start": 16,
+        "end": 18
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "work",
+        "agent": 4,
+        "ready": 0,
+        "start": 18,
+        "end": 30
+      },
+      {
+        "ticketId": "T-3",
+        "phase": "review",
+        "agent": 0,
+        "ready": 16,
+        "start": 18,
+        "end": 20
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "review",
+        "agent": 0,
+        "ready": 18,
+        "start": 20,
+        "end": 22
+      },
+      {
+        "ticketId": "T-11",
+        "phase": "work",
+        "agent": 1,
+        "ready": 14,
+        "start": 26,
+        "end": 42
+      },
+      {
+        "ticketId": "T-15",
+        "phase": "work",
+        "agent": 5,
+        "ready": 16,
+        "start": 26,
+        "end": 42
+      },
+      {
+        "ticketId": "T-6",
+        "phase": "review",
+        "agent": 0,
+        "ready": 26,
+        "start": 26,
+        "end": 28
+      },
+      {
+        "ticketId": "T-10",
+        "phase": "review",
+        "agent": 0,
+        "ready": 26,
+        "start": 28,
+        "end": 30
+      },
+      {
+        "ticketId": "T-12",
+        "phase": "work",
+        "agent": 2,
+        "ready": 18,
+        "start": 30,
+        "end": 48
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "fix",
+        "agent": 4,
+        "ready": 22,
+        "start": 30,
+        "end": 33
+      },
+      {
+        "ticketId": "T-7",
+        "phase": "review",
+        "agent": 0,
+        "ready": 30,
+        "start": 30,
+        "end": 32
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "review",
+        "agent": 0,
+        "ready": 30,
+        "start": 32,
+        "end": 34
+      },
+      {
+        "ticketId": "T-13",
+        "phase": "work",
+        "agent": 3,
+        "ready": 20,
+        "start": 34,
+        "end": 46
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "review",
+        "agent": 0,
+        "ready": 33,
+        "start": 34,
+        "end": 36
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "fix",
+        "agent": 4,
+        "ready": 34,
+        "start": 34,
+        "end": 37
+      },
+      {
+        "ticketId": "T-8",
+        "phase": "review",
+        "agent": 0,
+        "ready": 34,
+        "start": 36,
+        "end": 38
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "work",
+        "agent": 4,
+        "ready": 36,
+        "start": 37,
+        "end": 51
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "review",
+        "agent": 0,
+        "ready": 37,
+        "start": 38,
+        "end": 40
+      },
+      {
+        "ticketId": "T-16",
+        "phase": "work",
+        "agent": 1,
+        "ready": 28,
+        "start": 42,
+        "end": 60
+      },
+      {
+        "ticketId": "T-20",
+        "phase": "work",
+        "agent": 5,
+        "ready": 30,
+        "start": 42,
+        "end": 60
+      },
+      {
+        "ticketId": "T-11",
+        "phase": "review",
+        "agent": 0,
+        "ready": 42,
+        "start": 42,
+        "end": 44
+      },
+      {
+        "ticketId": "T-15",
+        "phase": "review",
+        "agent": 0,
+        "ready": 42,
+        "start": 44,
+        "end": 46
+      },
+      {
+        "ticketId": "T-18",
+        "phase": "work",
+        "agent": 3,
+        "ready": 38,
+        "start": 46,
+        "end": 60
+      },
+      {
+        "ticketId": "T-13",
+        "phase": "review",
+        "agent": 0,
+        "ready": 46,
+        "start": 46,
+        "end": 48
+      },
+      {
+        "ticketId": "T-17",
+        "phase": "work",
+        "agent": 2,
+        "ready": 32,
+        "start": 48,
+        "end": 60
+      },
+      {
+        "ticketId": "T-12",
+        "phase": "review",
+        "agent": 0,
+        "ready": 48,
+        "start": 48,
+        "end": 50
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "work",
+        "agent": 4,
+        "ready": 40,
+        "start": 51,
+        "end": 67
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "review",
+        "agent": 0,
+        "ready": 51,
+        "start": 51,
+        "end": 53
+      },
+      {
+        "ticketId": "T-16",
+        "phase": "review",
+        "agent": 0,
+        "ready": 60,
+        "start": 60,
+        "end": 62
+      },
+      {
+        "ticketId": "T-17",
+        "phase": "review",
+        "agent": 0,
+        "ready": 60,
+        "start": 62,
+        "end": 64
+      },
+      {
+        "ticketId": "T-18",
+        "phase": "review",
+        "agent": 0,
+        "ready": 60,
+        "start": 64,
+        "end": 66
+      },
+      {
+        "ticketId": "T-20",
+        "phase": "review",
+        "agent": 0,
+        "ready": 60,
+        "start": 66,
+        "end": 68
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "fix",
+        "agent": 4,
+        "ready": 53,
+        "start": 67,
+        "end": 70
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "review",
+        "agent": 0,
+        "ready": 67,
+        "start": 68,
+        "end": 70
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "review",
+        "agent": 0,
+        "ready": 70,
+        "start": 70,
+        "end": 72
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "fix",
+        "agent": 4,
+        "ready": 70,
+        "start": 70,
+        "end": 73
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "review",
+        "agent": 0,
+        "ready": 73,
+        "start": 73,
+        "end": 75
+      },
+      {
+        "ticketId": "T-1",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 75,
+        "end": 77
+      },
+      {
+        "ticketId": "T-2",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 77,
+        "end": 79
+      },
+      {
+        "ticketId": "T-3",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 79,
+        "end": 81
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 81,
+        "end": 83
+      },
+      {
+        "ticketId": "T-5",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 83,
+        "end": 85
+      },
+      {
+        "ticketId": "T-6",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 85,
+        "end": 87
+      },
+      {
+        "ticketId": "T-7",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 87,
+        "end": 89
+      },
+      {
+        "ticketId": "T-8",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 89,
+        "end": 91
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 91,
+        "end": 93
+      },
+      {
+        "ticketId": "T-10",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 93,
+        "end": 95
+      },
+      {
+        "ticketId": "T-11",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 95,
+        "end": 97
+      },
+      {
+        "ticketId": "T-12",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 97,
+        "end": 99
+      },
+      {
+        "ticketId": "T-13",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 99,
+        "end": 101
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 101,
+        "end": 103
+      },
+      {
+        "ticketId": "T-15",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 103,
+        "end": 105
+      },
+      {
+        "ticketId": "T-16",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 105,
+        "end": 107
+      },
+      {
+        "ticketId": "T-17",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 107,
+        "end": 109
+      },
+      {
+        "ticketId": "T-18",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 109,
+        "end": 111
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 111,
+        "end": 113
+      },
+      {
+        "ticketId": "T-20",
+        "phase": "qa-manual",
+        "agent": 6,
+        "ready": 75,
+        "start": 113,
+        "end": 115
+      }
+    ],
+    "machine": [],
+    "wallMinutes": 115,
+    "machineMinutes": 0,
+    "reviewWaitMinutes": 31,
+    "reviewExecutionMinutes": 48,
+    "gateCaught": 0,
+    "rejectedBy": {
+      "gate": 0,
+      "reviewer": 4,
+      "uniqueTickets": 4
+    },
+    "metrics": {
+      "from": 1000000,
+      "to": 7900000,
+      "wallMs": 6900000,
+      "agentMs": 24000000,
+      "averageBusySeats": 3.4782608695652173,
+      "parallelism": 3.4782608695652173,
+      "roleMs": {
+        "dev": 18720000,
+        "lead": 2880000,
+        "tester": 2400000
+      },
+      "reviewWaitMs": 1860000,
+      "reviewCount": 20,
+      "averageReviewWaitMs": 93000,
+      "ticketCount": 20,
+      "rejectedTickets": 4,
+      "rejectRate": 0.2,
+      "gateMs": 0,
+      "gateCount": 0,
+      "averageGateMs": 0
+    }
+  },
+  "afterFifo": {
+    "mode": "after-fifo",
+    "workload": [
+      {
+        "id": "T-1",
+        "minutes": 12,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-2",
+        "minutes": 14,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-3",
+        "minutes": 16,
+        "dependsOn": [],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-4",
+        "minutes": 18,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-5",
+        "minutes": 12,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-6",
+        "minutes": 14,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-7",
+        "minutes": 16,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-8",
+        "minutes": 18,
+        "dependsOn": [],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-9",
+        "minutes": 12,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-10",
+        "minutes": 14,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-11",
+        "minutes": 16,
+        "dependsOn": [
+          "T-1"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-12",
+        "minutes": 18,
+        "dependsOn": [
+          "T-2"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-13",
+        "minutes": 12,
+        "dependsOn": [
+          "T-3"
+        ],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-14",
+        "minutes": 14,
+        "dependsOn": [
+          "T-4"
+        ],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-15",
+        "minutes": 16,
+        "dependsOn": [
+          "T-5"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-16",
+        "minutes": 18,
+        "dependsOn": [
+          "T-6"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-17",
+        "minutes": 12,
+        "dependsOn": [
+          "T-7"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-18",
+        "minutes": 14,
+        "dependsOn": [
+          "T-8"
+        ],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-19",
+        "minutes": 16,
+        "dependsOn": [
+          "T-9"
+        ],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-20",
+        "minutes": 18,
+        "dependsOn": [
+          "T-10"
+        ],
+        "highRisk": false,
+        "defect": false
+      }
+    ],
+    "fixture": [
+      {
+        "id": "T-1",
+        "agent": "codex",
+        "content": "codex T-1",
+        "done": "Đã tạo T-1.txt",
+        "ok": true
+      },
+      {
+        "id": "T-2",
+        "agent": "antigravity",
+        "content": "antigravity T-2",
+        "done": "Đã tạo T-2.txt",
+        "ok": true
+      },
+      {
+        "id": "T-3",
+        "agent": "codex",
+        "content": "codex T-3",
+        "done": "Đã tạo T-3.txt",
+        "ok": true
+      },
+      {
+        "id": "T-4",
+        "agent": "antigravity",
+        "content": "antigravity T-4",
+        "done": "Đã tạo T-4.txt",
+        "ok": true
+      },
+      {
+        "id": "T-5",
+        "agent": "codex",
+        "content": "codex T-5",
+        "done": "Đã tạo T-5.txt",
+        "ok": true
+      },
+      {
+        "id": "T-6",
+        "agent": "antigravity",
+        "content": "antigravity T-6",
+        "done": "Đã tạo T-6.txt",
+        "ok": true
+      },
+      {
+        "id": "T-7",
+        "agent": "codex",
+        "content": "codex T-7",
+        "done": "Đã tạo T-7.txt",
+        "ok": true
+      },
+      {
+        "id": "T-8",
+        "agent": "antigravity",
+        "content": "antigravity T-8",
+        "done": "Đã tạo T-8.txt",
+        "ok": true
+      },
+      {
+        "id": "T-9",
+        "agent": "codex",
+        "content": "codex T-9",
+        "done": "Đã tạo T-9.txt",
+        "ok": true
+      },
+      {
+        "id": "T-10",
+        "agent": "antigravity",
+        "content": "antigravity T-10",
+        "done": "Đã tạo T-10.txt",
+        "ok": true
+      },
+      {
+        "id": "T-11",
+        "agent": "codex",
+        "content": "codex T-11",
+        "done": "Đã tạo T-11.txt",
+        "ok": true
+      },
+      {
+        "id": "T-12",
+        "agent": "antigravity",
+        "content": "antigravity T-12",
+        "done": "Đã tạo T-12.txt",
+        "ok": true
+      },
+      {
+        "id": "T-13",
+        "agent": "codex",
+        "content": "codex T-13",
+        "done": "Đã tạo T-13.txt",
+        "ok": true
+      },
+      {
+        "id": "T-14",
+        "agent": "antigravity",
+        "content": "antigravity T-14",
+        "done": "Đã tạo T-14.txt",
+        "ok": true
+      },
+      {
+        "id": "T-15",
+        "agent": "codex",
+        "content": "codex T-15",
+        "done": "Đã tạo T-15.txt",
+        "ok": true
+      },
+      {
+        "id": "T-16",
+        "agent": "antigravity",
+        "content": "antigravity T-16",
+        "done": "Đã tạo T-16.txt",
+        "ok": true
+      },
+      {
+        "id": "T-17",
+        "agent": "codex",
+        "content": "codex T-17",
+        "done": "Đã tạo T-17.txt",
+        "ok": true
+      },
+      {
+        "id": "T-18",
+        "agent": "antigravity",
+        "content": "antigravity T-18",
+        "done": "Đã tạo T-18.txt",
+        "ok": true
+      },
+      {
+        "id": "T-19",
+        "agent": "codex",
+        "content": "codex T-19",
+        "done": "Đã tạo T-19.txt",
+        "ok": true
+      },
+      {
+        "id": "T-20",
+        "agent": "antigravity",
+        "content": "antigravity T-20",
+        "done": "Đã tạo T-20.txt",
+        "ok": true
+      }
+    ],
+    "tickets": [
+      {
+        "id": "T-1",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 1720000,
+            "endedAt": 1780000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-2",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 1840000,
+            "endedAt": 1900000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-3",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 1960000,
+            "endedAt": 2020000,
+            "ok": true
+          }
+        ],
+        "reviewWaitMs": 660000
+      },
+      {
+        "id": "T-4",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [
+          {
+            "startedAt": 2080000,
+            "endedAt": 2140000,
+            "ok": false
+          },
+          {
+            "startedAt": 3220000,
+            "endedAt": 3280000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-5",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 1720000,
+            "endedAt": 1780000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-6",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 1840000,
+            "endedAt": 1900000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-7",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 2680000,
+            "endedAt": 2740000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-8",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 2800000,
+            "endedAt": 2860000,
+            "ok": true
+          }
+        ],
+        "reviewWaitMs": 360000
+      },
+      {
+        "id": "T-9",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [
+          {
+            "startedAt": 2560000,
+            "endedAt": 2620000,
+            "ok": false
+          },
+          {
+            "startedAt": 3820000,
+            "endedAt": 3880000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-10",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 2680000,
+            "endedAt": 2740000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-11",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 2920000,
+            "endedAt": 2980000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-12",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3640000,
+            "endedAt": 3700000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-13",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3640000,
+            "endedAt": 3700000,
+            "ok": true
+          }
+        ],
+        "reviewWaitMs": 60000
+      },
+      {
+        "id": "T-14",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [
+          {
+            "startedAt": 4180000,
+            "endedAt": 4240000,
+            "ok": false
+          },
+          {
+            "startedAt": 4420000,
+            "endedAt": 4480000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-15",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3040000,
+            "endedAt": 3100000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-16",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3760000,
+            "endedAt": 3820000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-17",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3520000,
+            "endedAt": 3580000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-18",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 4360000,
+            "endedAt": 4420000,
+            "ok": true
+          }
+        ],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-19",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [
+          {
+            "startedAt": 4840000,
+            "endedAt": 4900000,
+            "ok": false
+          },
+          {
+            "startedAt": 5080000,
+            "endedAt": 5140000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-20",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3880000,
+            "endedAt": 3940000,
+            "ok": true
+          }
+        ]
+      }
+    ],
+    "runs": [
+      {
+        "ticketId": "T-1",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1720000
+      },
+      {
+        "ticketId": "T-2",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1840000
+      },
+      {
+        "ticketId": "T-3",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1960000
+      },
+      {
+        "ticketId": "T-4",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 2080000
+      },
+      {
+        "ticketId": "T-5",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1720000
+      },
+      {
+        "ticketId": "T-6",
+        "role": "dev",
+        "agentId": 6,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1840000
+      },
+      {
+        "ticketId": "T-7",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 1720000,
+        "endedAt": 2680000
+      },
+      {
+        "ticketId": "T-8",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 1720000,
+        "endedAt": 2800000
+      },
+      {
+        "ticketId": "T-9",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "work",
+        "startedAt": 1840000,
+        "endedAt": 2560000
+      },
+      {
+        "ticketId": "T-10",
+        "role": "dev",
+        "agentId": 6,
+        "phase": "work",
+        "startedAt": 1840000,
+        "endedAt": 2680000
+      },
+      {
+        "ticketId": "T-11",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 1960000,
+        "endedAt": 2920000
+      },
+      {
+        "ticketId": "T-15",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "work",
+        "startedAt": 2080000,
+        "endedAt": 3040000
+      },
+      {
+        "ticketId": "T-12",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "work",
+        "startedAt": 2560000,
+        "endedAt": 3640000
+      },
+      {
+        "ticketId": "T-16",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 2680000,
+        "endedAt": 3760000
+      },
+      {
+        "ticketId": "T-3",
+        "role": "reviewer",
+        "agentId": 6,
+        "phase": "review",
+        "startedAt": 2680000,
+        "endedAt": 2800000
+      },
+      {
+        "ticketId": "T-17",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 2800000,
+        "endedAt": 3520000
+      },
+      {
+        "ticketId": "T-20",
+        "role": "dev",
+        "agentId": 6,
+        "phase": "work",
+        "startedAt": 2800000,
+        "endedAt": 3880000
+      },
+      {
+        "ticketId": "T-13",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 2920000,
+        "endedAt": 3640000
+      },
+      {
+        "ticketId": "T-4",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "fix",
+        "startedAt": 3040000,
+        "endedAt": 3220000
+      },
+      {
+        "ticketId": "T-8",
+        "role": "reviewer",
+        "agentId": 4,
+        "phase": "review",
+        "startedAt": 3220000,
+        "endedAt": 3340000
+      },
+      {
+        "ticketId": "T-14",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "work",
+        "startedAt": 3340000,
+        "endedAt": 4180000
+      },
+      {
+        "ticketId": "T-18",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 3520000,
+        "endedAt": 4360000
+      },
+      {
+        "ticketId": "T-9",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "fix",
+        "startedAt": 3640000,
+        "endedAt": 3820000
+      },
+      {
+        "ticketId": "T-13",
+        "role": "reviewer",
+        "agentId": 1,
+        "phase": "review",
+        "startedAt": 3760000,
+        "endedAt": 3880000
+      },
+      {
+        "ticketId": "T-19",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 3880000,
+        "endedAt": 4840000
+      },
+      {
+        "ticketId": "T-14",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "fix",
+        "startedAt": 4240000,
+        "endedAt": 4420000
+      },
+      {
+        "ticketId": "T-18",
+        "role": "reviewer",
+        "agentId": 2,
+        "phase": "review",
+        "startedAt": 4420000,
+        "endedAt": 4540000
+      },
+      {
+        "ticketId": "T-19",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "fix",
+        "startedAt": 4900000,
+        "endedAt": 5080000
+      },
+      {
+        "ticketId": "T-1",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-visual",
+        "startedAt": 5440000,
+        "endedAt": 6040000
+      }
+    ],
+    "events": [
+      {
+        "ticketId": "T-1",
+        "phase": "work",
+        "agent": 1,
+        "ready": 0,
+        "start": 0,
+        "end": 12
+      },
+      {
+        "ticketId": "T-2",
+        "phase": "work",
+        "agent": 2,
+        "ready": 0,
+        "start": 0,
+        "end": 14
+      },
+      {
+        "ticketId": "T-3",
+        "phase": "work",
+        "agent": 3,
+        "ready": 0,
+        "start": 0,
+        "end": 16
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "work",
+        "agent": 4,
+        "ready": 0,
+        "start": 0,
+        "end": 18
+      },
+      {
+        "ticketId": "T-5",
+        "phase": "work",
+        "agent": 5,
+        "ready": 0,
+        "start": 0,
+        "end": 12
+      },
+      {
+        "ticketId": "T-6",
+        "phase": "work",
+        "agent": 6,
+        "ready": 0,
+        "start": 0,
+        "end": 14
+      },
+      {
+        "ticketId": "T-7",
+        "phase": "work",
+        "agent": 1,
+        "ready": 0,
+        "start": 12,
+        "end": 28
+      },
+      {
+        "ticketId": "T-8",
+        "phase": "work",
+        "agent": 5,
+        "ready": 0,
+        "start": 12,
+        "end": 30
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "work",
+        "agent": 2,
+        "ready": 0,
+        "start": 14,
+        "end": 26
+      },
+      {
+        "ticketId": "T-10",
+        "phase": "work",
+        "agent": 6,
+        "ready": 0,
+        "start": 14,
+        "end": 28
+      },
+      {
+        "ticketId": "T-11",
+        "phase": "work",
+        "agent": 3,
+        "ready": 13,
+        "start": 16,
+        "end": 32
+      },
+      {
+        "ticketId": "T-15",
+        "phase": "work",
+        "agent": 4,
+        "ready": 13,
+        "start": 18,
+        "end": 34
+      },
+      {
+        "ticketId": "T-12",
+        "phase": "work",
+        "agent": 2,
+        "ready": 15,
+        "start": 26,
+        "end": 44
+      },
+      {
+        "ticketId": "T-16",
+        "phase": "work",
+        "agent": 1,
+        "ready": 15,
+        "start": 28,
+        "end": 46
+      },
+      {
+        "ticketId": "T-3",
+        "phase": "review",
+        "agent": 6,
+        "ready": 17,
+        "start": 28,
+        "end": 30
+      },
+      {
+        "ticketId": "T-17",
+        "phase": "work",
+        "agent": 5,
+        "ready": 29,
+        "start": 30,
+        "end": 42
+      },
+      {
+        "ticketId": "T-20",
+        "phase": "work",
+        "agent": 6,
+        "ready": 29,
+        "start": 30,
+        "end": 48
+      },
+      {
+        "ticketId": "T-13",
+        "phase": "work",
+        "agent": 3,
+        "ready": 30,
+        "start": 32,
+        "end": 44
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "fix",
+        "agent": 4,
+        "ready": 19,
+        "start": 34,
+        "end": 37
+      },
+      {
+        "ticketId": "T-8",
+        "phase": "review",
+        "agent": 4,
+        "ready": 31,
+        "start": 37,
+        "end": 39
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "work",
+        "agent": 4,
+        "ready": 38,
+        "start": 39,
+        "end": 53
+      },
+      {
+        "ticketId": "T-18",
+        "phase": "work",
+        "agent": 5,
+        "ready": 39,
+        "start": 42,
+        "end": 56
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "fix",
+        "agent": 2,
+        "ready": 27,
+        "start": 44,
+        "end": 47
+      },
+      {
+        "ticketId": "T-13",
+        "phase": "review",
+        "agent": 1,
+        "ready": 45,
+        "start": 46,
+        "end": 48
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "work",
+        "agent": 1,
+        "ready": 48,
+        "start": 48,
+        "end": 64
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "fix",
+        "agent": 4,
+        "ready": 54,
+        "start": 54,
+        "end": 57
+      },
+      {
+        "ticketId": "T-18",
+        "phase": "review",
+        "agent": 2,
+        "ready": 57,
+        "start": 57,
+        "end": 59
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "fix",
+        "agent": 1,
+        "ready": 65,
+        "start": 65,
+        "end": 68
+      },
+      {
+        "ticketId": "T-1",
+        "phase": "qa-visual",
+        "agent": 6,
+        "ready": 74,
+        "start": 74,
+        "end": 84
+      }
+    ],
+    "machine": [
+      {
+        "ticketId": "T-1",
+        "phase": "gate",
+        "start": 12,
+        "end": 13
+      },
+      {
+        "ticketId": "T-5",
+        "phase": "gate",
+        "start": 12,
+        "end": 13
+      },
+      {
+        "ticketId": "T-2",
+        "phase": "gate",
+        "start": 14,
+        "end": 15
+      },
+      {
+        "ticketId": "T-6",
+        "phase": "gate",
+        "start": 14,
+        "end": 15
+      },
+      {
+        "ticketId": "T-3",
+        "phase": "gate",
+        "start": 16,
+        "end": 17
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "gate",
+        "start": 18,
+        "end": 19
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "gate",
+        "start": 26,
+        "end": 27
+      },
+      {
+        "ticketId": "T-7",
+        "phase": "gate",
+        "start": 28,
+        "end": 29
+      },
+      {
+        "ticketId": "T-10",
+        "phase": "gate",
+        "start": 28,
+        "end": 29
+      },
+      {
+        "ticketId": "T-8",
+        "phase": "gate",
+        "start": 30,
+        "end": 31
+      },
+      {
+        "ticketId": "T-11",
+        "phase": "gate",
+        "start": 32,
+        "end": 33
+      },
+      {
+        "ticketId": "T-15",
+        "phase": "gate",
+        "start": 34,
+        "end": 35
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "gate",
+        "start": 37,
+        "end": 38
+      },
+      {
+        "ticketId": "T-17",
+        "phase": "gate",
+        "start": 42,
+        "end": 43
+      },
+      {
+        "ticketId": "T-12",
+        "phase": "gate",
+        "start": 44,
+        "end": 45
+      },
+      {
+        "ticketId": "T-13",
+        "phase": "gate",
+        "start": 44,
+        "end": 45
+      },
+      {
+        "ticketId": "T-16",
+        "phase": "gate",
+        "start": 46,
+        "end": 47
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "gate",
+        "start": 47,
+        "end": 48
+      },
+      {
+        "ticketId": "T-20",
+        "phase": "gate",
+        "start": 48,
+        "end": 49
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "gate",
+        "start": 53,
+        "end": 54
+      },
+      {
+        "ticketId": "T-18",
+        "phase": "gate",
+        "start": 56,
+        "end": 57
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "gate",
+        "start": 57,
+        "end": 58
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "gate",
+        "start": 64,
+        "end": 65
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "gate",
+        "start": 68,
+        "end": 69
+      },
+      {
+        "ticketId": null,
+        "phase": "shard",
+        "shard": 0,
+        "start": 69,
+        "end": 74
+      },
+      {
+        "ticketId": null,
+        "phase": "shard",
+        "shard": 1,
+        "start": 69,
+        "end": 74
+      },
+      {
+        "ticketId": null,
+        "phase": "shard",
+        "shard": 2,
+        "start": 69,
+        "end": 74
+      },
+      {
+        "ticketId": null,
+        "phase": "shard",
+        "shard": 3,
+        "start": 69,
+        "end": 74
+      }
+    ],
+    "wallMinutes": 84,
+    "machineMinutes": 44,
+    "reviewWaitMinutes": 18,
+    "reviewExecutionMinutes": 8,
+    "gateCaught": 4,
+    "rejectedBy": {
+      "gate": 4,
+      "reviewer": 0,
+      "uniqueTickets": 4
+    },
+    "metrics": {
+      "from": 1000000,
+      "to": 6040000,
+      "wallMs": 5040000,
+      "agentMs": 19800000,
+      "averageBusySeats": 3.9285714285714284,
+      "parallelism": 3.9285714285714284,
+      "roleMs": {
+        "dev": 18720000,
+        "reviewer": 480000,
+        "tester": 600000
+      },
+      "reviewWaitMs": 1080000,
+      "reviewCount": 4,
+      "averageReviewWaitMs": 270000,
+      "ticketCount": 20,
+      "rejectedTickets": 4,
+      "rejectRate": 0.2,
+      "gateMs": 1440000,
+      "gateCount": 24,
+      "averageGateMs": 60000
+    }
+  },
+  "after": {
+    "mode": "after",
+    "workload": [
+      {
+        "id": "T-1",
+        "minutes": 12,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-2",
+        "minutes": 14,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-3",
+        "minutes": 16,
+        "dependsOn": [],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-4",
+        "minutes": 18,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-5",
+        "minutes": 12,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-6",
+        "minutes": 14,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-7",
+        "minutes": 16,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-8",
+        "minutes": 18,
+        "dependsOn": [],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-9",
+        "minutes": 12,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-10",
+        "minutes": 14,
+        "dependsOn": [],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-11",
+        "minutes": 16,
+        "dependsOn": [
+          "T-1"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-12",
+        "minutes": 18,
+        "dependsOn": [
+          "T-2"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-13",
+        "minutes": 12,
+        "dependsOn": [
+          "T-3"
+        ],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-14",
+        "minutes": 14,
+        "dependsOn": [
+          "T-4"
+        ],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-15",
+        "minutes": 16,
+        "dependsOn": [
+          "T-5"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-16",
+        "minutes": 18,
+        "dependsOn": [
+          "T-6"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-17",
+        "minutes": 12,
+        "dependsOn": [
+          "T-7"
+        ],
+        "highRisk": false,
+        "defect": false
+      },
+      {
+        "id": "T-18",
+        "minutes": 14,
+        "dependsOn": [
+          "T-8"
+        ],
+        "highRisk": true,
+        "defect": false
+      },
+      {
+        "id": "T-19",
+        "minutes": 16,
+        "dependsOn": [
+          "T-9"
+        ],
+        "highRisk": false,
+        "defect": true
+      },
+      {
+        "id": "T-20",
+        "minutes": 18,
+        "dependsOn": [
+          "T-10"
+        ],
+        "highRisk": false,
+        "defect": false
+      }
+    ],
+    "fixture": [
+      {
+        "id": "T-1",
+        "agent": "codex",
+        "content": "codex T-1",
+        "done": "Đã tạo T-1.txt",
+        "ok": true
+      },
+      {
+        "id": "T-2",
+        "agent": "antigravity",
+        "content": "antigravity T-2",
+        "done": "Đã tạo T-2.txt",
+        "ok": true
+      },
+      {
+        "id": "T-3",
+        "agent": "codex",
+        "content": "codex T-3",
+        "done": "Đã tạo T-3.txt",
+        "ok": true
+      },
+      {
+        "id": "T-4",
+        "agent": "antigravity",
+        "content": "antigravity T-4",
+        "done": "Đã tạo T-4.txt",
+        "ok": true
+      },
+      {
+        "id": "T-5",
+        "agent": "codex",
+        "content": "codex T-5",
+        "done": "Đã tạo T-5.txt",
+        "ok": true
+      },
+      {
+        "id": "T-6",
+        "agent": "antigravity",
+        "content": "antigravity T-6",
+        "done": "Đã tạo T-6.txt",
+        "ok": true
+      },
+      {
+        "id": "T-7",
+        "agent": "codex",
+        "content": "codex T-7",
+        "done": "Đã tạo T-7.txt",
+        "ok": true
+      },
+      {
+        "id": "T-8",
+        "agent": "antigravity",
+        "content": "antigravity T-8",
+        "done": "Đã tạo T-8.txt",
+        "ok": true
+      },
+      {
+        "id": "T-9",
+        "agent": "codex",
+        "content": "codex T-9",
+        "done": "Đã tạo T-9.txt",
+        "ok": true
+      },
+      {
+        "id": "T-10",
+        "agent": "antigravity",
+        "content": "antigravity T-10",
+        "done": "Đã tạo T-10.txt",
+        "ok": true
+      },
+      {
+        "id": "T-11",
+        "agent": "codex",
+        "content": "codex T-11",
+        "done": "Đã tạo T-11.txt",
+        "ok": true
+      },
+      {
+        "id": "T-12",
+        "agent": "antigravity",
+        "content": "antigravity T-12",
+        "done": "Đã tạo T-12.txt",
+        "ok": true
+      },
+      {
+        "id": "T-13",
+        "agent": "codex",
+        "content": "codex T-13",
+        "done": "Đã tạo T-13.txt",
+        "ok": true
+      },
+      {
+        "id": "T-14",
+        "agent": "antigravity",
+        "content": "antigravity T-14",
+        "done": "Đã tạo T-14.txt",
+        "ok": true
+      },
+      {
+        "id": "T-15",
+        "agent": "codex",
+        "content": "codex T-15",
+        "done": "Đã tạo T-15.txt",
+        "ok": true
+      },
+      {
+        "id": "T-16",
+        "agent": "antigravity",
+        "content": "antigravity T-16",
+        "done": "Đã tạo T-16.txt",
+        "ok": true
+      },
+      {
+        "id": "T-17",
+        "agent": "codex",
+        "content": "codex T-17",
+        "done": "Đã tạo T-17.txt",
+        "ok": true
+      },
+      {
+        "id": "T-18",
+        "agent": "antigravity",
+        "content": "antigravity T-18",
+        "done": "Đã tạo T-18.txt",
+        "ok": true
+      },
+      {
+        "id": "T-19",
+        "agent": "codex",
+        "content": "codex T-19",
+        "done": "Đã tạo T-19.txt",
+        "ok": true
+      },
+      {
+        "id": "T-20",
+        "agent": "antigravity",
+        "content": "antigravity T-20",
+        "done": "Đã tạo T-20.txt",
+        "ok": true
+      }
+    ],
+    "tickets": [
+      {
+        "id": "T-1",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 1720000,
+            "endedAt": 1780000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-2",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 1840000,
+            "endedAt": 1900000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-3",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 2680000,
+            "endedAt": 2740000,
+            "ok": true
+          }
+        ],
+        "reviewWaitMs": 60000
+      },
+      {
+        "id": "T-4",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [
+          {
+            "startedAt": 2080000,
+            "endedAt": 2140000,
+            "ok": false
+          },
+          {
+            "startedAt": 3220000,
+            "endedAt": 3280000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-5",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 2560000,
+            "endedAt": 2620000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-6",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 1840000,
+            "endedAt": 1900000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-7",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 2800000,
+            "endedAt": 2860000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-8",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 2080000,
+            "endedAt": 2140000,
+            "ok": true
+          }
+        ],
+        "reviewWaitMs": 420000
+      },
+      {
+        "id": "T-9",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [
+          {
+            "startedAt": 2560000,
+            "endedAt": 2620000,
+            "ok": false
+          },
+          {
+            "startedAt": 3820000,
+            "endedAt": 3880000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-10",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 1840000,
+            "endedAt": 1900000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-11",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3040000,
+            "endedAt": 3100000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-12",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3160000,
+            "endedAt": 3220000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-13",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3940000,
+            "endedAt": 4000000,
+            "ok": true
+          }
+        ],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-14",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [
+          {
+            "startedAt": 4480000,
+            "endedAt": 4540000,
+            "ok": false
+          },
+          {
+            "startedAt": 4720000,
+            "endedAt": 4780000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-15",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3640000,
+            "endedAt": 3700000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-16",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3640000,
+            "endedAt": 3700000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-17",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3880000,
+            "endedAt": 3940000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-18",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3760000,
+            "endedAt": 3820000,
+            "ok": true
+          }
+        ],
+        "reviewWaitMs": 0
+      },
+      {
+        "id": "T-19",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 1,
+        "gates": [
+          {
+            "startedAt": 4840000,
+            "endedAt": 4900000,
+            "ok": false
+          },
+          {
+            "startedAt": 5080000,
+            "endedAt": 5140000,
+            "ok": true
+          }
+        ]
+      },
+      {
+        "id": "T-20",
+        "createdAt": 1000000,
+        "status": "done",
+        "rejects": 0,
+        "gates": [
+          {
+            "startedAt": 3760000,
+            "endedAt": 3820000,
+            "ok": true
+          }
+        ]
+      }
+    ],
+    "runs": [
+      {
+        "ticketId": "T-2",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1840000
+      },
+      {
+        "ticketId": "T-4",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 2080000
+      },
+      {
+        "ticketId": "T-6",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1840000
+      },
+      {
+        "ticketId": "T-8",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 2080000
+      },
+      {
+        "ticketId": "T-10",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1840000
+      },
+      {
+        "ticketId": "T-1",
+        "role": "dev",
+        "agentId": 6,
+        "phase": "work",
+        "startedAt": 1000000,
+        "endedAt": 1720000
+      },
+      {
+        "ticketId": "T-3",
+        "role": "dev",
+        "agentId": 6,
+        "phase": "work",
+        "startedAt": 1720000,
+        "endedAt": 2680000
+      },
+      {
+        "ticketId": "T-5",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 1840000,
+        "endedAt": 2560000
+      },
+      {
+        "ticketId": "T-7",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 1840000,
+        "endedAt": 2800000
+      },
+      {
+        "ticketId": "T-9",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 1840000,
+        "endedAt": 2560000
+      },
+      {
+        "ticketId": "T-11",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "work",
+        "startedAt": 2080000,
+        "endedAt": 3040000
+      },
+      {
+        "ticketId": "T-12",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "work",
+        "startedAt": 2080000,
+        "endedAt": 3160000
+      },
+      {
+        "ticketId": "T-8",
+        "role": "reviewer",
+        "agentId": 1,
+        "phase": "review",
+        "startedAt": 2560000,
+        "endedAt": 2680000
+      },
+      {
+        "ticketId": "T-16",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "work",
+        "startedAt": 2560000,
+        "endedAt": 3640000
+      },
+      {
+        "ticketId": "T-20",
+        "role": "dev",
+        "agentId": 1,
+        "phase": "work",
+        "startedAt": 2680000,
+        "endedAt": 3760000
+      },
+      {
+        "ticketId": "T-15",
+        "role": "dev",
+        "agentId": 6,
+        "phase": "work",
+        "startedAt": 2680000,
+        "endedAt": 3640000
+      },
+      {
+        "ticketId": "T-3",
+        "role": "reviewer",
+        "agentId": 3,
+        "phase": "review",
+        "startedAt": 2800000,
+        "endedAt": 2920000
+      },
+      {
+        "ticketId": "T-18",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 2920000,
+        "endedAt": 3760000
+      },
+      {
+        "ticketId": "T-4",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "fix",
+        "startedAt": 3040000,
+        "endedAt": 3220000
+      },
+      {
+        "ticketId": "T-17",
+        "role": "dev",
+        "agentId": 4,
+        "phase": "work",
+        "startedAt": 3160000,
+        "endedAt": 3880000
+      },
+      {
+        "ticketId": "T-13",
+        "role": "dev",
+        "agentId": 2,
+        "phase": "work",
+        "startedAt": 3220000,
+        "endedAt": 3940000
+      },
+      {
+        "ticketId": "T-9",
+        "role": "dev",
+        "agentId": 5,
+        "phase": "fix",
+        "startedAt": 3640000,
+        "endedAt": 3820000
+      },
+      {
+        "ticketId": "T-14",
+        "role": "dev",
+        "agentId": 6,
+        "phase": "work",
+        "startedAt": 3640000,
+        "endedAt": 4480000
+      },
+      {
+        "ticketId": "T-18",
+        "role": "reviewer",
+        "agentId": 1,
+        "phase": "review",
+        "startedAt": 3820000,
+        "endedAt": 3940000
+      },
+      {
+        "ticketId": "T-19",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "work",
+        "startedAt": 3880000,
+        "endedAt": 4840000
+      },
+      {
+        "ticketId": "T-13",
+        "role": "reviewer",
+        "agentId": 1,
+        "phase": "review",
+        "startedAt": 4000000,
+        "endedAt": 4120000
+      },
+      {
+        "ticketId": "T-14",
+        "role": "dev",
+        "agentId": 6,
+        "phase": "fix",
+        "startedAt": 4540000,
+        "endedAt": 4720000
+      },
+      {
+        "ticketId": "T-19",
+        "role": "dev",
+        "agentId": 3,
+        "phase": "fix",
+        "startedAt": 4900000,
+        "endedAt": 5080000
+      },
+      {
+        "ticketId": "T-1",
+        "role": "tester",
+        "agentId": 6,
+        "phase": "qa-visual",
+        "startedAt": 5440000,
+        "endedAt": 6040000
+      }
+    ],
+    "events": [
+      {
+        "ticketId": "T-2",
+        "phase": "work",
+        "agent": 1,
+        "ready": 0,
+        "start": 0,
+        "end": 14
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "work",
+        "agent": 2,
+        "ready": 0,
+        "start": 0,
+        "end": 18
+      },
+      {
+        "ticketId": "T-6",
+        "phase": "work",
+        "agent": 3,
+        "ready": 0,
+        "start": 0,
+        "end": 14
+      },
+      {
+        "ticketId": "T-8",
+        "phase": "work",
+        "agent": 4,
+        "ready": 0,
+        "start": 0,
+        "end": 18
+      },
+      {
+        "ticketId": "T-10",
+        "phase": "work",
+        "agent": 5,
+        "ready": 0,
+        "start": 0,
+        "end": 14
+      },
+      {
+        "ticketId": "T-1",
+        "phase": "work",
+        "agent": 6,
+        "ready": 0,
+        "start": 0,
+        "end": 12
+      },
+      {
+        "ticketId": "T-3",
+        "phase": "work",
+        "agent": 6,
+        "ready": 0,
+        "start": 12,
+        "end": 28
+      },
+      {
+        "ticketId": "T-5",
+        "phase": "work",
+        "agent": 1,
+        "ready": 0,
+        "start": 14,
+        "end": 26
+      },
+      {
+        "ticketId": "T-7",
+        "phase": "work",
+        "agent": 3,
+        "ready": 0,
+        "start": 14,
+        "end": 30
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "work",
+        "agent": 5,
+        "ready": 0,
+        "start": 14,
+        "end": 26
+      },
+      {
+        "ticketId": "T-11",
+        "phase": "work",
+        "agent": 2,
+        "ready": 13,
+        "start": 18,
+        "end": 34
+      },
+      {
+        "ticketId": "T-12",
+        "phase": "work",
+        "agent": 4,
+        "ready": 15,
+        "start": 18,
+        "end": 36
+      },
+      {
+        "ticketId": "T-8",
+        "phase": "review",
+        "agent": 1,
+        "ready": 19,
+        "start": 26,
+        "end": 28
+      },
+      {
+        "ticketId": "T-16",
+        "phase": "work",
+        "agent": 5,
+        "ready": 15,
+        "start": 26,
+        "end": 44
+      },
+      {
+        "ticketId": "T-20",
+        "phase": "work",
+        "agent": 1,
+        "ready": 15,
+        "start": 28,
+        "end": 46
+      },
+      {
+        "ticketId": "T-15",
+        "phase": "work",
+        "agent": 6,
+        "ready": 27,
+        "start": 28,
+        "end": 44
+      },
+      {
+        "ticketId": "T-3",
+        "phase": "review",
+        "agent": 3,
+        "ready": 29,
+        "start": 30,
+        "end": 32
+      },
+      {
+        "ticketId": "T-18",
+        "phase": "work",
+        "agent": 3,
+        "ready": 28,
+        "start": 32,
+        "end": 46
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "fix",
+        "agent": 2,
+        "ready": 19,
+        "start": 34,
+        "end": 37
+      },
+      {
+        "ticketId": "T-17",
+        "phase": "work",
+        "agent": 4,
+        "ready": 31,
+        "start": 36,
+        "end": 48
+      },
+      {
+        "ticketId": "T-13",
+        "phase": "work",
+        "agent": 2,
+        "ready": 32,
+        "start": 37,
+        "end": 49
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "fix",
+        "agent": 5,
+        "ready": 27,
+        "start": 44,
+        "end": 47
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "work",
+        "agent": 6,
+        "ready": 38,
+        "start": 44,
+        "end": 58
+      },
+      {
+        "ticketId": "T-18",
+        "phase": "review",
+        "agent": 1,
+        "ready": 47,
+        "start": 47,
+        "end": 49
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "work",
+        "agent": 3,
+        "ready": 48,
+        "start": 48,
+        "end": 64
+      },
+      {
+        "ticketId": "T-13",
+        "phase": "review",
+        "agent": 1,
+        "ready": 50,
+        "start": 50,
+        "end": 52
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "fix",
+        "agent": 6,
+        "ready": 59,
+        "start": 59,
+        "end": 62
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "fix",
+        "agent": 3,
+        "ready": 65,
+        "start": 65,
+        "end": 68
+      },
+      {
+        "ticketId": "T-1",
+        "phase": "qa-visual",
+        "agent": 6,
+        "ready": 74,
+        "start": 74,
+        "end": 84
+      }
+    ],
+    "machine": [
+      {
+        "ticketId": "T-1",
+        "phase": "gate",
+        "start": 12,
+        "end": 13
+      },
+      {
+        "ticketId": "T-2",
+        "phase": "gate",
+        "start": 14,
+        "end": 15
+      },
+      {
+        "ticketId": "T-6",
+        "phase": "gate",
+        "start": 14,
+        "end": 15
+      },
+      {
+        "ticketId": "T-10",
+        "phase": "gate",
+        "start": 14,
+        "end": 15
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "gate",
+        "start": 18,
+        "end": 19
+      },
+      {
+        "ticketId": "T-8",
+        "phase": "gate",
+        "start": 18,
+        "end": 19
+      },
+      {
+        "ticketId": "T-5",
+        "phase": "gate",
+        "start": 26,
+        "end": 27
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "gate",
+        "start": 26,
+        "end": 27
+      },
+      {
+        "ticketId": "T-3",
+        "phase": "gate",
+        "start": 28,
+        "end": 29
+      },
+      {
+        "ticketId": "T-7",
+        "phase": "gate",
+        "start": 30,
+        "end": 31
+      },
+      {
+        "ticketId": "T-11",
+        "phase": "gate",
+        "start": 34,
+        "end": 35
+      },
+      {
+        "ticketId": "T-12",
+        "phase": "gate",
+        "start": 36,
+        "end": 37
+      },
+      {
+        "ticketId": "T-4",
+        "phase": "gate",
+        "start": 37,
+        "end": 38
+      },
+      {
+        "ticketId": "T-16",
+        "phase": "gate",
+        "start": 44,
+        "end": 45
+      },
+      {
+        "ticketId": "T-15",
+        "phase": "gate",
+        "start": 44,
+        "end": 45
+      },
+      {
+        "ticketId": "T-20",
+        "phase": "gate",
+        "start": 46,
+        "end": 47
+      },
+      {
+        "ticketId": "T-18",
+        "phase": "gate",
+        "start": 46,
+        "end": 47
+      },
+      {
+        "ticketId": "T-9",
+        "phase": "gate",
+        "start": 47,
+        "end": 48
+      },
+      {
+        "ticketId": "T-17",
+        "phase": "gate",
+        "start": 48,
+        "end": 49
+      },
+      {
+        "ticketId": "T-13",
+        "phase": "gate",
+        "start": 49,
+        "end": 50
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "gate",
+        "start": 58,
+        "end": 59
+      },
+      {
+        "ticketId": "T-14",
+        "phase": "gate",
+        "start": 62,
+        "end": 63
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "gate",
+        "start": 64,
+        "end": 65
+      },
+      {
+        "ticketId": "T-19",
+        "phase": "gate",
+        "start": 68,
+        "end": 69
+      },
+      {
+        "ticketId": null,
+        "phase": "shard",
+        "shard": 0,
+        "start": 69,
+        "end": 74
+      },
+      {
+        "ticketId": null,
+        "phase": "shard",
+        "shard": 1,
+        "start": 69,
+        "end": 74
+      },
+      {
+        "ticketId": null,
+        "phase": "shard",
+        "shard": 2,
+        "start": 69,
+        "end": 74
+      },
+      {
+        "ticketId": null,
+        "phase": "shard",
+        "shard": 3,
+        "start": 69,
+        "end": 74
+      }
+    ],
+    "wallMinutes": 84,
+    "machineMinutes": 44,
+    "reviewWaitMinutes": 8,
+    "reviewExecutionMinutes": 8,
+    "gateCaught": 4,
+    "rejectedBy": {
+      "gate": 4,
+      "reviewer": 0,
+      "uniqueTickets": 4
+    },
+    "metrics": {
+      "from": 1000000,
+      "to": 6040000,
+      "wallMs": 5040000,
+      "agentMs": 19800000,
+      "averageBusySeats": 3.9285714285714284,
+      "parallelism": 3.9285714285714284,
+      "roleMs": {
+        "dev": 18720000,
+        "reviewer": 480000,
+        "tester": 600000
+      },
+      "reviewWaitMs": 480000,
+      "reviewCount": 4,
+      "averageReviewWaitMs": 120000,
+      "ticketCount": 20,
+      "rejectedTickets": 4,
+      "rejectRate": 0.2,
+      "gateMs": 1440000,
+      "gateCount": 24,
+      "averageGateMs": 60000
+    }
+  }
+}

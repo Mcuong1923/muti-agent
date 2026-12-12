@@ -1,0 +1,6 @@
+{
+  "command": "node --test test/*.test.mjs tests/unit/*.test.mjs",
+  "exitCode": 1,
+  "seconds": 19.54,
+  "log": "qa/t-103-final/unit-tests.log"
+}

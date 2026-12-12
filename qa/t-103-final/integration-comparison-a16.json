@@ -1,0 +1,39 @@
+{
+  "sha": "a16af3c3d1f71538b131f9a8f925441263469e15",
+  "truncated": false,
+  "localCount": 858,
+  "remoteBlobCount": 857,
+  "comparedCount": 857,
+  "matchingCount": 852,
+  "mismatches": [
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "localBlob": "c07fd8c838ede0aadce6c410b0d715374086f084",
+      "remoteBlob": "e2c39bc19a4c513e759d76778de4005758fc935a"
+    },
+    {
+      "path": "docs/hq-simulation.md",
+      "localBlob": "cc787b8916822497105d87939961473afed3022d",
+      "remoteBlob": "300aede479bd687a7c1ed7c5e5c5d5fe634daceb"
+    },
+    {
+      "path": "scripts/hq-simulate.mjs",
+      "localBlob": "620162a0c312cd92ea2d7d5dc20a395d80bbeedc",
+      "remoteBlob": "75e62fcd82031e62790efbf2c299675ebfe5154a"
+    },
+    {
+      "path": "src/office/ui/ai-accounts.js",
+      "localBlob": "ea51e7d32a6e94ae5322c67eab6a210248f1e2ae",
+      "remoteBlob": "09ccb97403fd7657a595488b89dcbb8470e52c56"
+    },
+    {
+      "path": "test/hq-simulate.test.mjs",
+      "localBlob": "be3cd0c0919c9944df4863d64b3a437c925508be",
+      "remoteBlob": "8ec9285c9b7f0cffa92b266bfb1ad2e1246d6be9"
+    }
+  ],
+  "localOnly": [
+    "test/hq-accounts-office.test.mjs"
+  ],
+  "remoteOnly": []
+}

@@ -1,0 +1,27 @@
+✔ pool chọn ghế rảnh đúng kỹ năng, theo quyền và loại CLI của dự án (262.571833ms)
+✔ pool chia vé giao hàng loạt cho ghế rảnh, bỏ qua vé còn chờ phụ thuộc (194.031542ms)
+✔ Peer tranh ghế với việc ưu tiên 0 khi peer có ưu tiên 0 (240.836083ms)
+✔ Peer tranh ghế với việc ưu tiên 1 khi peer có ưu tiên 0 (147.050333ms)
+✔ Kick khi đang nạp gate giữ thứ tự ghế peer và vẫn nhận việc ưu tiên cao hơn (303.705ms)
+✔ Peer đang chờ người rảnh vẫn nhường ghế trống cho công việc khác (294.9095ms)
+✔ pool chuyển todo đã chờ đủ 5 phút khi người nhận ban đầu còn bận (275.611041ms)
+✔ pool giữ vé và chuyển sang CLI khác đúng kỹ năng khi agent báo 429 giữa lượt (311.177292ms)
+✔ Vé docs rủi ro cao giao cho BA vẫn qua cổng và peer review khi requireReview=true (336.492375ms)
+✔ Vé docs rủi ro cao giao cho BA vẫn qua cổng và peer review khi requireReview=false (335.850709ms)
+✔ Lead kế thừa kế hoạch rồi giao việc, Dev xem kế hoạch gốc và delta, checkpoint lưu theo ticket (5.708667ms)
+✔ Yêu cầu commander đánh thức agent có todo chờ phụ thuộc, giữ nguyên vé đang chờ (110.609708ms)
+✔ Lead phụ nhận vé cha riêng và nhận báo cáo từ các thành viên chung (2.160833ms)
+✔ Chỉ chuyển báo cáo tự động khi đủ nghiệm thu và được yêu cầu (1.531416ms)
+✔ CLI giả hoàn tất làn direct qua Dev, Lead nghiệm thu một lần, CTO nhận tổng hợp (479.043458ms)
+✔ Engine giữ worktree khi shard còn chạy, đưa vé về Dev nếu cổng fail và chuyển peer khi rủi ro cao (539.674209ms)
+✔ Peer hết quota được đổi người và peer thiếu quyết định chỉ chuyển commander một lần (803.170375ms)
+✔ hạn chờ luồng HQ v2 giữ POSIX, giới hạn trên Windows, fail sớm khi blocked và báo tiến độ (32.495625ms)
+✔ HQ CLI → gate trả đúng tác giả → tự gộp low, peer duyệt high → Lead đọc CI (2119.369458ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2781.490042

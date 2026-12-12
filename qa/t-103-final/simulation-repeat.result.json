@@ -1,0 +1,6 @@
+{
+  "command": "node scripts/hq-simulate.mjs",
+  "exitCode": 0,
+  "seconds": 4.423,
+  "log": "qa/t-103-final/simulation-repeat.log"
+}
