@@ -114,7 +114,7 @@ Cầu nối trao đổi **chỉ tệp Markdown (`.md`)** qua một thư mục Go
    - macOS: `/Users/<ten-nguoi-dung>/Library/CloudStorage/GoogleDrive-<tai-khoan-cua-ban>/Drive của tôi/Hypexus-Bridge` (hoặc `.../My Drive/Hypexus-Bridge`)
    - Windows: `G:\My Drive\Hypexus-Bridge`
    - Tên thư mục có dấu tiếng Việt và khoảng trắng (như `Drive của tôi`) được hỗ trợ cùng chuẩn hóa Unicode NFC/NFD trên macOS. Không dùng symlink làm thư mục gốc/tệp trao đổi và không chọn thư mục gốc là `.git`, `data`, `node_modules` hoặc `.next*`.
-2. Trong Hypexus (`/hq`), vào **Cài đặt → Cầu nối Drive**, nhập đường dẫn tuyệt đối tới `Hypexus-Bridge`, bật **Bật cầu nối Drive** và bấm **Lưu cài đặt**. Nếu muốn câu hỏi `hq ask` luôn chờ chuyển tay, chọn chế độ chuyển tay trong phần **Bàn Tra cứu**.
+2. Trong Hypexus (`/hq`), vào **Cài đặt → Cầu nối Drive**, nhập đường dẫn tuyệt đối tới `Hypexus-Bridge`, chỉ chọn các dự án định chia sẻ trong **Dự án được trao đổi qua Drive**, bật **Bật cầu nối Drive** và bấm **Lưu cài đặt**. Mặc định không chọn dự án nào, kể cả với cấu hình cũ; danh sách trống không trao đổi dự án nào. Thay đổi hoặc thu hồi quyền không xóa các tệp đã xuất trước đó. Nếu muốn câu hỏi `hq ask` luôn chờ chuyển tay, chọn chế độ chuyển tay trong phần **Bàn Tra cứu**.
 3. Mở trang **Tra cứu** để xem trạng thái bật/tắt, đường dẫn, lần đồng bộ cuối, số tệp đầu vào đang chờ, lỗi gần nhất, hướng dẫn theo tệp và nút **Mở thư mục**.
 
 #### 2. Cấu trúc thư mục và tránh tranh chấp theo hướng tệp
@@ -205,7 +205,7 @@ diff --git a/server/hq/example.mjs b/server/hq/example.mjs
 node scripts/check-drive.mjs --path "<đường dẫn tuyệt đối tới Hypexus-Bridge>"
 ```
 
-Script dùng một store tạm nằm ngoài Drive với mã dự án ngẫu nhiên để chạy đủ một vòng (xuất `brief.md`/câu hỏi, kiểm tra lọc bí mật, nhập trả lời và kế hoạch qua 2 lượt quét), không chạm dữ liệu thật và chỉ dọn các tệp do chính nó tạo ra. Báo cáo JSON ghi rõ kết quả kiểm trên thư mục Mirror cục bộ; bước xác nhận đồng bộ đám mây vẫn cần tự kiểm tra trực tiếp trên Drive web.
+Script dùng một store tạm nằm ngoài Drive với mã dự án fixture riêng được cho phép để chạy đủ một vòng (xuất `brief.md`/câu hỏi, kiểm tra lọc bí mật, nhập trả lời và kế hoạch qua 2 lượt quét), không chạm dữ liệu thật và chỉ dọn các tệp do chính nó tạo ra. Báo cáo JSON ghi rõ kết quả kiểm trên thư mục Mirror cục bộ; bước xác nhận đồng bộ đám mây vẫn cần tự kiểm tra trực tiếp trên Drive web.
 
 #### 5. Tắt cầu nối và xử lý lỗi thường gặp
 
@@ -227,7 +227,7 @@ The Drive bridge exchanges **Markdown (`.md`) files only** inside a dedicated, t
    - macOS: `/Users/<your-user>/Library/CloudStorage/GoogleDrive-<your-account>/My Drive/Hypexus-Bridge` (or `.../Drive của tôi/Hypexus-Bridge`)
    - Windows: `G:\My Drive\Hypexus-Bridge`
    - Folder paths with spaces and Vietnamese/Unicode characters (NFC/NFD normalization on macOS) are supported. Do not use symlinks for the root or exchange files, and do not select `.git`, `data`, `node_modules`, or `.next*` as the root folder.
-2. In Hypexus (`/hq`), open **Settings → Drive Bridge** (**Cài đặt → Cầu nối Drive**), enter the absolute path to `Hypexus-Bridge`, enable the bridge, and click **Save**. To keep `hq ask` requests waiting for manual transfer, choose manual mode under **Lookup Desk**.
+2. In Hypexus (`/hq`), open **Settings → Drive Bridge** (**Cài đặt → Cầu nối Drive**), enter the absolute path to `Hypexus-Bridge`, select only the projects you intend to share under **Dự án được trao đổi qua Drive**, enable the bridge, and click **Save**. No projects are selected by default, including for older configurations; an empty selection exchanges nothing. Changing or revoking access does not delete previously exported files. To keep `hq ask` requests waiting for manual transfer, choose manual mode under **Lookup Desk**.
 3. Open **Lookups** (**Tra cứu**) to inspect bridge status, configured path, last sync time, pending inbound files, any recent error, file-direction guidance, and the **Open folder** button.
 
 #### 2. Folder contract and file-direction conflict avoidance
@@ -315,7 +315,7 @@ diff --git a/server/hq/example.mjs b/server/hq/example.mjs
 node scripts/check-drive.mjs --path "<absolute path to Hypexus-Bridge>"
 ```
 
-The script runs one bridge cycle against a temporary store outside Drive using a random project ID (exporting `brief.md`/questions, verifying secret filtering, and importing a synthetic answer and plan across two scans) without touching real user data and cleans up only files it created. Its JSON report distinguishes local mirror verification from manual cloud confirmation on Drive web.
+The script runs one bridge cycle against a temporary store outside Drive using a specifically allowed fixture project ID (exporting `brief.md`/questions, verifying secret filtering, and importing a synthetic answer and plan across two scans) without touching real user data and cleans up only files it created. Its JSON report distinguishes local mirror verification from manual cloud confirmation on Drive web.
 
 #### 5. Disabling the bridge and troubleshooting
 
