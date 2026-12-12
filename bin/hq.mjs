@@ -17,7 +17,7 @@ export const HELP = `Lệnh phối hợp Hypexus
   hq task list [--all]
   hq task show <T-id> [--full]
   hq task reassign <T-id> --to <agentId>
-  hq task create [--to <agentId>] [--skill ui|server|test|docs|ci] --title "..." --scope '["src/a.js"]' --accept "<lệnh>" [--accept "<lệnh>"] [--risk low|high] [--body "..."] [--depends T-1,T-2] [--priority 1] [--direct-to-member] [--replaces T-id]
+  hq task create [--to <agentId>] [--skill ui|server|test|docs|ci] --title "..." --scope '["src/a.js"]' [--scope '["src/b.js"]'] --accept "<lệnh>" [--accept "<lệnh>"] [--risk low|high] [--body "..."] [--depends T-1,T-2] [--priority 1] [--direct-to-member] [--replaces T-id]
   hq msg send --to <agentId|commander|broadcast> [--subject "..."] --body "..." [--act request|inform|query]
   hq inbox [M-id]
   hq memory show
@@ -130,7 +130,7 @@ export function buildCommand(argv) {
         if (!to && !skill) throw new Error('Thiếu --to hoặc --skill');
         const risk = flags.risk === undefined ? undefined : (typeof flags.risk === 'string' ? flags.risk.trim() : '');
         if (risk !== undefined && !RISKS.includes(risk)) throw new Error(`--risk chỉ nhận: ${RISKS.join(', ')}`);
-        const scope = parseScopeFlag(flags.scope);
+        const scope = multi.scope?.flatMap(parseScopeFlag);
         const accept = parseAcceptFlags(multi.accept);
         args = {
           replaces: flags.replaces,

@@ -87,7 +87,7 @@ Hypexus tối ưu công suất đa agent theo 7 cơ chế phối hợp:
 - **B. CI tự động (có rào chắn)**: Công tắc `ciAutoPush` trong **Cài đặt** mặc định bật cho dự án có remote GitHub (tắt bằng cách đặt `false`). Sau khi gộp vào `hq/integration`, máy chủ gom 3 phút rồi tự đẩy `hq/integration` hoặc `hq/ci/*` lên `origin` — tuyệt đối không đẩy `main`, không `--force`. Trước khi đẩy, máy chủ quét bí mật trong diff (khóa API, `PRIVATE KEY`, `data/`, `.env`); nếu phát hiện sẽ chặn đẩy và báo commander. Máy chủ theo dõi workflow bằng `gh run list/view` (lỗi thì tạo vé sửa kèm log tóm tắt; xanh thì ghi chú vào vé cha). Lead và QA kiểm trạng thái qua `hq ci status`.
 - **C. QA theo tầng**: Chạy `hq verify e2e [--shard i/n] [--spec <tệp>]` để đưa Playwright vào hàng đợi chạy nền trên máy chủ; nếu bỏ shard, máy chủ dùng `1/1`. Lệnh trả ngay, kết quả có đường dẫn báo cáo và thư mục chứa ảnh, trace. QA đọc báo cáo shard và chỉ kiểm tra trực quan trong giới hạn 25 phút cho vai trò `tester`.
 - **D. Giao theo pool & work-stealing**: `hq task create --skill ui|server|test|docs|ci [--to <agent>]` cho phép bỏ `--to` để máy chủ tự chọn agent rảnh còn hạn mức khớp kỹ năng. Vé `todo` chờ người đang bận quá 5 phút hoặc gặp giới hạn hạn mức (429) sẽ tự chuyển sang agent rảnh cùng kỹ năng.
-- **E. Mẫu vé chuẩn**: Vé worktree mới bắt buộc có `--scope` (mảng JSON đường dẫn) và một hoặc nhiều cờ `--accept "<lệnh>"` (mỗi lệnh thoát 0); máy chủ giữ tương thích với vé direct và phạm vi kế thừa khi dùng `--replaces`. Người làm chạy đủ lệnh nghiệm thu trước `hq done`; cổng tự động kiểm chứng lại.
+- **E. Mẫu vé chuẩn**: Vé worktree mới bắt buộc có `--scope` (mảng JSON đường dẫn, có thể lặp cờ để gộp các mảng) và một hoặc nhiều cờ `--accept "<lệnh>"` (mỗi lệnh thoát 0); máy chủ giữ tương thích với vé direct và phạm vi kế thừa khi dùng `--replaces`. Người làm chạy đủ lệnh nghiệm thu trước `hq done`; cổng tự động kiểm chứng lại.
 - **F. Lead nhẹ & đánh thức từ commander**: Lead không review vé con và hỗ trợ thêm Lead phụ để chạy song song nhiều đợt. Lead có quyền giao có thể dùng `hq task reassign <T-id> --to <agent>` cho vé bị chặn. Tin nhắn `act=request` từ `commander` luôn đánh thức người nhận kể cả khi đang giữ vé `todo` bị chặn bởi `dependsOn`.
 - **G. Bảng hiệu suất (`/hq/api/metrics`)**: API `/hq/api/metrics` và thẻ hiệu suất trên `/hq` hiển thị theo đợt (vé cha) hoặc theo giờ: ghế bận trung bình, hệ số song song (`tổng phút agent / phút thực`), thời gian chờ review, tỉ lệ trả lại, thời gian cổng tự động và số phút theo vai trò.
 
@@ -98,7 +98,7 @@ bộ nhớ chung của dự án, và các file ticket khác đang sửa (để t
 
 ```
 hq team · hq task list · hq task show <T-id> [--full]
-hq task create [--to <id>] [--skill ui|server|test|docs|ci] --title … --scope '["src/a.js"]' --accept "<lệnh>" [--accept "<lệnh>"] [--risk low|high] [--depends T-1]
+hq task create [--to <id>] [--skill ui|server|test|docs|ci] --title … --scope '["src/a.js"]' [--scope '["src/b.js"]'] --accept "<lệnh>" [--accept "<lệnh>"] [--risk low|high] [--depends T-1]
 hq verify test|build|e2e [--shard i/n] [--spec <tệp>] · hq ci status · hq msg send --to <id|commander> …
 hq plan show · hq plan save "mục tiêu, đầu việc, phụ thuộc và tiêu chí nghiệm thu"
 hq memory add "…" · hq done "tóm tắt" · hq block "lý do" · hq review approve|reject "…" · hq merge T-3

@@ -90,6 +90,7 @@ test('hq task create gửi accept lặp, scope, skill, risk và cho phép bỏ -
       '--skill', 'ui',
       '--title', 'Bảng hiệu suất',
       '--scope', '["server/hq/ui/app.js"]',
+      '--scope=["server/hq/ui/metrics-ui.js"]',
       '--accept', 'node --test test/hq-ui.test.mjs',
       '--accept', 'npx eslint server/hq/ui/app.js',
       '--risk', 'low',
@@ -102,7 +103,7 @@ test('hq task create gửi accept lặp, scope, skill, risk và cho phép bỏ -
     assert.equal('to' in calls[0].body, false);
     assert.equal(calls[0].body.skill, 'ui');
     assert.equal(calls[0].body.risk, 'low');
-    assert.deepEqual(calls[0].body.scope, ['server/hq/ui/app.js']);
+    assert.deepEqual(calls[0].body.scope, ['server/hq/ui/app.js', 'server/hq/ui/metrics-ui.js']);
     assert.deepEqual(calls[0].body.accept, [
       'node --test test/hq-ui.test.mjs',
       'npx eslint server/hq/ui/app.js',
@@ -123,19 +124,33 @@ test('hq task create gửi accept lặp, scope, skill, risk và cho phép bỏ -
     assert.equal(calls[1].body.risk, 'high');
     assert.deepEqual(calls[1].body.accept, ['node --test test/hq-pool.test.mjs']);
 
-    const noAccept = await runCli(
-      'task', 'create',
-      '--to', 'dev',
-      '--title', 'Không có accept',
-      '--scope', '["a.js"]',
-    );
-    assert.equal(noAccept.code, 0, noAccept.stderr);
-    assert.equal('accept' in calls[2].body, false);
+    assert.equal(calls.length, 2);
+  });
+});
 
-    const missingScope = await runCli('task', 'create', '--to', 'dev', '--title', 'Thiếu scope');
+test('máy chủ kiểm scope và accept của worktree; direct và vé thay thế giữ tương thích', async () => {
+  // Mô phỏng hợp đồng server: CLI không biết chế độ dự án hay scope kế thừa.
+  await withMockServer(({ body }) => {
+    const direct = body.title === 'Direct';
+    const inherited = body.replaces === 'T-42';
+    if (!direct && !inherited && !body.scope) return { status: 400, json: { ok: false, error: 'Thiếu --scope' } };
+    if (!direct && !body.accept) return { status: 400, json: { ok: false, error: 'Thiếu --accept' } };
+    return { json: { ok: true, out: 'Đã tạo' } };
+  }, async ({ runCli, calls }) => {
+    const missingScope = await runCli('task', 'create', '--to', 'dev', '--title', 'Worktree', '--accept', 'node --test');
     assert.equal(missingScope.code, 1);
     assert.match(missingScope.stderr, /Thiếu --scope/);
-    assert.equal(calls.length, 4);
+    const missingAccept = await runCli('task', 'create', '--to', 'dev', '--title', 'Worktree', '--scope', '["a.js"]');
+    assert.equal(missingAccept.code, 1);
+    assert.match(missingAccept.stderr, /Thiếu --accept/);
+    const direct = await runCli('task', 'create', '--to', 'dev', '--title', 'Direct');
+    assert.equal(direct.code, 0, direct.stderr);
+    assert.equal('scope' in calls[2].body, false);
+    assert.equal('accept' in calls[2].body, false);
+    const replacement = await runCli('task', 'create', '--to', 'dev', '--title', 'Thay thế', '--replaces', 'T-42', '--accept', 'node --test');
+    assert.equal(replacement.code, 0, replacement.stderr);
+    assert.equal('scope' in calls[3].body, false);
+    assert.equal(calls[3].body.replaces, 'T-42');
   });
 });
 
@@ -160,6 +175,9 @@ test('hq task create kiểm cú pháp --to/--skill/--risk/--scope/--accept trư�
       [['task', 'create', '--to', 'dev', '--scope', '{}', '--title', 'Scope object'], /--scope phải là mảng JSON/],
       [['task', 'create', '--to', 'dev', '--scope', '[]', '--title', 'Scope trống'], /--scope phải là mảng JSON/],
       [['task', 'create', '--to', 'dev', '--scope', '[""]', '--title', 'Scope rỗng'], /--scope phải là mảng JSON/],
+      [['task', 'create', '--to', 'dev', '--scope', 'invalid', '--scope', '["b.js"]', '--title', 'Scope đầu sai'], /--scope phải là mảng JSON/],
+      [['task', 'create', '--to', 'dev', '--scope', '[]', '--scope', '["b.js"]', '--title', 'Scope đầu trống'], /--scope phải là mảng JSON/],
+      [['task', 'create', '--to', 'dev', '--scope', '["a.js"]', '--scope', '--title', 'Scope sau thiếu'], /--scope phải là mảng JSON/],
       [['task', 'create', '--to', 'dev', '--accept', '', '--title', 'Accept rỗng'], /--accept cần lệnh kiểm tra/],
       [['task', 'create', '--to', 'dev', '--accept', '--risk', 'high', '--title', 'Accept thiếu giá trị'], /--accept cần lệnh kiểm tra/],
     ]) {
