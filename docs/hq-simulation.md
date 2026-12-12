@@ -1,26 +1,34 @@
-# Mô phỏng T-111
+# Mô phỏng T-111 và T-162
 
-Chạy Node 24: `node --test test/hq-simulate.test.mjs` và `node scripts/hq-simulate.mjs`. Lệnh sau xuất JSON thô gồm tải, kết quả fixture từng vé, các lượt agent, sự kiện máy và kết quả `computeMetrics`. Mốc giả 1.000.000 ms, một phút logic bằng 60.000 ms.
+Chạy `node scripts/hq-simulate.mjs` bằng Node 24 để xuất tải, kết quả fake-agent, lịch sự kiện và số liệu `computeMetrics`. Chạy `node --test test/hq-simulate.test.mjs` để kiểm tra các bất biến và thứ tự giao vé. Mốc giả là 1.000.000 ms, mỗi phút logic bằng 60.000 ms.
 
-| Chỉ số | Trước | Sau |
-| --- | ---: | ---: |
-| Thời gian đợt, phút | 115 | 84 |
-| Phút agent tổng | 400 | 330 |
-| Ghế bận trung bình / 7 | 3,4783 | 3,9286 |
-| Phút máy, tổng công việc có thể song song | 0 | 44 |
-| Review: tổng phút chờ / thực hiện | 31 / 48 | 18 / 8 |
-| Review: vé được review / chờ trung bình mỗi vé, phút | 20 / 1,55 | 4 / 4,5 |
-| Cổng: lượt / tổng phút máy | 0 / 0 | 24 / 24 |
-| Lỗi được cổng bắt và phải sửa | 0 | 4 |
-| Vé bị reviewer trả lại / tổng vé | 4/20 (20%) | 0/20 (0%) |
-| Phút agent theo vai trò | dev 312, lead 48, tester 40 | dev 312, reviewer 8, tester 10 |
+| Chỉ số | Trước | Sau, FIFO T-111 | Sau, lịch T-162 |
+| --- | ---: | ---: | ---: |
+| Thời gian đợt, phút | 115 | 84 | 84 |
+| Phút agent | 400 | 330 | 330 |
+| Ghế bận trung bình / 7 | 3,4783 | 3,9286 | 3,9286 |
+| Phút máy, tổng công việc có thể chạy song song | 0 | 44 | 44 |
+| Review, tổng phút chờ / thực hiện | 31 / 48 | 18 / 8 | 8 / 8 |
+| Vé có review / phút chờ trung bình mỗi vé có review | 20 / 1,55 | 4 / 4,5 | 4 / 2 |
+| Cổng, số lượt / tổng phút máy | 0 / 0 | 24 / 24 | 24 / 24 |
+| Vé bị cổng trả lại | 0/20 | 4/20 | 4/20 |
+| Vé bị reviewer trả lại | 4/20 | 0/20 | 0/20 |
+| Vé duy nhất bị trả lại, theo `computeMetrics` | 4/20 (20%) | 4/20 (20%) | 4/20 (20%) |
+| Phút agent theo vai trò | dev 312, lead 48, tester 40 | dev 312, reviewer 8, tester 10 | dev 312, reviewer 8, tester 10 |
 
-Sau mô phỏng không đạt mục tiêu 60–70 phút và trên 5 ghế. Thời gian thực hiện review 8 phút dưới 15, tỷ lệ reviewer trả lại 0% dưới 15%; tổng thời gian chờ review là 18 phút, vượt 15 nếu mục tiêu áp dụng cho tổng thời gian chờ. Bốn lỗi bị cổng bắt vẫn cần sửa, không tính là reviewer trả vé. Không suy ra đạt mục tiêu vận hành từ mô phỏng này.
+Cả gate fail và reviewer reject đều tăng `ticket.rejects`, khớp quy tắc engine. JSON báo số vé theo nguồn trong `rejectedBy`. `computeMetrics` đếm mỗi vé có `rejects > 0` một lần và chia cho 20 vé. Cột FIFO giữ nguyên lịch tham chiếu T-111 và áp dụng cách đếm đã sửa.
+
+Lịch T-162 giảm tổng chờ review từ 18 xuống 8 phút. Tổng chờ và tổng thực hiện review đều dưới 15 phút khi xét từng chỉ số. Ba chỉ tiêu còn hụt gồm 60–70 phút cho cả đợt (84 phút), trên 5/7 ghế bận trung bình (3,93/7) và dưới 15% vé bị trả lại (20%). Reviewer trả 0 vé trong chính sách sau vì cổng đã trả cả 4 vé lỗi để sửa.
 
 ## Fixture và giả định
 
-Mỗi lượt chạy thực `test/fake-agent.mjs` qua `writeFakeAgent` cho từng vé, xen kẽ Codex và Antigravity trong thư mục cô lập bên dưới `.next-verify`. Một endpoint HTTP cục bộ riêng chỉ nhận `hq done` đúng token và nội dung của vé. Từng tiến trình phải thoát 0, phát frame hoàn tất, ghi đúng tệp và gửi đúng `hq done`; thiếu hoặc sai thì lệnh thất bại. Thư mục fixture tạm được dọn sau mỗi lượt, không xóa `.next-verify`. Không dùng hoặc thay đổi server đang chạy. Kết quả fixture là điều kiện bắt buộc cho lịch, nhưng fixture không điều khiển lịch và không thực hiện gate, sửa lỗi, review hoặc QA thật.
+Hai lượt fixture gọi tiến trình `test/fake-agent.mjs` qua `writeFakeAgent` cho đủ 20 vé mỗi lượt, xen kẽ Codex và Antigravity. Mỗi tiến trình phải thoát 0, phát frame hoàn tất, ghi đúng tệp và gửi đúng `hq done` đến endpoint loopback dùng token riêng. Thư mục riêng của fixture nằm dưới `os.tmpdir()` và được dọn sau lượt chạy. Hai lịch sau dùng chung kết quả của lượt fixture thứ hai. Gate, sửa lỗi, review, shard và QA trong báo cáo sử dụng đồng hồ logic. Kiểm thử tích hợp engine bằng fake-agent qua các bước thực nằm ở T-112.
 
-Hai lượt dùng cùng 20 vé, mỗi vé 12–18 phút theo chu kỳ, 10 vé sau phụ thuộc tương ứng 10 vé trước; bốn vé rủi ro cao, bốn vé có lỗi ban đầu và mỗi lỗi sửa mất 3 phút. Có 7 ghế. Trước: 5 dev cố định, lead review từng lượt 2 phút và review lại sau mỗi lần trả về; một tester kiểm thủ công 2 phút/vé sau khi hoàn thành hết vé. Sau: 6 ghế chia pool, review rủi ro cao bởi người khác tác giả và không phải lead, 2 phút; cổng một phút mỗi lần và bắt mọi lỗi được định trước; bốn shard chạy song song 5 phút máy mỗi shard và kiểm nhìn 10 phút-agent. Thời gian máy không cộng vào thời gian agent; các cổng và shard giả định đủ tài nguyên chạy đồng thời.
+Cả ba lịch dùng 20 vé, mỗi vé mất 12–18 phút theo chu kỳ. Mười vé sau phụ thuộc tương ứng vào mười vé đầu. Bốn vé rủi ro cao, bốn vé có lỗi ban đầu và mỗi lỗi tốn 3 phút sửa trên ghế tác giả. Có 7 ghế.
 
-Bộ lập lịch xử lý các sự kiện hoàn tất theo thời gian, giao việc đã sẵn sàng cho ghế phù hợp đang rảnh; khi nhiều việc sẵn sàng, ưu tiên thời điểm sẵn sàng rồi thứ tự vé. Không đặt trước ghế cho công việc tương lai. Lịch không mô phỏng quota, CPU, chi phí khởi động hay chính xác engine, gate, pool hoặc Playwright thực tế; fixture chạy tuần tự theo thời gian thực nên thời gian thực chạy script không phải thời gian đợt. Mô phỏng chỉ thử các giả định, không chứng minh tích hợp; kiểm thử engine toàn luồng thuộc T-112. Các thông số không được hiệu chỉnh để đạt mục tiêu.
+- Lịch trước dùng 5 dev cố định. Lead review 2 phút mỗi lượt, kể cả khi vé đã sửa. Sau khi hoàn tất toàn bộ vé, tester kiểm thủ công 2 phút mỗi vé.
+- Hai lịch sau dùng pool 6 ghế. Cổng mất 1 phút mỗi lượt, bao gồm cả lần chạy lại sau khi sửa. Vé rủi ro cao đã qua cổng được peer khác tác giả review trong 2 phút. Sau khi hoàn tất toàn bộ vé ở phút 69, bốn shard chạy song song trên bản cuối tới phút 74, rồi tester kiểm nhìn 10 phút. Gate và shard giả định đủ tài nguyên máy chạy đồng thời.
+
+Lịch trước và lịch FIFO giao việc theo thời điểm sẵn sàng rồi thứ tự đầu vào. Lịch T-162 xét priority giảm dần trước. Trong cùng priority, peer đang chờ được xét trước, tiếp theo là vé mới mở phụ thuộc. Lead xếp các vé mở phụ thuộc theo ETA nhánh dài nhất, bằng tổng thời lượng công việc đã biết của vé và các vé trên nhánh đó. Các vé còn lại dùng thứ tự FIFO. Mỗi bước chỉ xét việc đã sẵn sàng và ghế phù hợp đang rảnh. ETA sử dụng đồ thị phụ thuộc và thời lượng công việc ban đầu. Lỗi chỉ được phát hiện khi gate hoặc reviewer hoàn tất.
+
+Đồng hồ logic bỏ qua quota, CPU, chi phí khởi động và thời gian thực chạy fake-agent. Các chỉ số mô phỏng đo kết quả dưới bộ giả định này.
