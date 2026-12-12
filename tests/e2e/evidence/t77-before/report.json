@@ -124,6 +124,92 @@
             "avatarChars": []
           }
         ]
+      },
+      "macMetersInfo": {
+        "capturedAt": "2026-12-12T09:06:57.593Z",
+        "screenshot": "office-mac-meters-1440-vi.png",
+        "macAt": "cập nhật 16:07:32 · tự đo lại mỗi 5 giây",
+        "cardCount": 9,
+        "cards": [
+          {
+            "text": "RAM80%13 GB / 16 GB · bộ nhớ ổn",
+            "parts": [
+              "RAM80%",
+              "",
+              "13 GB / 16 GB · bộ nhớ ổn"
+            ]
+          },
+          {
+            "text": "Swap3,8 GBRAM tràn ra ổ đĩa · tối đa 5 GB",
+            "parts": [
+              "Swap3,8 GB",
+              "",
+              "RAM tràn ra ổ đĩa · tối đa 5 GB"
+            ]
+          },
+          {
+            "text": "CPU94%8 nhân · tải 19",
+            "parts": [
+              "CPU94%",
+              "",
+              "8 nhân · tải 19"
+            ]
+          },
+          {
+            "text": "Ổ đĩa72%còn trống 128 GB / 460 GB",
+            "parts": [
+              "Ổ đĩa72%",
+              "",
+              "còn trống 128 GB / 460 GB"
+            ]
+          },
+          {
+            "text": "Gói · 5 giờ42%đặt lại lúc 18:50",
+            "parts": [
+              "Gói · 5 giờ42%",
+              "",
+              "đặt lại lúc 18:50"
+            ]
+          },
+          {
+            "text": "Gói · Tuần46%đặt lại T6 18/12 00:00",
+            "parts": [
+              "Gói · Tuần46%",
+              "",
+              "đặt lại T6 18/12 00:00"
+            ]
+          },
+          {
+            "text": "Codex · Tuần6%đặt lại T7 19/12 11:01",
+            "parts": [
+              "Codex · Tuần6%",
+              "",
+              "đặt lại T7 19/12 11:01"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Sonnet 5.50%đặt lại lúc 10:04",
+            "parts": [
+              "Antigravity · Claude Sonnet 5.50%",
+              "",
+              "đặt lại lúc 10:04"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Opus 5.50%đặt lại lúc 10:04",
+            "parts": [
+              "Antigravity · Claude Opus 5.50%",
+              "",
+              "đặt lại lúc 10:04"
+            ]
+          }
+        ],
+        "rect": {
+          "x": 879,
+          "y": 354.703125,
+          "width": 543,
+          "height": 203.59375
+        }
       }
     },
     "office-1440-en": {
@@ -246,6 +332,92 @@
             "avatarChars": []
           }
         ]
+      },
+      "macMetersInfo": {
+        "capturedAt": "2026-12-12T09:06:57.593Z",
+        "screenshot": "office-mac-meters-1440-en.png",
+        "macAt": "updated 16:08:10 · measured again every 5 seconds",
+        "cardCount": 9,
+        "cards": [
+          {
+            "text": "RAM80%13 GB / 16 GB · memory OK",
+            "parts": [
+              "RAM80%",
+              "",
+              "13 GB / 16 GB · memory OK"
+            ]
+          },
+          {
+            "text": "Swap3.8 GBRAM spilled onto the disk · up to 5 GB",
+            "parts": [
+              "Swap3.8 GB",
+              "",
+              "RAM spilled onto the disk · up to 5 GB"
+            ]
+          },
+          {
+            "text": "CPU93%8 cores · load 18.9",
+            "parts": [
+              "CPU93%",
+              "",
+              "8 cores · load 18.9"
+            ]
+          },
+          {
+            "text": "Disk72%128 GB free of 460 GB",
+            "parts": [
+              "Disk72%",
+              "",
+              "128 GB free of 460 GB"
+            ]
+          },
+          {
+            "text": "Plan · 5 giờ42%resets at 18:50",
+            "parts": [
+              "Plan · 5 giờ42%",
+              "",
+              "resets at 18:50"
+            ]
+          },
+          {
+            "text": "Plan · Tuần46%resets Fri 12/18 00:00",
+            "parts": [
+              "Plan · Tuần46%",
+              "",
+              "resets Fri 12/18 00:00"
+            ]
+          },
+          {
+            "text": "Codex · Week6%resets Sat 12/19 11:01",
+            "parts": [
+              "Codex · Week6%",
+              "",
+              "resets Sat 12/19 11:01"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Sonnet 5.50%resets at 10:04",
+            "parts": [
+              "Antigravity · Claude Sonnet 5.50%",
+              "",
+              "resets at 10:04"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Opus 5.50%resets at 10:04",
+            "parts": [
+              "Antigravity · Claude Opus 5.50%",
+              "",
+              "resets at 10:04"
+            ]
+          }
+        ],
+        "rect": {
+          "x": 879,
+          "y": 354.703125,
+          "width": 543,
+          "height": 203.59375
+        }
       }
     },
     "office-1440-th": {
@@ -368,6 +540,92 @@
             "avatarChars": []
           }
         ]
+      },
+      "macMetersInfo": {
+        "capturedAt": "2026-12-12T09:06:57.593Z",
+        "screenshot": "office-mac-meters-1440-th.png",
+        "macAt": "อัปเดต 16:08:52 · วัดใหม่ทุก 5 วินาที",
+        "cardCount": 9,
+        "cards": [
+          {
+            "text": "RAM80%13 GB / 16 GB · หน่วยความจำปกติ",
+            "parts": [
+              "RAM80%",
+              "",
+              "13 GB / 16 GB · หน่วยความจำปกติ"
+            ]
+          },
+          {
+            "text": "Swap3.8 GBRAM ล้นไปที่ดิสก์ · สูงสุด 5 GB",
+            "parts": [
+              "Swap3.8 GB",
+              "",
+              "RAM ล้นไปที่ดิสก์ · สูงสุด 5 GB"
+            ]
+          },
+          {
+            "text": "CPU90%8 คอร์ · โหลด 20.5",
+            "parts": [
+              "CPU90%",
+              "",
+              "8 คอร์ · โหลด 20.5"
+            ]
+          },
+          {
+            "text": "ดิสก์72%ว่าง 128 GB จาก 460 GB",
+            "parts": [
+              "ดิสก์72%",
+              "",
+              "ว่าง 128 GB จาก 460 GB"
+            ]
+          },
+          {
+            "text": "แพลน · 5 giờ42%รีเซ็ต เวลา 18:50",
+            "parts": [
+              "แพลน · 5 giờ42%",
+              "",
+              "รีเซ็ต เวลา 18:50"
+            ]
+          },
+          {
+            "text": "แพลน · Tuần46%รีเซ็ต ศ. 18/12 00:00",
+            "parts": [
+              "แพลน · Tuần46%",
+              "",
+              "รีเซ็ต ศ. 18/12 00:00"
+            ]
+          },
+          {
+            "text": "Codex · สัปดาห์6%รีเซ็ต ส. 19/12 11:01",
+            "parts": [
+              "Codex · สัปดาห์6%",
+              "",
+              "รีเซ็ต ส. 19/12 11:01"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Sonnet 5.50%รีเซ็ต เวลา 10:04",
+            "parts": [
+              "Antigravity · Claude Sonnet 5.50%",
+              "",
+              "รีเซ็ต เวลา 10:04"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Opus 5.50%รีเซ็ต เวลา 10:04",
+            "parts": [
+              "Antigravity · Claude Opus 5.50%",
+              "",
+              "รีเซ็ต เวลา 10:04"
+            ]
+          }
+        ],
+        "rect": {
+          "x": 879,
+          "y": 317.5,
+          "width": 543,
+          "height": 203.59375
+        }
       }
     },
     "office-390-vi": {
@@ -487,6 +745,92 @@
             "avatarChars": []
           }
         ]
+      },
+      "macMetersInfo": {
+        "capturedAt": "2026-12-12T09:06:57.593Z",
+        "screenshot": "office-mac-meters-390-vi.png",
+        "macAt": "cập nhật 16:09:32 · tự đo lại mỗi 5 giây",
+        "cardCount": 9,
+        "cards": [
+          {
+            "text": "RAM81%13 GB / 16 GB · bộ nhớ ổn",
+            "parts": [
+              "RAM81%",
+              "",
+              "13 GB / 16 GB · bộ nhớ ổn"
+            ]
+          },
+          {
+            "text": "Swap3,8 GBRAM tràn ra ổ đĩa · tối đa 5 GB",
+            "parts": [
+              "Swap3,8 GB",
+              "",
+              "RAM tràn ra ổ đĩa · tối đa 5 GB"
+            ]
+          },
+          {
+            "text": "CPU94%8 nhân · tải 20,8",
+            "parts": [
+              "CPU94%",
+              "",
+              "8 nhân · tải 20,8"
+            ]
+          },
+          {
+            "text": "Ổ đĩa72%còn trống 128 GB / 460 GB",
+            "parts": [
+              "Ổ đĩa72%",
+              "",
+              "còn trống 128 GB / 460 GB"
+            ]
+          },
+          {
+            "text": "Gói · 5 giờ42%đặt lại lúc 18:50",
+            "parts": [
+              "Gói · 5 giờ42%",
+              "",
+              "đặt lại lúc 18:50"
+            ]
+          },
+          {
+            "text": "Gói · Tuần46%đặt lại T6 18/12 00:00",
+            "parts": [
+              "Gói · Tuần46%",
+              "",
+              "đặt lại T6 18/12 00:00"
+            ]
+          },
+          {
+            "text": "Codex · Tuần6%đặt lại T7 19/12 11:01",
+            "parts": [
+              "Codex · Tuần6%",
+              "",
+              "đặt lại T7 19/12 11:01"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Sonnet 5.50%đặt lại lúc 10:04",
+            "parts": [
+              "Antigravity · Claude Sonnet 5.50%",
+              "",
+              "đặt lại lúc 10:04"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Opus 5.50%đặt lại lúc 10:04",
+            "parts": [
+              "Antigravity · Claude Opus 5.50%",
+              "",
+              "đặt lại lúc 10:04"
+            ]
+          }
+        ],
+        "rect": {
+          "x": 18,
+          "y": 288.296875,
+          "width": 354,
+          "height": 344.65625
+        }
       }
     },
     "office-390-en": {
@@ -606,6 +950,92 @@
             "avatarChars": []
           }
         ]
+      },
+      "macMetersInfo": {
+        "capturedAt": "2026-12-12T09:06:57.593Z",
+        "screenshot": "office-mac-meters-390-en.png",
+        "macAt": "updated 16:10:13 · measured again every 5 seconds",
+        "cardCount": 9,
+        "cards": [
+          {
+            "text": "RAM80%13 GB / 16 GB · memory OK",
+            "parts": [
+              "RAM80%",
+              "",
+              "13 GB / 16 GB · memory OK"
+            ]
+          },
+          {
+            "text": "Swap3.7 GBRAM spilled onto the disk · up to 5 GB",
+            "parts": [
+              "Swap3.7 GB",
+              "",
+              "RAM spilled onto the disk · up to 5 GB"
+            ]
+          },
+          {
+            "text": "CPU94%8 cores · load 19.8",
+            "parts": [
+              "CPU94%",
+              "",
+              "8 cores · load 19.8"
+            ]
+          },
+          {
+            "text": "Disk72%128 GB free of 460 GB",
+            "parts": [
+              "Disk72%",
+              "",
+              "128 GB free of 460 GB"
+            ]
+          },
+          {
+            "text": "Plan · 5 giờ42%resets at 18:50",
+            "parts": [
+              "Plan · 5 giờ42%",
+              "",
+              "resets at 18:50"
+            ]
+          },
+          {
+            "text": "Plan · Tuần46%resets Fri 12/18 00:00",
+            "parts": [
+              "Plan · Tuần46%",
+              "",
+              "resets Fri 12/18 00:00"
+            ]
+          },
+          {
+            "text": "Codex · Week6%resets Sat 12/19 11:01",
+            "parts": [
+              "Codex · Week6%",
+              "",
+              "resets Sat 12/19 11:01"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Sonnet 5.50%resets at 10:04",
+            "parts": [
+              "Antigravity · Claude Sonnet 5.50%",
+              "",
+              "resets at 10:04"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Opus 5.50%resets at 10:04",
+            "parts": [
+              "Antigravity · Claude Opus 5.50%",
+              "",
+              "resets at 10:04"
+            ]
+          }
+        ],
+        "rect": {
+          "x": 18,
+          "y": 282.296875,
+          "width": 354,
+          "height": 357.953125
+        }
       }
     },
     "office-390-th": {
@@ -733,6 +1163,92 @@
             ]
           }
         ]
+      },
+      "macMetersInfo": {
+        "capturedAt": "2026-12-12T09:06:57.593Z",
+        "screenshot": "office-mac-meters-390-th.png",
+        "macAt": "อัปเดต 16:10:52 · วัดใหม่ทุก 5 วินาที",
+        "cardCount": 9,
+        "cards": [
+          {
+            "text": "RAM80%13 GB / 16 GB · หน่วยความจำปกติ",
+            "parts": [
+              "RAM80%",
+              "",
+              "13 GB / 16 GB · หน่วยความจำปกติ"
+            ]
+          },
+          {
+            "text": "Swap3.7 GBRAM ล้นไปที่ดิสก์ · สูงสุด 5 GB",
+            "parts": [
+              "Swap3.7 GB",
+              "",
+              "RAM ล้นไปที่ดิสก์ · สูงสุด 5 GB"
+            ]
+          },
+          {
+            "text": "CPU94%8 คอร์ · โหลด 19.2",
+            "parts": [
+              "CPU94%",
+              "",
+              "8 คอร์ · โหลด 19.2"
+            ]
+          },
+          {
+            "text": "ดิสก์72%ว่าง 128 GB จาก 460 GB",
+            "parts": [
+              "ดิสก์72%",
+              "",
+              "ว่าง 128 GB จาก 460 GB"
+            ]
+          },
+          {
+            "text": "แพลน · 5 giờ42%รีเซ็ต เวลา 18:50",
+            "parts": [
+              "แพลน · 5 giờ42%",
+              "",
+              "รีเซ็ต เวลา 18:50"
+            ]
+          },
+          {
+            "text": "แพลน · Tuần46%รีเซ็ต ศ. 18/12 00:00",
+            "parts": [
+              "แพลน · Tuần46%",
+              "",
+              "รีเซ็ต ศ. 18/12 00:00"
+            ]
+          },
+          {
+            "text": "Codex · สัปดาห์6%รีเซ็ต ส. 19/12 11:01",
+            "parts": [
+              "Codex · สัปดาห์6%",
+              "",
+              "รีเซ็ต ส. 19/12 11:01"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Sonnet 5.50%รีเซ็ต เวลา 10:04",
+            "parts": [
+              "Antigravity · Claude Sonnet 5.50%",
+              "",
+              "รีเซ็ต เวลา 10:04"
+            ]
+          },
+          {
+            "text": "Antigravity · Claude Opus 5.50%รีเซ็ต เวลา 10:04",
+            "parts": [
+              "Antigravity · Claude Opus 5.50%",
+              "",
+              "รีเซ็ต เวลา 10:04"
+            ]
+          }
+        ],
+        "rect": {
+          "x": 18,
+          "y": 274.328125,
+          "width": 354,
+          "height": 357.953125
+        }
       }
     },
     "hq-teams-1440": {
@@ -868,7 +1384,57 @@
     "hq-teams-1440.png",
     "hq-budget-1440.png",
     "hq-teams-390.png",
-    "hq-budget-390.png"
+    "hq-budget-390.png",
+    "office-mac-meters-1440-vi.png",
+    "office-mac-meters-1440-en.png",
+    "office-mac-meters-1440-th.png",
+    "office-mac-meters-390-vi.png",
+    "office-mac-meters-390-en.png",
+    "office-mac-meters-390-th.png"
   ],
-  "supplementalCapturedAt": "2026-12-12T08:38:17.042Z"
+  "supplementalCapturedAt": "2026-12-12T08:38:17.042Z",
+  "macMetersCapturedAt": "2026-12-12T09:06:57.593Z",
+  "hqTeamsRedactedAt": "2026-12-12T09:10:59.266Z",
+  "macMetersSummary": {
+    "capturedAt": "2026-12-12T09:06:57.593Z",
+    "clis": {
+      "claude": {
+        "present": [
+          "Gói · 5 giờ (42%)",
+          "Gói · Tuần (46%)"
+        ],
+        "missing": [],
+        "resets": {
+          "fiveHour": "18:50",
+          "week": "T6 18/12 00:00 (Fri 12/18 00:00 / ศ. 18/12 00:00)"
+        },
+        "notes": "Đã có đủ 2 thẻ, nhưng nhãn w.label (5 giờ / Tuần) giữ nguyên tiếng Việt ở ?lang=en (Plan · 5 giờ / Plan · Tuần) và ?lang=th (แพลน · 5 giờ / แพลน · Tuần)."
+      },
+      "codex": {
+        "present": [
+          "Codex · Tuần / Week / สัปดาห์ (6%)"
+        ],
+        "missing": [
+          "Codex · 5 giờ / 5-hour / 5 ชั่วโมง"
+        ],
+        "resets": {
+          "week": "T7 19/12 11:01 (Sat 12/19 11:01 / ส. 19/12 11:01)"
+        },
+        "notes": "Chỉ có thẻ Tuần, thiếu thẻ 5 giờ do dữ liệu cửa sổ session của Codex không có trong snapshot."
+      },
+      "antigravity": {
+        "present": [
+          "Antigravity · Claude Sonnet 5.5 (0%)",
+          "Antigravity · Claude Opus 5.5 (0%)"
+        ],
+        "missing": [
+          "Thẻ phân biệt hoặc ghi chú rõ trạng thái hạn mức quá hạn / thiếu dữ liệu nếu IDE chưa cập nhật"
+        ],
+        "resets": {
+          "models": "10:04"
+        },
+        "notes": "Hai thẻ bị cắt chữ thành \"Antigravity · Claude ...\" giống hệt nhau trên cả 1440 và 390; hiển thị 0% đặt lại lúc 10:04."
+      }
+    }
+  }
 }
