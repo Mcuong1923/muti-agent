@@ -46,6 +46,22 @@ test('Cộng thời gian đang chờ review vào tổng đã tích lũy', () => 
   assert.equal(m.reviewCount, 1);
 });
 
+test('Khoảng đang mở không tính tương lai và chấp nhận mốc 0', (t) => {
+  t.mock.method(Date, 'now', () => 200);
+  const tickets = [{ id: 'T-1', createdAt: 100, status: 'review', reviewRequestedAt: 150, gates: [{ startedAt: 150 }] }];
+  const m = computeMetrics({ tickets, runs: [{ ticketId: 'T-1', startedAt: 150 }], from: 100, to: 500 });
+  assert.equal(m.agentMs, 50);
+  assert.equal(m.gateMs, 50);
+  assert.equal(m.reviewWaitMs, 50);
+  assert.equal(m.wallMs, 100);
+  assert.equal(m.averageBusySeats, 0.5);
+  const zero = computeMetrics({ tickets: [{ id: 'T-1', status: 'review', reviewRequestedAt: 0, gates: [{ startedAt: 0, endedAt: 100 }] }], runs: [{ ticketId: 'T-1', startedAt: 0, endedAt: 100 }], to: 100 });
+  assert.equal(zero.agentMs, 100);
+  assert.equal(zero.wallMs, 100);
+  assert.equal(zero.gateMs, 100);
+  assert.equal(zero.reviewWaitMs, 100);
+});
+
 test('API metrics chỉ cho loopback; thay đổi CI cần X-HQ và giữ chế độ tự động', async () => {
   const dir = fs.mkdtempSync(path.join(process.cwd(), 'metrics-fixture-'));
   let local = false;
@@ -66,6 +82,11 @@ test('API metrics chỉ cho loopback; thay đổi CI cần X-HQ và giữ chế 
     local = true;
     assert.equal((await call('/hq/api/metrics?projectId=p&from=50&to=200')).data.rejectRate, 1);
     assert.equal((await call('/hq/api/settings', 'POST', { ciAutoPush: false })).code, 403);
+    hq.store.db.settings.autoMerge = false;
+    assert.equal((await call('/hq/api/settings', 'POST', { autoRun: true, autoMerge: true, ciAutoPush: 'false' }, { 'x-hq': '1' })).code, 400);
+    assert.equal(hq.store.db.settings.autoRun, false);
+    assert.equal(hq.store.db.settings.autoMerge, false);
+    assert.equal((await call('/hq/api/settings', 'POST', { ciAutoPush: true }, { 'x-hq': '1' })).data.settings.ciAutoPush, true);
     assert.equal((await call('/hq/api/settings', 'POST', { ciAutoPush: false }, { 'x-hq': '1' })).data.settings.ciAutoPush, false);
     assert.equal((await call('/hq/api/settings', 'POST', { ciAutoPush: null }, { 'x-hq': '1' })).data.settings.ciAutoPush, undefined);
     assert.equal((await call('/hq/api/settings', 'POST', { ciAutoPush: 'false' }, { 'x-hq': '1' })).code, 400);

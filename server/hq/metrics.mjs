@@ -18,15 +18,15 @@ export function computeMetrics({ tickets = [], runs = [], projectId, parentId, f
   const selected = tickets.filter((t) => (!projectId || t.projectId === projectId) && belongs(t));
   const ids = new Set(selected.map((t) => t.id));
   const interval = (start, end) => {
-    if (!Number.isFinite(start) || start <= 0) return 0;
-    const stop = Number.isFinite(end) && end > 0 ? end : upper;
-    return Math.max(0, Math.min(stop, upper) - Math.max(start, lower));
+    if (!Number.isFinite(start) || start < 0) return 0;
+    const stop = Number.isFinite(end) && end > 0 ? end : Math.min(now, upper);
+    return Math.max(0, Math.min(stop, upper, now) - Math.max(start, lower));
   };
   const matchingRuns = runs.filter((r) => ids.has(r.ticketId));
-  const starts = matchingRuns.map((r) => r.startedAt).filter((v) => Number.isFinite(v) && v > 0 && v < upper);
-  const ends = matchingRuns.map((r) => r.endedAt > 0 ? r.endedAt : upper).filter(Number.isFinite);
+  const starts = matchingRuns.map((r) => r.startedAt).filter((v) => Number.isFinite(v) && v >= 0 && v < Math.min(upper, now));
+  const ends = matchingRuns.map((r) => r.endedAt > 0 ? r.endedAt : Math.min(now, upper)).filter(Number.isFinite);
   const start = Number.isFinite(lower) ? lower : starts.length ? Math.min(...starts) : upper;
-  const end = to == null || to === '' ? (ends.length ? Math.min(upper, Math.max(...ends)) : upper) : upper;
+  const end = to == null || to === '' ? (ends.length ? Math.min(upper, Math.max(...ends)) : upper) : Math.min(upper, now);
   const wallMs = Math.max(0, end - start);
   const roleMs = {};
   let agentMs = 0;
@@ -44,8 +44,8 @@ export function computeMetrics({ tickets = [], runs = [], projectId, parentId, f
   }
   // Review và trả lại là số lũy kế, nên lọc theo thời điểm tạo ticket.
   const cohort = selected.filter((t) => !Number.isFinite(t.createdAt) || (t.createdAt >= lower && t.createdAt < upper));
-  const reviews = cohort.filter((t) => (Number.isFinite(t.reviewWaitMs) && t.reviewWaitMs >= 0) || (t.status === 'review' && Number.isFinite(t.reviewRequestedAt) && t.reviewRequestedAt > 0));
-  const reviewWaitMs = reviews.reduce((sum, t) => sum + (Number.isFinite(t.reviewWaitMs) && t.reviewWaitMs >= 0 ? t.reviewWaitMs : 0) + (t.status === 'review' ? interval(t.reviewRequestedAt, upper) : 0), 0);
+  const reviews = cohort.filter((t) => (Number.isFinite(t.reviewWaitMs) && t.reviewWaitMs >= 0) || (t.status === 'review' && Number.isFinite(t.reviewRequestedAt) && t.reviewRequestedAt >= 0));
+  const reviewWaitMs = reviews.reduce((sum, t) => sum + (Number.isFinite(t.reviewWaitMs) && t.reviewWaitMs >= 0 ? t.reviewWaitMs : 0) + (t.status === 'review' ? interval(t.reviewRequestedAt) : 0), 0);
   const rejectedTickets = cohort.filter((t) => Number(t.rejects) > 0).length;
   return { from: Number.isFinite(lower) ? lower : null, to: upper, wallMs, agentMs,
     averageBusySeats: wallMs ? agentMs / wallMs : 0, parallelism: wallMs ? agentMs / wallMs : 0,

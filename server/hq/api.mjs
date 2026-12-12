@@ -378,6 +378,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
       }
       case '/hq/api/runs/stop': return json(res, 200, { ok: engine.stopRun(b.id) });
       case '/hq/api/settings': {
+        if (Object.hasOwn(b, 'ciAutoPush') && b.ciAutoPush !== null && typeof b.ciAutoPush !== 'boolean') throw new Error('Cài đặt CI không hợp lệ');
         const s = db().settings;
         if (Object.hasOwn(b, 'driveBridge')) s.driveBridge = driveSettings(b.driveBridge);
         if (b.maxConcurrent != null) s.maxConcurrent = Math.max(1, Math.min(12, Number(b.maxConcurrent) || 3));
@@ -385,8 +386,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
         if (b.autoMerge != null) s.autoMerge = !!b.autoMerge;
         if (Object.hasOwn(b, 'ciAutoPush')) {
           if (b.ciAutoPush === null) delete s.ciAutoPush;
-          else if (typeof b.ciAutoPush === 'boolean') s.ciAutoPush = b.ciAutoPush;
-          else throw new Error('Cài đặt CI không hợp lệ');
+          else s.ciAutoPush = b.ciAutoPush;
         }
         if (b.requireReview != null) s.requireReview = !!b.requireReview;
         if (b.runTimeoutMin != null) s.runTimeoutMin = Math.max(5, Math.min(240, Number(b.runTimeoutMin) || 45));
