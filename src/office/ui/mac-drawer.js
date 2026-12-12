@@ -12,7 +12,7 @@ import { icon } from './icons.js';
 import { strandedSection, strandedHolding } from './stranded.js';
 import { usageMeters } from './usage-meters.js';
 import { renderAi } from './ai-accounts.js';
-import { t as tr, num, locale } from '../../i18n/index.js';
+import { t as tr, num, locale, LANGS } from '../../i18n/index.js';
 
 export let macSnap = null;
 let confirmKey = null;
@@ -39,12 +39,37 @@ export async function loadMac() {
 function level(snap) { return snap.mem.pressure === 'critical' ? 'critical' : snap.tight ? 'warn' : 'normal'; }
 export const limitWarned = new Set();
 const limitLevel = (pct) => (pct >= 95 ? 'critical' : pct >= 80 ? 'warn' : 'normal');
-// 5 hours first, then the week over all models (personal plans), then each model's week, then anything else
-// (a model's week: the server labels it "Opus (week)" / "Opus (tuần)"; '7 ngày' is the label older servers saved)
-const WIN_ORDER = (w) => (w.key === 'session' ? 0 : w.key === 'weekly' ? 1 : /tuần|week/i.test(w.label) ? 2 : 3);
+// 5 hours first, then the week over all models (personal plans), then each model's week, then anything else.
+// Server readings may carry labels in the server's locale (e.g. "Tuần", "5 giờ", "Opus (tuần)"), so windowLabel
+// always re-localizes known windows into the active page language.
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const WEEK_WORDS = Object.values(LANGS).map(({ dict }) => dict.mac?.plan?.week).filter(Boolean);
+const FIVE_HOUR_WORDS = Object.values(LANGS).map(({ dict }) => dict.mac?.plan?.fiveHour).filter(Boolean);
+const WEEK_SET = new Set(WEEK_WORDS.map((s) => s.toLowerCase()));
+const FIVE_HOUR_SET = new Set(FIVE_HOUR_WORDS.map((s) => s.toLowerCase()));
+const MODEL_WEEK_RE = new RegExp(`^(.+?)\\s*\\((?:${WEEK_WORDS.map(escRe).join('|')})\\)$`, 'i');
+const modelWeekOf = (w) => {
+  if (w?.weekOf) return String(w.weekOf);
+  if (typeof w?.key === 'string' && /^weekly:/i.test(w.key) && w.key.length > 7) return w.key.slice(7);
+  const m = MODEL_WEEK_RE.exec(String(w?.label || '').trim());
+  return m ? m[1].trim() : '';
+};
+export function windowLabel(w, translate = tr) {
+  if (!w) return '';
+  if (w.key === 'session') return translate('mac.plan.fiveHour');
+  if (w.key === 'weekly') return translate('mac.plan.week');
+  const model = modelWeekOf(w);
+  if (model) return translate('mac.plan.modelWeek', { model });
+  const raw = String(w.label || '').trim(), low = raw.toLowerCase();
+  if (FIVE_HOUR_SET.has(low)) return translate('mac.plan.fiveHour');
+  if (WEEK_SET.has(low)) return translate('mac.plan.week');
+  return raw;
+}
+const WIN_ORDER = (w) => (w.key === 'session' ? 0 : w.key === 'weekly' ? 1 : modelWeekOf(w) ? 2 : 3);
 const liveReading = (w) => Number.isFinite(w?.pct) && (!w.resetsAt || w.resetsAt > Date.now());
-export const liveWindows = () => (state.limits?.windows || [state.limits?.five && { ...state.limits.five, key: 'session', label: tr('mac.plan.fiveHour') }, state.limits?.seven && { ...state.limits.seven, key: 'weekly', label: tr('mac.plan.week') }].filter(Boolean))
-  .filter(liveReading).map((w) => (w.key === 'weekly' && w.label === '7 ngày' ? { ...w, label: tr('mac.plan.week') } : w))
+const localizeWindow = (w) => ({ ...w, label: windowLabel(w) });
+export const liveWindows = () => (state.limits?.windows || [state.limits?.five && { ...state.limits.five, key: 'session' }, state.limits?.seven && { ...state.limits.seven, key: 'weekly' }].filter(Boolean))
+  .filter(liveReading).map(localizeWindow)
   .sort((a, b) => WIN_ORDER(a) - WIN_ORDER(b));
 const ORG_PLANS = new Set(['Team', 'Enterprise']);
 export function resetText(ts) {
@@ -53,7 +78,7 @@ export function resetText(ts) {
   const days = tr('mac.plan.weekdays', null, 'list');
   return tr('mac.plan.date', { day: days[d.getDay()], d: pad2(d.getDate()), m: pad2(d.getMonth() + 1), time: t });
 }
-const liveOf = (o) => (o.windows || []).filter(liveReading).sort((a, b) => WIN_ORDER(a) - WIN_ORDER(b));
+const liveOf = (o) => (o.windows || []).filter(liveReading).map(localizeWindow).sort((a, b) => WIN_ORDER(a) - WIN_ORDER(b));
 // the rows a card lists: a model's own week at 0% says nothing (every account has one, "Fable (tuần) 0%"), so it shows once used
 const shownOf = (ws) => { const s = ws.filter((w) => WIN_ORDER(w) !== 2 || w.pct >= 1); return s.length ? s : ws; };
 const tightest = (ws) => ws.reduce((a, w) => (!a || w.pct > a.pct ? w : a), null);
@@ -355,7 +380,7 @@ export function renderLimits() {
     pill.hidden = false;
     // other accounts: their tightest limit after the main one ("5 h 29% · org2 12%")
     const more = others.map((o) => { const t = tightest(liveOf(o)); return t ? ` · ${o.label || o.name} ${Math.round(t.pct)}%` : ''; }).join('');
-    $('plan-mini').textContent = (top ? `${top.key === 'session' ? tr('mac.plan.fiveHour') : top.label} ${Math.round(top.pct)}%` : state.limitsNote ? tr('mac.plan.unread') : tr('mac.plan.reading')) + more;
+    $('plan-mini').textContent = (top ? `${windowLabel(top)} ${Math.round(top.pct)}%` : state.limitsNote ? tr('mac.plan.unread') : tr('mac.plan.reading')) + more;
     $('plan-bar').style.width = `${top ? Math.min(100, Math.max(2, top.pct)) : 0}%`;
     pill.dataset.level = top ? limitLevel(top.pct) : 'normal';
     const hint = tr(state.ai ? 'mac.plan.hintAi' : 'mac.plan.hint');   // (it opens on a click: say so, and what is behind it)

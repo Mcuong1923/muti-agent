@@ -1,0 +1,153 @@
+T-103 [waiting] 🔥 Khẩn cấp P: Quy trình v2 — cổng tự động, pool, CI tự động, QA tầng, bảng hiệu suất
+Giao cho: gpt-6-3-astra
+Phạm vi: Toàn dự án
+Mục tiêu: Hypexus phải cho công suất đa agent vượt xa làm với 1 agent. Số đo đợt vừa rồi (T-76/T-77, 194 phút, 55 lượt):
+- ghế bận trung bình 2,46/7 (68 phút chỉ 1 agent chạy);
+- code thật khoảng 106 phút-agent (22%); QA/E2E trình duyệt 266 phút-agent (56%); Lead review tuần tự 28 lượt/87 phút;
+- 8/20 vé bị trả lại; lỗi Windows lộ ra sau 2,5 giờ vì CI chỉ chạy khi CEO push.
+Mục tiêu đợt cùng cỡ: thời gian thực từ 194 xuống còn 60–70 phút, ghế bận trên 5/7, thời gian review dưới 15 phút, tỉ lệ trả lại dưới 15%.
+
+Triển khai (ưu tiên theo thứ tự, chạy song song tối đa, mỗi vé có --scope riêng):
+
+A. CỔNG TỰ ĐỘNG thay review người cho vé con.
+- Khi dev/frontend/devops `hq done`, engine tự chạy trong worktree của vé:
+  - lệnh nghiệm thu của vé (mục E);
+  - các test liên quan file đổi (bản đồ file → test; không suy ra được thì chạy test/hq*.test.mjs);
+  - eslint trên các file đổi;
+  - `node scripts/module-map.mjs --check`;
+  - kiểm tra file đổi nằm trong scope.
+- Cổng FAIL: trả ngay cho chính người làm, kèm log, không tốn lượt reviewer.
+- Cổng PASS, vé rủi ro thấp: tự duyệt và gộp vào hq/integration.
+- Vé rủi ro cao: peer review. Rủi ro cao là vé đụng server/hq/engine.mjs, git.mjs, api.mjs, organization.mjs, .github/, phần auth hoặc bí mật, hoặc vé có cờ `--risk high`.
+- Reviewer là agent rảnh trong đội, khác người làm, ưu tiên khác CLI. Không mặc định là Lead. Lead chỉ nghiệm thu vé tổng hợp.
+
+D. GIAO THEO POOL + WORK-STEALING.
+- `hq task create --skill ui|server|test|docs|ci [--to <agent>]`. Không có --to thì engine giao cho agent phù hợp đang rảnh: không có lượt chạy, còn hạn mức, skill khớp vị trí (frontend → ui, tester → test, devops → ci...).
+- Vé todo chờ người đang bận quá 5 phút mà có agent cùng skill rảnh thì chuyển sang người rảnh.
+- Hết hạn mức (429) thì tự chuyển.
+
+E. MẪU VÉ CHUẨN.
+- `hq task create` bắt buộc có `--scope` và `--accept "<lệnh>"`, lặp lại được nhiều lần, mỗi lệnh kèm điều kiện thoát 0. Ví dụ: `--accept "node --test test/hq-windows-paths.test.mjs"`.
+- Prompt dev: chạy đủ lệnh accept trước `hq done`. Cổng A chạy lại các lệnh này.
+- Prompt Lead: vé không có accept thì không được tạo.
+
+F. LEAD NHẸ + SỬA ĐÁNH THỨC.
+- wakeFor: tin commander act=request phải đánh thức người nhận kể cả khi người đó đang giữ vé todo bị chặn bởi dependsOn. Hiện tin chỉ nằm trong inbox.
+- Lead không review vé con (do A lo). Cho phép đội có thêm Lead phụ (sol-lead) nhận một vé cha khác để 2 đợt chạy song song.
+
+B. CI TỰ ĐỘNG (CEO đã cho phép, có rào chắn).
+- Setting `ciAutoPush` (mặc định bật cho dự án có remote GitHub; có công tắc trong Cài đặt).
+- Sau khi gộp vào hq/integration, gom 3 phút rồi SERVER (không phải agent) push hq/integration lên origin.
+- CHỈ được push hq/integration và hq/ci/*. TUYỆT ĐỐI không push main, không force.
+- Trước khi push, quét bí mật trong diff (AIza…, sk-…, gh[opsu]_…, PRIVATE KEY, AKIA…, tệp trong data/, .env). Phát hiện thì chặn push và báo commander.
+- Theo dõi run bằng `gh run list/view`:
+  - đỏ: tạo vé sửa kèm log lỗi tóm tắt cho người gộp gần nhất (hoặc theo pool skill ci);
+  - xanh: ghi chú vào vé cha.
+- Lead/QA đọc kết quả qua `hq ci status`.
+
+C. QA THEO TẦNG.
+- `hq verify e2e --shard i/n` chạy Playwright theo shard song song bằng script, không bắt agent ngồi chờ.
+- Agent QA nhận báo cáo shard, chỉ làm phần kiểm bằng mắt với giới hạn thời gian. runTimeout riêng cho vai trò tester là 25 phút.
+- Playwright: đặt workers theo CPU, dùng lại bản build.
+
+G. BẢNG HIỆU SUẤT.
+- Thêm `/hq/api/metrics` và thẻ trên /hq, theo đợt (vé cha) và theo giờ, gồm:
+  - ghế bận trung bình;
+  - hệ số song song = tổng phút agent / phút thực;
+  - thời gian chờ review;
+  - tỉ lệ trả lại;
+  - thời gian cổng A;
+  - phút theo vai trò.
+
+Phân công gợi ý (Lead chia trong ≤10 phút, dùng ngay --skill/pool khi đã có):
+- gpt-6-2-astra (sau T-102): A + E, phần lõi engine/gate.
+- sol-lead: D + F.
+- gpt-6-1-sol: B + C.
+- gpt-6-1-terra: G (UI /hq).
+- gemini-4-neon-high: cờ CLI `hq` (--accept, --skill, --risk, hq ci status), prompt, README.
+- gemini-4-carbon-high, gemini-4-hydrogen-high: QA.
+
+Nghiệm thu:
+- Có test bằng fake-agent cho từng cơ chế:
+  - cổng fail trả lại không có lượt reviewer;
+  - cổng pass + rủi ro thấp thì tự gộp;
+  - rủi ro cao thì reviewer ≠ Lead và ≠ người làm;
+  - pool chọn agent rảnh đúng skill;
+  - work-stealing;
+  - commander đánh thức được người có vé todo bị chặn;
+  - ciAutoPush (git/gh giả lập) không bao giờ push main, quét bí mật chặn được;
+  - metrics đúng trên fixture.
+- Toàn bộ test, eslint, build, module-map đạt; CI xanh cả 3 OS.
+- Báo cáo so sánh số đo trên một đợt mô phỏng bằng fake-agent: trước và sau.
+- Không đụng tới khi T-102 xong: server/hq/git.mjs, test/hq-windows-paths.test.mjs.
+
+QUY TẮC LÀM VIỆC (CEO yêu cầu, bắt buộc):
+- Đội khẩn cấp có 7 người, tất cả effort high: gpt-6-3-astra (Lead), gpt-6-2-astra, sol-lead (Sol 6.2, việc nặng), gpt-6-1-terra (frontend), gemini-4-neon-high (việc vừa), gemini-4-hydrogen-high (QA, có trình duyệt), gpt-6-1-sol (DevOps/CI). Dùng hết sức đội, chạy song song tối đa.
+- Tự tổ chức: Lead chia vé con bằng `hq task create --to <agent> --scope '[...]' --depends ...`, mỗi vé có tiêu chí nghiệm thu và phạm vi file rõ ràng để không đè nhau. Thành viên được phép tự tạo vé con và giao cho người phù hợp khi phát hiện việc phát sinh, và nhắn nhau bằng `hq msg send`. Lead theo dõi `hq task list` và điều phối lại.
+- KHÔNG DỪNG DỞ CHỪNG: chưa đạt tiêu chí nghiệm thu thì làm tiếp. QA trả lại thì dev sửa tới khi QA duyệt. Lỗi/hỏng thì tự tạo vé sửa. Bị chặn do quyền sandbox hoặc hạn mức (429) thì giao lại cho agent khác trong đội ngay, không ngồi chờ. Chỉ `hq block` khi thật sự cần CEO (push, restart server, quyền hệ thống).
+- Lead chỉ `hq done --aggregate` khi MỌI tiêu chí đạt, kèm bằng chứng (lệnh đã chạy, số test, ảnh, link CI).
+- Agent không push, không force, không restart server 4320. Cần CEO push nhánh để chạy CI thì `hq msg send --to commander`.
+- Bàn giao: thành viên làm xong báo tiến độ cho Lead (hq msg send --to gpt-6-3-astra). Lead tổng hợp và bàn giao lại CEO bằng hq done --aggregate kèm bằng chứng. CEO nghiệm thu: chưa đủ hoặc sai yêu cầu thì CEO trả lại kèm ghi chú, đội làm tiếp tới khi hoàn thiện.
+
+
+Kế hoạch:
+T-103 • Điều chỉnh theo mục tiêu commander (chưa có kế hoạch CTO trong chuỗi). Đích mô phỏng 60–70 phút, >5/7 ghế, review <15 phút, trả lại <15%. Giữ direct và vé cũ. Chỉ Codex/Antigravity, Node 24, không git, restart, push.
+T-104 Terra G: API, UI, cài đặt, fixture; T-105 Sol B/C: CI server, gh giả, shard; T-106 Neon E: CLI, prompt, README; T-107 Astra A/E: gate sau T-102; T-108 sol-lead D/F: pool, chuyển 429, wake, lead phụ và ghép engine A–F. Scope file riêng từng vé.
+Bổ sung theo rà soát phụ thuộc: Neon cập nhật fixture fake-agent và quyền cho --accept/--scope. Sau T-104 Terra mô phỏng trước/sau 20 vé bằng fake-agent và computeMetrics, số liệu và giả định lưu báo cáo. Sau các writer lõi Astra chạy tích hợp fake-agent toàn luồng qua engine (kiểm ghép A–F, báo lỗi Lead tạo vé sửa). QA Hydrogen kiểm phần nhìn và shard sau tích hợp ≤25 phút. Sau tất cả, Sol xác minh toàn dự án Node test + eslint + build .next-verify + module-map và đối chiếu hash. Lead quản lý thay đổi, nghiệm thu bằng chứng, yêu cầu commander khởi chạy CI đúng bản và xác nhận 3 OS trước aggregate/báo CTO.
+
+Kết quả: **T-103 đang triển khai, chưa nghiệm thu.**
+
+Đã lưu kế hoạch và giao 10 vé con trong vòng 5 phút.
+
+| Hạng mục | Ticket | Trạng thái |
+|---|---|---|
+| Metrics và giao diện | T-104 | Đang làm |
+| CI và QA shard | T-105 | Đang làm |
+| CLI và prompt | T-106 | Đang làm |
+| Cổng tự động | T-107 | Chờ T-102 |
+| Pool và đánh thức | T-108 | Đang làm |
+| Fixture, mô phỏng, tích hợp | T-110–112 | Đã giao |
+| QA và kiểm toàn dự án | T-114–115 | Chờ phụ thuộc |
+
+Tôi đã ghi checkpoint và báo CTO. HQ vừa xếp tôi duyệt T-102, nên cần nhả lượt điều phối này để mở đường cho T-107.
+
+Chưa chạy nghiệm thu cuối, chưa xác nhận CI ba hệ điều hành và chưa gọi `hq done --aggregate`. Không push hoặc restart server.
+File: 
+
+Tổng hợp con: [{"id":"T-104","assignee":"gpt-6-1-terra","status":"done","merged":true,"result":"Đã sửa 3 lỗi review T-104; 15 test riêng đạt; test tổng 328 đạt, 1 bỏ qua; eslint, module-map và build webpack đạt. QA T-114 đối chiếu ảnh sau tích hợp; chưa restart server.","evidence":{"files":["server/hq/api.mjs","server/hq/metrics.mjs","server/hq/ui/app.js","server/hq/ui/metrics-ui.js","server/hq/ui/t104-evidence.md","test/hq-metrics.test.mjs","test/hq-ui.test.mjs"],"hooks":["settings","computeMetrics","bindMetrics"],"impact":"Sửa tính nguyên tử cài đặt CI, khoảng thời gian metrics và phản hồi cũ trên giao diện.","path":"server/hq/ui/t104-evidence.md","sha256":"10b8a128437a686de193c1bef3ec4c4947a917e1b0c3ea2f8f29d1e60afcc88e","by":"gpt-6-1-terra","runId":"R-169"},"replacedBy":null},{"id":"T-105","assignee":"gpt-6-1-sol","status":"done","merged":true,"result":"R-194 sửa R-191 bằng dist theo ticket+srcHash, marker srcHash/BUILD_ID kiểm mỗi lượt và sau E2E, LRU giữ2 và report srcHash. Hai ca A→B→A đỏ đúng A/B trước sửa, xanh A/A sau. Commander M-488 mở thêm test/hq-lanes.test.mjs: CHỈ sửa ca verify khoảng dòng297, các ca khác giữ nguyên. Node24: target57/57; toàn suite377pass/1skip/0fail; eslint/module-map/build .next-verify exit0. Báo cáo và SHA256 trong evidence; đã bàn giao Astra/sol-lead/Neon để Lead review một lần đúng R191+suite. Next.config ngoài scope đã chuyển CTO T103; CI live3OS cần xác nhận đúng bản tích hợp. Không git/push/restart/production.","evidence":{"files":["server/hq/shards.mjs","server/hq/verify.mjs","test/hq-shards.test.mjs","test/hq-verify.test.mjs","test/hq-lanes.test.mjs"],"hooks":["queueShard","waitForShards","verify","withBuild","fingerprint","createCI"],"impact":"Sửa R-191 bằng dist theo ticket/srcHash, kiểm marker+BUILD_ID trước/sau E2E, LRU2; đồng bộ riêng ca verify hq-lanes theo commander M-488.","path":".next-verify/cache/t-105-r194/report.json","sha256":"a6dfa32778b5d966d2511b2f34dd55e3782fc06bdbbae338bdd7b937c7c08603","by":"gpt-6-1-sol","runId":"R-194"},"replacedBy":null},{"id":"T-106","assignee":"gpt-6-1-terra","status":"done","merged":true,"result":"Đã sửa lỗi mất `--scope` đầu trong [CLI]( /Users/mcuong1910/testcode/multi-agent/hq/data/hq/worktrees/t-106/hq/bin/hq.mjs): mỗi cờ được kiểm tra trước khi các mảng được gộp theo thứ tự. Đã cập nhật README và kiểm thử cho hai phạm vi, cờ sai, direct và phạm vi kế thừa.\n\nKiểm thử ticket đạt **11/11**; ESLint, module-map và build `.next-verify` đều đạt. Bộ kiểm thử toàn dự án còn **1 lỗi** tại `test/hq-verify.test.mjs:66`: bài kiểm tra cũ chờ E2E chạy cục bộ. Sol đang sửa bài kiểm tra cùng T-105; cần chạy lại sau khi ghép server. Vì vậy, **chưa gọi `hq done`**.\n\nĐã báo Astra và ghi checkpoint. Bản [báo cáo kiểm thử]( /Users/mcuong1910/testcode/multi-agent/hq/data/hq/worktrees/t-106/hq/.next-verify/t-106-report.json) ghi hash các tệp đã kiểm tra; SHA-256 của báo cáo là `106d20bcd5ee23cefc60a63a8666547a4914a7afae54deb386707ad4c8e4fc1a`.","evidence":null,"replacedBy":null},{"id":"T-107","assignee":"gpt-6-2-astra","status":"done","merged":true,"result":"T-107 hoàn tất module gate, xác thực vé kể cả thay thế, chạy test/lint/module-map theo scope rồi phân rủi ro và chọn peer. Node 24.22.2 macOS: 14/14 test gate, toàn bộ 336 đạt, 1 ca Windows native bỏ qua, 0 lỗi. ESLint, module-map và build .next-verify qua. Gate thật trên ba tệp trả ok=true/highRisk=true. Đã gửi kết quả M-357 và hợp đồng M-316/M-352. T-108 ghép engine; T-112 nghiệm thu tích hợp.","evidence":{"files":["server/hq/gate.mjs","test/hq-gate.test.mjs","test/hq-gate-flow.test.mjs"],"hooks":["validateTask","runGate","pickPeer"],"impact":"Cổng nghiệm thu trong worktree phân loại rủi ro, chặn lỗi và chọn peer trước bước điều phối của engine.","path":"test/hq-gate-flow.test.mjs","sha256":"6a37e8b56e22f38f8fb3b92a100550102573e9b9350f4d1d4c798463ae1d1b4e","by":"gpt-6-2-astra","runId":"R-165"},"replacedBy":null},{"id":"T-108","assignee":"sol-lead","status":"done","merged":true,"result":"Đã sửa R-181 trong engine và 2 tệp hồi quy. Peer thiếu phán quyết chuyển commander đúng một lần qua nhiều nhịp lịch và sau nạp lại. 429 vẫn đổi peer theo quota. Vé worktree có accept qua gate theo metadata, BA nhận docs risk high vẫn qua peer khi requireReview bật hoặc tắt. Hook shard theo T-105 chỉ ghi nhận passed. Node 24.22.2: mục tiêu 12/12, toàn bộ 330 đạt và 1 skip Windows, ESLint, module-map, build webpack .next-verify đều exit 0. Hash hai tệp T-102 khớp. T-112 kiểm với các mô-đun thật sau ghép. Bằng chứng .next-verify/t-108-r183-report.json SHA-256 710ad6dc9029f19993fcb62eedaa2c7b96e819323a04601fe7c207244116eb68.","evidence":{"files":["server/hq/engine.mjs","server/hq/pool.mjs","server/hq/organization.mjs","server/hq/roles.mjs","test/hq-pool.test.mjs","test/hq-routing.test.mjs","test/hq.test.mjs","test/hq-fixture.mjs"],"hooks":["task-create","task-reassign","wakeFor","pool","runGate","pickPeer","ci-status","merged","queueShard","waitForShards","run.role"],"impact":"Dừng chọn peer khi đã chuyển commander và áp cổng nghiệm thu cho vé triển khai có accept theo metadata của vé.","path":".next-verify/t-108-r183-report.json","sha256":"710ad6dc9029f19993fcb62eedaa2c7b96e819323a04601fe7c207244116eb68","by":"sol-lead","runId":"R-183"},"replacedBy":null},{"id":"T-110","assignee":"gpt-6-2-astra","status":"done","merged":true,"result":"T-110 cập nhật hợp đồng --scope/--accept cho Codex/a.txt và Antigravity/b.txt; các ca kiểm quyền dùng hợp đồng hợp lệ. Hợp đồng helper writeFakeTaskChecks(repo) đã thống nhất với T-108. Node 24.22.2 macOS: nghiệm thu 16/16, toàn bộ 323 đạt và 1 bỏ qua riêng Windows, 0 lỗi; eslint, module-map và build webpack .next-verify qua. Đã báo Lead M-392. Đợt tích hợp CLI/engine mới thuộc T-112.","evidence":{"files":["test/fake-agent.mjs","test/hypexus-roles.test.mjs"],"hooks":["writeFakeTaskChecks","task-create","msg-send"],"impact":"Hai dev nghiệm thu tệp độc lập; kiểm tra phân quyền CTO, Lead và Dev tiếp tục dùng payload hợp lệ.","path":".next-verify/T-110-report.json","sha256":"ced1a6d8c5265300932a75d4c125f9f0eee1f6e20613dffe505f302b2f0deab5","by":"gpt-6-2-astra","runId":"R-171"},"replacedBy":null},{"id":"T-111","assignee":"gpt-6-1-terra","status":"done","merged":true,"result":"T-111 sửa theo review: fixture fake-agent thật xác nhận từng vé ở hai lượt; lịch đồng hồ logic không giữ ghế tương lai, computeMetrics thật. Trước 115 phút/3,478 ghế, sau 84 phút/3,929 ghế; sau chưa đạt mục tiêu thời gian và ghế, 4 lỗi cổng bắt phải sửa, reviewer trả 0/20. Test riêng 2/2, toàn suite 332 pass/1 skip, eslint, module-map và build .next-verify đạt. Fixture không chứng minh tích hợp engine.","evidence":{"files":["scripts/hq-simulate.mjs","test/hq-simulate.test.mjs","docs/hq-simulation.md"],"hooks":["runFixture","simulate","runSimulation","computeMetrics"],"impact":"So sánh 20 vé với fixture fake-agent cô lập, lịch sự kiện và chỉ số thực, công bố giả định và giới hạn.","path":"docs/hq-simulation.md","sha256":"deb79dff1988a75d92055e2572eee9dd7f2842a3bd46b09ef769193c2051fae4","by":"gpt-6-1-terra","runId":"R-186"},"replacedBy":null},{"id":"T-112","assignee":"gpt-6-2-astra","status":"done","merged":true,"result":"T-112: Test tích hợp CLI và gate thật đạt. Low sai được trả về Codex, sửa xong tự gộp. High qua peer Codex khác Lead và tác giả Antigravity. Shard 2/2 passed, CI báo queued đúng vé sau mỗi merge fixture. Node 24.22.2: test riêng 1/1; suite 436 đạt, 1 bỏ qua Windows native, 0 lỗi. ESLint, module-map và webpack .next-verify đạt. Đã báo Lead M-554.","evidence":{"files":["test/hq-v2-flow.test.mjs"],"hooks":["createEngine","task-create","runGate","pickPeer","queueShard","waitForShards","merged","ci-status"],"impact":"Kiểm thử liên kết từ giao vé đến peer, gộp, báo cáo shard và trạng thái CI bằng tiến trình fake-agent và HQ CLI trong fixture cô lập.","path":".next-verify/T-112-report.json","sha256":"61678c0cfd57a615091282e0bd15a4d03bedab7816bfc2bfe8c3d5c14af2216b","by":"gpt-6-2-astra","runId":"R-217"},"replacedBy":null},{"id":"T-114","assignee":"gemini-4-hydrogen-high","status":"done","merged":true,"result":"Hoàn tất QA T-114 (không sửa mã, fixture cô lập, không đụng server/data thật). Nghiệm thu test/hq-metrics.test.mjs & test/hq-shards.test.mjs 33/33 đạt; test/hq-ui.test.mjs & test/hq-i18n.test.mjs 10/10 đạt; eslint exit 0; build .next-verify exit 0; shard tự động + Playwright shard 1/2,2/2 đạt; kiểm bằng mắt desktop 1440x900 & mobile 390x844 tiếng Việt đạt chức năng & responsive (ghi nhận lỗi thẩm mỹ nhẹ 0px margin quanh nút #metrics-load cho Lead). Đã lưu 5 ảnh và SHA-256 tại qa/t-103/qa-report.md.","evidence":{"files":["qa/t-103/qa-report.md","qa/t-103/01-metrics-desktop-all.png","qa/t-103/02-metrics-desktop-filtered.png","qa/t-103/03-settings-ci-desktop.png","qa/t-103/04-metrics-mobile.png","qa/t-103/05-settings-ci-mobile.png"],"hooks":["computeMetrics","bindMetrics","ciOptions","queueShard","waitForShards","settings"],"impact":"QA bằng mắt thẻ hiệu suất, bộ lọc vé cha/giờ, công tắc ciAutoPush desktop/mobile tiếng Việt và kiểm báo cáo shard tự động trên fixture cô lập; không sửa mã nguồn.","path":"qa/t-103/qa-report.md","sha256":"b26b6caf7bf8e2a7829addf7a2ea6c546fd2fcabf025651cd9743341a3e16d46","by":"gemini-4-hydrogen-high","runId":"R-223"},"replacedBy":null},{"id":"T-115","assignee":"gpt-6-1-sol","status":"todo","merged":false,"result":"","evidence":null,"replacedBy":null}]
+Checkpoint: R-159 • Kế hoạch T-103 A–G và 10 vé con đã lưu/giao. Không sửa mã ở worktree cha để HQ cập nhật thẳng bản tích hợp khi đánh thức. T-104 metrics/UI, T-105 CI/shard, T-106 CLI/prompt, T-108 engine đang chạy. T-107 gate chờ T-102 đang xếp chính Lead này review nên cần nhả lượt. T-110 cập nhật fixture; T-111 mô phỏng; T-112 test tích hợp phụ thuộc thêm T-109 U7 do số xen kẽ, phải đối chiếu fixture T-110; T-114 QA sau 104..108/110; T-115 toàn dự án sau tất cả. Khi trở lại kiểm hq task list + inbox, duyệt/sửa lỗi, đối chiếu đúng SHA-256 bằng chứng, chạy test/lint/module-map/build Node24, xin commander push hq/integration đúng bản và xác nhận CI 3 OS trước done --aggregate. T-113 của commander riêng, ghép engine sau T-108, CLI sau T-106, UI sau T-104. Chưa nghiệm thu.
+Nhật ký gần nhất:
+- 18:04:23 commander [info] Tạo ticket, giao cho gpt-6-3-astra
+- 18:04:24 gpt-6-3-astra [info] Bắt đầu làm (R-159)
+- 18:05:11 gpt-6-3-astra [plan] Đã lập kế hoạch
+- 18:05:37 gpt-6-3-astra [info] Tạo ticket con T-104: P.G • Bảng hiệu suất, API và công tắc CI → gpt-6-1-terra
+- 18:05:37 gpt-6-3-astra [info] Tạo ticket con T-105: P.BC • CI server an toàn và hàng đợi Playwright shard → gpt-6-1-sol
+- 18:05:37 gpt-6-3-astra [info] Tạo ticket con T-106: P.E • CLI, hướng dẫn agent và README quy trình v2 → gemini-4-neon-high
+- 18:05:55 gpt-6-3-astra [info] Tạo ticket con T-107: P.AE • Cổng nghiệm thu và phân loại rủi ro → gpt-6-2-astra
+- 18:05:55 gpt-6-3-astra [info] Tạo ticket con T-108: P.DF • Pool, wakeFor, Lead phụ và ghép engine A–F → sol-lead
+- 18:06:52 gpt-6-3-astra [plan] Đã cập nhật kế hoạch
+- 18:07:13 gpt-6-3-astra [info] Tạo ticket con T-110: P.E2 • Cập nhật fixture hợp đồng tạo vé → gemini-4-neon-high
+- 18:07:13 gpt-6-3-astra [info] Tạo ticket con T-111: P.G2 • Đo mô phỏng fake-agent cùng tải trước và sau → gpt-6-1-terra
+- 18:07:13 gpt-6-3-astra [info] Tạo ticket con T-112: P.A2 • Nghiệm thu liên kết bằng fake-agent thật trong fixture → gpt-6-2-astra
+- 18:07:36 gpt-6-3-astra [info] Tạo ticket con T-114: P.QA • Kiểm bằng mắt metrics và báo cáo shard → gemini-4-hydrogen-high
+- 18:08:15 gpt-6-3-astra [info] Tạo ticket con T-115: P.FINAL • Kiểm toàn dự án đã tích hợp T-103 A–G → gpt-6-1-sol
+- 18:09:00 gpt-6-3-astra [checkpoint] R-159 • Kế hoạch T-103 A–G và 10 vé con đã lưu/giao. Không sửa mã ở worktree cha để HQ cập nhật thẳng bản tích hợp khi đánh thức. T-104 metrics/UI, T-105 CI/shard, T-106 CLI/prompt, T-108 engine đang chạy. T-107 gate chờ T-102 đang xếp chính Lead này review nên cần nhả lượt. T-110 cập nhật fixture; T-111 mô phỏng; T-112 test tích hợp phụ thuộc thêm T-109 U7 do số xen kẽ, phải đối chiếu fixture T-110; T-114 QA sau 104..108/110; T-115 toàn dự án sau tất cả. Khi trở lại kiểm hq task list + inbox, duyệt/sửa lỗi, đối chiếu đúng SHA-256 bằng chứng, chạy test/lint/module-map/build Node24, xin commander push hq/integration đúng bản và xác nhận CI 3 OS trước done --aggregate. T-113 của commander riêng, ghép engine sau T-108, CLI sau T-106, UI sau T-104. Chưa nghiệm thu.
+- 18:09:13 hệ thống [warning] Lượt R-159 dùng 1162078 token đầu vào (gồm cache), đạt ngưỡng 250000.
+- 18:09:14 gpt-6-3-astra [done] Xong lượt: **T-103 đang triển khai, chưa nghiệm thu.**
+
+Đã lưu kế hoạch và giao 10 vé con trong vòng 5 phút.
+
+| Hạng mục | Ticket | Trạng thái |
+|---|---|---|
+| Metrics và giao diện | T-104 | Đang làm |
+| CI và QA shard | T-105 | Đang làm |
+| CLI và prompt | T-106 | Đang làm |
+| Cổng tự động | T-107 | Chờ T-102 |
+| Pool và đánh thức | T-108 | Đang làm |
+| Fixture, mô phỏng, tích hợp | T-110–112 | Đã giao |
+| QA và kiểm toàn dự án | T-114–115 | Chờ phụ thuộc |
+
+Tôi đã ghi checkpoint và báo CTO. HQ vừa xếp tôi duyệt T-102, nên cần nhả lượt điều phối này để mở đường cho T-107.
+
+Chưa chạy nghiệm thu cuối, chưa xác nhận CI ba hệ điều hành và chưa gọi `hq done --aggregate`. Không push hoặc restart server.
+- 18:09:14 hệ thống [info] Chờ 10 ticket con: T-104, T-105, T-106, T-107, T-108, T-110, T-111, T-112, T-114, T-115

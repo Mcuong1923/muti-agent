@@ -100,8 +100,9 @@ function agentSelect(id, value, projectId) {
 
 function ticketCard(t, withActions = false) {
   const ov = overlapOf(t);
+  const slow = t.lock && S.runs?.find(r => r.id === t.lock)?.slow;
   return `<button type="button" class="tk${isRunning(t) ? ' running' : ''}" data-open="${esc(t.id)}">
-    <span class="m"><b class="mono">${esc(t.id)}</b>${statusBadge(t.status)}${t.priority > 0 ? '<span class="badge warn">ưu tiên</span>' : ''}${ov.length ? `<span class="badge warn" title="Sửa chung file với ${esc(ov.map((o) => o.id).join(', '))}">${icon('pending')}Trùng file</span>` : ''}</span>
+    <span class="m"><b class="mono">${esc(t.id)}</b>${statusBadge(t.status)}${slow ? '<span class="badge warn">chậm</span>' : ''}${t.priority > 0 ? '<span class="badge warn">ưu tiên</span>' : ''}${ov.length ? `<span class="badge warn" title="Sửa chung file với ${esc(ov.map((o) => o.id).join(', '))}">${icon('pending')}Trùng file</span>` : ''}</span>
     <span class="t">${esc(t.title)}</span>
     <span class="m">${kindBadge(t.assignee)}${t.status === 'review' ? (t.reviewer ? `→ ${kindBadge(t.reviewer)}` : '→ <span class="badge">bạn duyệt</span>') : ''}<span class="faint">${esc(projName(t.projectId))}${t.parentId ? ` · con của ${esc(t.parentId)}` : ''}</span></span>
     ${withActions ? `<span class="faint pre" style="margin-top:6px">${esc((t.notes?.at(-1)?.text || '').slice(0, 300))}</span>` : ''}
@@ -123,7 +124,7 @@ const pending = () => S.tickets.filter((t) => t.status === 'blocked' || (t.statu
 const inbox = () => S.messages.filter((m) => m.to === 'commander');
 const unread = () => inbox().filter((m) => !m.read);
 const active = () => S.agents.flatMap((a) => a.running.map((r) => ({ a, r, run: S.runs.find((x) => x.id === r.run) })));
-const cmdKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+const cmdKey = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '') ? '⌘' : 'Ctrl';
 const agentState = (a) => {
   if (a.running.length) return ['busy', 'Đang chạy'];
   if (a.enabled === false) return ['', 'Đã tắt'];

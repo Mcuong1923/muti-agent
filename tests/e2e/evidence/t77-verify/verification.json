@@ -1,0 +1,45 @@
+{
+  "node": "v24.22.2",
+  "platform": "darwin",
+  "arch": "arm64",
+  "startedAt": "2026-12-12T12:43:46.491Z",
+  "finishedAt": "2026-12-12T12:45:46.786Z",
+  "sourceFileCount": 707,
+  "sourceTreeSha256": "64d830e01625835a80d8e3f8cd888d960f1c038c8324877abc49db8639dd4043",
+  "sourceTreeBeforeSha256": "64d830e01625835a80d8e3f8cd888d960f1c038c8324877abc49db8639dd4043",
+  "sourceChanges": [],
+  "tsconfigUnchanged": true,
+  "buildId": "yJo8yOoXUr-AQt3GouMSu",
+  "buildIdSha256": "9e2e5075a0a4e8a019fe94fd3ba09e16f4ae8048ce31e33598b12b718169c4b4",
+  "nextEnvGenerated": true,
+  "tests": {
+    "exitCode": 0,
+    "total": 477,
+    "passed": 476,
+    "failed": 0,
+    "skipped": 1,
+    "durationMs": 22102.45825
+  },
+  "eslint": {
+    "exitCode": 0,
+    "logBytes": 0
+  },
+  "build": {
+    "exitCode": 0,
+    "distDir": ".next-verify",
+    "compiler": "webpack",
+    "staticPagesGenerated": 10
+  },
+  "ci": {
+    "wrapperExitCode": 2,
+    "worktreeCliExitCode": 1,
+    "status": "unavailable: ci-status unsupported by running HQ",
+    "remoteRunVerified": false
+  },
+  "supplementalModuleMap": {
+    "command": "node scripts/module-map.mjs --check",
+    "exitCode": 0,
+    "output": "Module map is up to date.",
+    "context": "M-572; verified only in T-94 worktree"
+  }
+}

@@ -56,6 +56,51 @@ export function normalizeScope(root, value = []) {
   return [...result.values()];
 }
 
+// Giữ quy tắc /i của matchesGlob: ? ăn một đơn vị UTF-16, K* không khớp K.txt.
+function globUpper(ch) {
+  const upper = ch.toUpperCase();
+  return upper.length === 1 && !(ch > '\x7f' && upper <= '\x7f') ? upper : ch;
+}
+
+export function matchesComponent(glob, name, ignoreCase = false) {
+  if (!/[*?]/.test(glob)) return glob === name;
+  if (ignoreCase) {
+    glob = glob.replace(/./g, globUpper);
+    name = name.replace(/./g, globUpper);
+  }
+  let i = 0, j = 0, star = -1, retry = 0;
+  while (j < name.length) {
+    if (glob[i] === '*') { star = i++; retry = j; }
+    else if (glob[i] === '?' || glob[i] === name[j]) { i++; j++; }
+    else if (star >= 0) { i = star + 1; j = ++retry; }
+    else return false;
+  }
+  return i === glob.length || glob.slice(i) === '*';
+}
+
+const caseInsensitiveGlob = process.platform === 'darwin' || process.platform === 'win32';
+
+// Scope thư mục bao các con. Chỉ đi từ mẫu xuống file, không dùng phép
+// giao scope hai chiều của khóa làn (vốn cũng cho phép khớp thư mục cha).
+export function inScope(parts, patterns) {
+  return patterns.some(pattern => {
+    let ends = new Set([0]);
+    for (const segment of pattern.replace(/\/$/, '').split('/')) {
+      if (!ends.size) return false;
+      if (segment === '**') {
+        for (let i = Math.min(...ends); i <= parts.length; i++) ends.add(i);
+      } else {
+        const next = new Set();
+        for (const i of ends) {
+          if (i < parts.length && matchesComponent(segment, parts[i], caseInsensitiveGlob)) next.add(i + 1);
+        }
+        ends = next;
+      }
+    }
+    return ends.size > 0;
+  });
+}
+
 // Giao của hai máy trạng thái. Dấu sao có một bước rỗng hoặc tiêu thụ một
 // phần tử rồi lặp lại. Ở cấp đường dẫn, tiền tố cũng va chạm (file/thư mục).
 function intersect(a, b, star, compatible, prefix, budget) {

@@ -1,0 +1,20 @@
+T-141 [done] 🔥 CI-C: 2 lỗi chỉ Windows — cổng EACCES khi verify e2e, watchdog B0 quá hạn
+Giao cho: gpt-6-1-terra
+Phạm vi: server/hq/verify.mjs, server/hq/*.mjs, test/hq-watchdog.test.mjs, test/hq-lanes.test.mjs
+CI run 48975756417: 9/12 job xanh (Linux, macOS, Node 20/22/24 đều đạt), chỉ còn Windows đỏ. Log: data/hq/attachments/ci-48975756417-failed.log.
+1) test/hq-lanes.test.mjs:298 (Windows Node 20): verify("e2e") mở server trên cổng chọn trước → `listen EACCES: permission denied 127.0.0.1:49939`. Windows giữ dải cổng động cho Hyper-V/WinNAT (excludedportrange), nên chọn cổng ngẫu nhiên rồi listen có thể bị EACCES. Sửa code (không chỉ test): để hệ điều hành cấp cổng (listen port 0 rồi đọc address().port), hoặc thử lại vài lần với cổng mới khi EACCES/EADDRINUSE. Tìm hàm chọn cổng trong server/hq (verify.mjs hoặc helper chung).
+2) test/hq-watchdog.test.mjs:327 "B0 · từ CLI qua server giả: ETA, nhiều accept, checkpoint, verify nền và Cài đặt" (Windows Node 20, 22, 24): `Quá hạn chờ watchdog` ở helper until (dòng 21), gọi từ dòng 361, sau 17 giây. Máy Windows của CI chậm (spawn node + .cmd). Tăng thời gian chờ theo nền tảng như T-137 đã làm (vd. 60 giây trên win32), in trạng thái khi quá hạn; nếu thấy lỗi logic thật thì sửa code.
+Nghiệm thu: node --test test/hq-lanes.test.mjs test/hq-watchdog.test.mjs + eslint + node scripts/module-map.mjs --check. CEO sẽ đẩy lên CI để kiểm Windows thật. KHÔNG tạo thư mục tạm trong worktree. Time box 25 phút.
+
+Kết quả: —
+File: server/hq/verify.mjs, test/hq-lanes.test.mjs, test/hq-watchdog.test.mjs
+
+Checkpoint: Đã sửa server/hq/verify.mjs, test/hq-lanes.test.mjs, test/hq-watchdog.test.mjs. ESLint, module-map, build webpack đạt; test bị EPERM tạo fixture tạm, yêu cầu ngoài sandbox bị từ chối. Cần chạy lại hai bộ test và CI Windows.
+Nhật ký gần nhất:
+- 19:50:16 commander [info] Tạo ticket, giao cho gpt-6-1-terra
+- 19:50:16 gpt-6-1-terra [info] Bắt đầu làm (R-232)
+- 19:51:05 gpt-6-1-terra [checkpoint] Đã sửa freePort thử lại EACCES/EADDRINUSE và thời hạn B0 theo Windows; tiếp theo chạy kiểm tra bắt buộc.
+- 19:52:03 gpt-6-1-terra [checkpoint] Đã sửa server/hq/verify.mjs, test/hq-lanes.test.mjs, test/hq-watchdog.test.mjs. ESLint, module-map, build webpack đạt; test bị EPERM tạo fixture tạm, yêu cầu ngoài sandbox bị từ chối. Cần chạy lại hai bộ test và CI Windows.
+- 19:52:19 gpt-6-1-terra [block] Cần commander: Cần quyền chạy test với fixture ngoài worktree: sandbox báo EPERM khi mkdtemp trong thư mục tạm hệ thống; hệ thống phê duyệt từ chối cả hai yêu cầu chạy ngoài sandbox. ESLint, module-map, build webpack và kiểm tra riêng freePort đã đạt.
+- 19:52:58 commander [approve] Commander duyệt: CEO chạy test ngoài sandbox: hq-lanes + hq-watchdog 38/38, eslint, module-map OK. freePort coi EACCES như EADDRINUSE. CEO sẽ đẩy CI để kiểm Windows thật.
+- 19:52:58 hệ thống [info] Đã gộp vào hq/integration

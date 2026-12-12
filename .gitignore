@@ -31,3 +31,4 @@ playwright-report/
 # thư mục tạm của test/QA do agent tạo
 tests/e2e/*-tmp/
 tests/e2e/**/office-data/
+/.tmp-*/

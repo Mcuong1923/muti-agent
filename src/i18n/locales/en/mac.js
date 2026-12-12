@@ -36,6 +36,7 @@ export default {
   plan: {
     fiveHour: '5 h',
     week: 'Week',
+    modelWeek: '{model} (week)',
     at: 'at {time}',
     date: '{day} {m}/{d} {time}',
     weekdays: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],

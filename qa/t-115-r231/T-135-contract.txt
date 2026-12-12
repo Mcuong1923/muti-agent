@@ -1,0 +1,22 @@
+T-135 [done] 🔥 CI-A: tương thích Node 20 — fs.globSync và navigator
+Giao cho: gpt-6-2-astra
+Phạm vi: server/hq/gate.mjs, server/hq/*.mjs, server/hq/ui/ui.js, bin/*.mjs, test/hq-gate*.test.mjs, test/hq-accounts-ui.test.mjs
+CI run 48973832196 trên hq/integration đỏ ở mọi job Node 20 (yêu cầu tối thiểu 20.9). Log: data/hq/attachments/ci-48973832196-failed.log.
+1) `fs.globSync is not a function` (chỉ có từ Node 22) trong cổng nghiệm thu (T-107/T-108): làm hỏng các test gate: glob accept, mọi bước lỗi dừng cổng, risk, scope glob, pass rủi ro thấp, fallback toàn bộ test, tiến trình trong worktree, log cuối che token, cổng dừng cây tiến trình; và kéo theo `luồng trưởng nhóm → 2 dev song song → review → gộp` (T-1 kẹt waiting). Thay bằng hàm glob tự viết (fs.readdirSync recursive + bộ so khớp glob sẵn có trong repo nếu có) hoặc dùng fs.globSync khi tồn tại, fallback khi không. Không thêm dependency nếu không cần.
+2) test/hq-accounts-ui.test.mjs:5 import server/hq/ui/ui.js → dòng 126 `navigator.platform` ReferenceError trên Node 20. Đổi thành `globalThis.navigator?.platform || ""`.
+Nghiệm thu: chạy bằng Node 20 nếu có (`npx -y node@20.9 --test ...` hoặc nvm), tối thiểu node --test test/hq-gate*.test.mjs test/hq-accounts-ui.test.mjs + test luồng trưởng nhóm + eslint. Time box 30 phút.
+
+Kết quả: T-135 đã sửa tương thích glob, scope và navigator trên Node 20.9.0. Đạt 32/32 ca mục tiêu, gồm luồng trưởng nhóm tới gộp. Node 24.22.2 đạt 477 ca, bỏ qua 1 ca Windows. ESLint và build webpack .next-verify đạt. Đã báo Tech Lead sai lệch module-map ngoài phạm vi.
+File: server/hq/accounts-guard.mjs, server/hq/gate.mjs, server/hq/handover.mjs, server/hq/lanes.mjs, server/hq/ui/ui.js, test/hq-accounts-ui.test.mjs, test/hq-gate-flow.test.mjs, test/hq-gate.test.mjs
+Bằng chứng: {"files":["server/hq/gate.mjs","server/hq/lanes.mjs","server/hq/accounts-guard.mjs","server/hq/handover.mjs","server/hq/ui/ui.js","test/hq-gate.test.mjs","test/hq-gate-flow.test.mjs","test/hq-accounts-ui.test.mjs"],"hooks":["runGate","inScope","matchesComponent","guardCommitStatus","guardStagedCommit","renderAccounts"],"impact":"Cổng nghiệm thu, kiểm tra phạm vi trước khi tự commit, giao diện tài khoản và luồng trưởng nhóm trên Node 20.9.","path":".next-verify/T-135-report.json","sha256":"73dc0271633d4ec41aa0e962a42b1eba521f60f1b97d1730c5dd604fd6eb0da9","by":"gpt-6-2-astra","runId":"R-222"}
+
+Checkpoint: Đã tái hiện lỗi Node 20.9 và sửa cổng glob, scope dùng chung với kiểm trước khi tự commit, cùng giao diện khi thiếu navigator. Luồng trưởng nhóm đã qua trên 20.9. Đang xử lý kiểm thử log phụ thuộc thứ tự stdout/stderr và kiểm tra toàn dự án.
+Nhật ký gần nhất:
+- 19:29:38 commander [info] Tạo ticket, giao cho gpt-6-2-astra
+- 19:35:12 gpt-6-2-astra [info] Bắt đầu làm (R-222)
+- 19:39:17 gpt-6-2-astra [checkpoint] Đã tái hiện lỗi Node 20.9 và sửa cổng glob, scope dùng chung với kiểm trước khi tự commit, cùng giao diện khi thiếu navigator. Luồng trưởng nhóm đã qua trên 20.9. Đang xử lý kiểm thử log phụ thuộc thứ tự stdout/stderr và kiểm tra toàn dự án.
+- 19:43:13 hệ thống [warning] Lượt R-222 dùng 2154967 token đầu vào (gồm cache), đạt ngưỡng 2000000.
+- 19:43:13 gpt-6-2-astra [done] Xong lượt: T-135 đã sửa tương thích glob, scope và navigator trên Node 20.9.0. Đạt 32/32 ca mục tiêu, gồm luồng trưởng nhóm tới gộp. Node 24.22.2 đạt 477 ca, bỏ qua 1 ca Windows. ESLint và build webpack .next-verify đạt. Đã báo Tech Lead sai lệch module-map ngoài phạm vi.
+- 19:43:13 hệ thống [info] Chuyển review cho GPT-6.3-Astra
+- 19:44:19 commander [approve] Commander duyệt: CEO nghiệm thu: giả lập Node 20 (xóa fs.globSync/path.matchesGlob/navigator) → gate, gate-flow, accounts-ui, accounts-guard 28/28 + luồng trưởng nhóm 1/1; eslint OK; CEO cập nhật module map.
+- 19:44:20 hệ thống [info] Đã gộp vào hq/integration

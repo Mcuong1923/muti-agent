@@ -29,6 +29,9 @@ test('shim hq.cmd và Path dùng đúng đường dẫn có dấu và khoảng t
   const args = ['kế hoạch', '{"scope":["a & b"]}', '%PATH%'];
   const command = prepareCommand(file, args, { platform: 'win32' });
   assert.deepEqual(JSON.parse(execFileSync(command.file, command.args, command.options)), args);
+  const actualHq = writeHqShim(dir, { platform: 'win32' });
+  const help = prepareCommand(actualHq, ['help'], { platform: 'win32' });
+  assert.match(execFileSync(help.file, help.args, help.options).toString(), /hq whoami/);
   assert.deepEqual(prependPath({ Path: 'C:\\bin', HOME: 'here' }, dir, 'win32'), { Path: dir + ';C:\\bin', HOME: 'here' });
   assert.deepEqual(prependPath({ PATH: 'first', Path: 'second' }, dir, 'win32'), { PATH: dir + ';first' });
   assert.deepEqual(prependPath({ PATH: '/bin' }, dir, 'darwin'), { PATH: dir + ':/bin' });
@@ -178,6 +181,16 @@ test('engine win32 giữ khóa direct và verify qua stop, kiểm tra Job cũ tr
     await until(() => !engine.live.size);
     store.flush();
   }
+});
+
+test('verify nền trả lỗi spawn khi cwd đã mất', async t => {
+  const { backgroundVerify } = await import('../server/hq/verify-background.mjs');
+  const cwd = path.join(fixture(t), 'đã gỡ');
+  const worker = backgroundVerify({ cwd, kind: 'test', ticket: 'T-1', runId: 'R-1',
+    drainGroup: assert.fail, write() {} });
+  const { ok, detail } = await worker.done;
+  assert.equal(ok, false);
+  assert.match(detail, /ENOENT|ENOTDIR/);
 });
 
 test('Windows native dọn tiến trình cháu giả sau khi CLI thoát và khi commander dừng', { skip: process.platform !== 'win32', timeout: 90000 }, async t => {

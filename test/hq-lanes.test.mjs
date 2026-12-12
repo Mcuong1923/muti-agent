@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createHq } from '../server/hq/api.mjs';
 import { normalizeScope, relatedRoots, scopesOverlap, reservationScope } from '../server/hq/lanes.mjs';
 import { initRepo, ensureIntegration, ensureWorktree, git } from '../server/hq/git.mjs';
+import { freePort } from '../server/hq/verify.mjs';
 import { fakeNpmEnv, hqScript, isolateHqFixtures, linkDirectory, writeAgent } from './hq-fixture.mjs';
 
 isolateHqFixtures();
@@ -295,11 +296,71 @@ test('lượt mất dấu PID giữ khóa qua nhiều lần khởi động lại
   c.store.flush();
 });
 
+test('tìm nhóm cổng động thử lại khi cổng bị từ chối hoặc đã dùng', async () => {
+  let baseCalls = 0;
+  const result = await freePort(async port => {
+    if (port === 0) return 40000 + 100 * baseCalls++;
+    if (port <= 32000 || port === 40007) throw Object.assign(new Error('reserved'), { code: 'EACCES' });
+    if (port === 40147) throw Object.assign(new Error('busy'), { code: 'EADDRINUSE' });
+    return port;
+  });
+  assert.equal(result, 40200);
+  assert.equal(baseCalls, 3);
+});
+
+for (const step of [0, 1]) {
+  test(`tìm nhóm cổng khi hệ điều hành cấp cổng ${step ? 'liền nhau' : 'lặp lại'} sát dải dành riêng`, async () => {
+    let dynamicCalls = 0;
+    const fixedProbes = [];
+    const result = await freePort(async port => {
+      if (port === 0) return 50000 + step * dynamicCalls++;
+      if (port >= 50007 && port <= 50038) throw Object.assign(new Error('reserved'), { code: 'EACCES' });
+      if (port >= 20000 && port <= 32000) {
+        fixedProbes.push(port);
+        if (fixedProbes.length === 1) throw Object.assign(new Error('busy base'), { code: 'EADDRINUSE' });
+      }
+      return port;
+    });
+    assert.equal(dynamicCalls, 0);
+    assert.ok(Math.abs(result - fixedProbes[0]) > 47);
+    const offsets = [0, 7, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47];
+    assert.deepEqual(fixedProbes.slice(1), offsets.map(offset => result + offset));
+  });
+}
+
+test('tìm nhóm cổng dừng sau 32 lần khi hết cổng', async () => {
+  const attempts = [];
+  await assert.rejects(freePort(async port => {
+    attempts.push(port);
+    if (port === 0 || port === 50000) return 50000;
+    throw Object.assign(new Error('reserved'), { code: 'EACCES' });
+  }), /Chưa tìm được nhóm cổng E2E trống/);
+  const fixed = attempts.slice(0, 28);
+  assert.equal(new Set(fixed).size, 28);
+  assert.ok(fixed.every(port => port >= 20000 && port + 47 <= 32000));
+  assert.deepEqual(attempts.slice(28), Array.from({ length: 4 }, () => [0, 50000, 50007]).flat());
+});
+
+test('tìm nhóm cổng truyền nguyên lỗi ngoài các mã xung đột cổng', async () => {
+  const error = Object.assign(new Error('other'), { code: 'EINVAL' });
+  await assert.rejects(freePort(async () => { throw error; }), err => err === error);
+  await assert.rejects(freePort(async port => {
+    if (port === 0) throw error;
+    throw Object.assign(new Error('reserved'), { code: 'EACCES' });
+  }), err => err === error);
+});
+
 test('verify khóa giữa dự án và dùng cùng dist cho build và E2E', (t) => {
   const dir = temporary(t);
+  const output = path.join(dir, 'test-results-verify');
+  fs.mkdirSync(output);
   const env = fakeNpmEnv(dir, `
     const { OFFICE_DIST_DIR, E2E_OUT, E2E_PORT = '' } = process.env;
-    fs.appendFileSync('commands', [...process.argv.slice(2), OFFICE_DIST_DIR, E2E_OUT, E2E_PORT].join(' ') + '\\n');
+    fs.appendFileSync('test-results-verify/commands', [...process.argv.slice(2), OFFICE_DIST_DIR, E2E_OUT, E2E_PORT].join(' ') + '\\n');
+    if (process.argv[3] === 'build') {
+      fs.mkdirSync(OFFICE_DIST_DIR, { recursive: true });
+      fs.writeFileSync(path.join(OFFICE_DIST_DIR, 'BUILD_ID'), 'fixture');
+    }
   `);
   const verifyModule = new URL('../server/hq/verify.mjs', import.meta.url).href;
   const script = `
@@ -314,11 +375,13 @@ test('verify khóa giữa dự án và dùng cùng dist cho build và E2E', (t) 
     reserveVerify(run, process.cwd()); releaseVerify();
   `;
   execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-    cwd: dir, env: { ...env, TMPDIR: dir, TEMP: dir, TMP: dir },
+    cwd: dir, env: { ...env, TMPDIR: output, TEMP: output, TMP: output },
   });
-  const [build, e2e] = fs.readFileSync(path.join(dir, 'commands'), 'utf8').trim().split('\n');
-  assert.match(build, /^run build -- --webpack .next-verify-t-2 test-results-t-2/);
-  assert.match(e2e, /^run test:e2e .next-verify-t-2 test-results-t-2 [1-9]\d+$/);
+  const [build, e2e] = fs.readFileSync(path.join(output, 'commands'), 'utf8').trim().split('\n');
+  const built = /^run build -- --webpack (\.next-verify-t-2-[a-f0-9]{64}) test-results-t-2/.exec(build);
+  const tested = /^run test:e2e (\.next-verify-t-2-[a-f0-9]{64}) test-results-t-2 [1-9]\d+$/.exec(e2e);
+  assert.ok(built && tested);
+  assert.equal(built[1], tested[1]);
 });
 
 test('desk direct từ chối --out cũ và mới, lưu ảnh thủ công ngoài repo', async (t) => {

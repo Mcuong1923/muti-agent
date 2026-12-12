@@ -34,6 +34,7 @@ export default {
   plan: {
     fiveHour: '5 giờ',
     week: 'Tuần',
+    modelWeek: '{model} (tuần)',
     at: 'lúc {time}',
     date: '{day} {d}/{m} {time}',
     weekdays: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'],

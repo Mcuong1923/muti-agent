@@ -35,6 +35,7 @@ export default {
   plan: {
     fiveHour: '5 ชม.',
     week: 'สัปดาห์',
+    modelWeek: '{model} (สัปดาห์)',
     at: 'เวลา {time}',
     date: '{day} {d}/{m} {time}',
     weekdays: ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'],

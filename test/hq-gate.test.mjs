@@ -90,6 +90,32 @@ test('glob accept mở rộng thành argv cả khi tên chứa khoảng trắng,
   assert.equal(calls.filter(c => c.argv[1] === '--test').length, 1);
 });
 
+test('khi thiếu fs.globSync, glob ** và ? mở rộng đúng với test và ESLint', async t => {
+  if (fs.globSync) {
+    const nativeGlob = fs.globSync;
+    fs.globSync = undefined;
+    t.after(() => { fs.globSync = nativeGlob; });
+  }
+  const { write, gate, calls } = fixture(t);
+  for (const file of ['test/a1.test.mjs', 'test/sub/deep/a2.test.mjs',
+    'test/sub/a10.test.mjs', 'test/.hidden/a3.test.mjs']) write(file);
+  const run = accept => gate({ ticket: { ...base, accept } });
+  const result = await run('node --test test/**/a?.test.mjs');
+  assert.equal(result.ok, true, result.log);
+  assert.deepEqual(calls[0].argv.slice(2).sort(), ['test/a1.test.mjs', 'test/sub/deep/a2.test.mjs']);
+  calls.length = 0;
+  const lint = await run('npx eslint test/**/a[12]*.mjs');
+  assert.equal(lint.ok, true, lint.log);
+  assert.deepEqual(calls[0].argv.slice(3).sort(), [
+    'test/a1.test.mjs', 'test/sub/a10.test.mjs', 'test/sub/deep/a2.test.mjs',
+  ]);
+  calls.length = 0;
+  const missing = await run('node --test test/**/b?.test.mjs');
+  assert.equal(missing.ok, false);
+  assert.match(missing.log, /Không tìm thấy tệp/);
+  assert.equal(calls.length, 0);
+});
+
 test('mọi bước lỗi đều dừng cổng, trả log cho tác giả', async t => {
   const { gate } = fixture(t);
   for (let fail = 1; fail <= 4; fail++) {
@@ -123,6 +149,9 @@ test('scope xử lý glob nhiều cấp, từ chối đường dẫn cha, file n
   for (const file of ['src/ab.js', 'src/deep/a1.js', 'docs/sub/file']) {
     assert.equal((await gate({ ticket, files: [file] })).ok, true);
   }
+  const unicode = { ...base, scope: ['src/K*', 'docs/?.md'] };
+  assert.equal((await gate({ ticket: unicode, files: ['docs/İ.md'] })).ok, true);
+  assert.equal((await gate({ ticket: unicode, files: ['src/K.txt'] })).ok, false);
   calls.length = 0;
   for (const files of [['src/deep/a10.js'], ['src'], ['doc/s'], ['docs2/file'], ['/docs/f'],
     ['docs/../f'], ['C:/docs/f'], ['docs\\..\\f'], null]) {

@@ -324,15 +324,15 @@ test('Engine giữ worktree khi shard còn chạy, đưa vé về Dev nếu cổ
   const second = await live(high);
   await engine.agentOp(second.run.pass, 'done', { text: 'Đã sửa và chạy lại' });
   release(second);
-  const next = await live(low);
-  await engine.agentOp(next.run.pass, 'done', { text: 'Bàn giao vé rủi ro thấp' });
-  release(next);
   const peer = await live(high, 'review');
   assert.equal(peer.agent.id, 'antigravity');
   assert.equal(peer.agent.role, 'dev');
   assert.equal(high.reviewRequestedAt, undefined);
   assert.ok(high.reviewWaitMs >= 0);
   release(peer);
+  const next = await live(low);
+  await engine.agentOp(next.run.pass, 'done', { text: 'Bàn giao vé rủi ro thấp' });
+  release(next);
   await waitForFixture(() => high.status === 'done' && low.status === 'done');
   assert.equal(low.approved, true);
   assert.equal(high.approved, true);

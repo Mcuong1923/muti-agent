@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { OUT_PCT } from './budget.mjs';
 import { prepareCommand } from './process.mjs';
 import { resolveEffort, ROLES } from './roles.mjs';
+import { isQuotaError } from './watchdog.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -262,6 +263,14 @@ export function runUsage(cli, raw = null) {
   return { raw: record, status, I, C, W, U, O };
 }
 
+// Mã HTTP có thể nằm cạnh trạng thái dạng chữ, còn message chỉ ghi "Request rejected".
+function cliErrorText({ error, status }, fallback) {
+  const quota = [error?.code, error?.status, status].some(value => value === 429 || value === '429');
+  const code = quota ? 'HTTP 429' : error?.status ?? error?.code ?? status;
+  const message = error?.message || (typeof error === 'string' && error) || fallback;
+  return [code, message].filter(Boolean).join(' ');
+}
+
 /** Bộ đọc output: nhận từng dòng JSON, trả mảng sự kiện chung */
 export function createParser(kind) {
   const agySteps = new Map(); // step_index -> { name, text }
@@ -278,7 +287,7 @@ export function createParser(kind) {
     const denied = payload?.denied_actions || payload?.permission_denials;
     if (Array.isArray(denied) && denied.length) {
       const names = denied.map((item) => item?.display_name || item?.tool_name || item?.action || 'công cụ');
-      return [...out, { t: 'result', ok: false, denied: true, text: `CLI từ chối thao tác: ${names.join(', ')}` }];
+      return [...out, { t: 'result', ok: false, denied: true, deniedCount: denied.length, text: `CLI từ chối thao tác: ${names.join(', ')}` }];
     }
     if (kind === 'claude') {
       if (f.type === 'rate_limit_event') {
@@ -293,10 +302,13 @@ export function createParser(kind) {
       if (f.type === 'assistant') {
         for (const c of f.message?.content || []) {
           if (c.type === 'text' && c.text) out.push({ t: 'text', text: c.text });
-          if (c.type === 'tool_use') out.push({ t: 'tool', name: c.name, input: c.input || {} });
+          if (c.type === 'tool_use') out.push({ t: 'tool', id: c.id, name: c.name, input: c.input || {} });
         }
       }
-      if (f.type === 'user') for (const c of f.message?.content || []) if (c.type === 'tool_result') out.push({ t: 'toolDone' });
+      if (f.type === 'user') for (const c of f.message?.content || []) if (c.type === 'tool_result') {
+        const result = typeof c.content === 'string' ? c.content : JSON.stringify(c.content || '');
+        out.push({ t: 'toolDone', id: c.tool_use_id, failed: !!c.is_error, result: result.slice(-500) });
+      }
       if (f.type === 'result') out.push({ t: 'result', ok: !f.is_error && f.subtype === 'success', text: f.result || '', cost: f.total_cost_usd || 0 });
       return out;
     }
@@ -304,7 +316,7 @@ export function createParser(kind) {
       if (f.type === 'thread.started' && f.thread_id) out.push({ t: 'session', id: f.thread_id });
       const it = f.item || {};
       const toolOf = () => {
-        if (it.type === 'command_execution') return { name: 'Bash', input: { command: it.command || '' } };
+        if (it.type === 'command_execution') return { name: 'Bash', id: it.id, input: { command: it.command || '' } };
         if (it.type === 'file_change') return { name: 'Edit', input: { file_path: it.changes?.[0]?.path || '' } };
         if (it.type === 'mcp_tool_call') return { name: `mcp__${it.server || 'x'}__${it.tool || 'tool'}`, input: {} };
         if (it.type === 'web_search') return { name: 'WebSearch', input: { query: it.query || '' } };
@@ -314,10 +326,20 @@ export function createParser(kind) {
       if (f.type === 'item.completed') {
         if (it.type === 'agent_message' && it.text) out.push({ t: 'text', text: it.text });
         const tl = toolOf();
-        if (tl) { if (!codexSeen.has(it.id)) out.push({ t: 'tool', ...tl }); out.push({ t: 'toolDone' }); }
+        if (tl) {
+          if (!codexSeen.delete(it.id)) out.push({ t: 'tool', ...tl });
+          const error = String(it.error?.message || it.aggregated_output || '').trim().slice(-500);
+          const failed = it.status === 'failed' || !!it.exit_code || !!it.error;
+          out.push({ t: 'toolDone', id: it.id, failed, error, result: [it.exit_code != null ? 'exit ' + it.exit_code : it.status, error].filter(Boolean).join(' · ') });
+        }
       }
       if (f.type === 'turn.completed') out.push({ t: 'result', ok: true, text: '' });
-      if (f.type === 'turn.failed' || f.type === 'error') out.push({ t: 'result', ok: false, text: f.error?.message || f.message || 'Codex lỗi' });
+      if (f.type === 'turn.failed' || f.type === 'error') {
+        const text = cliErrorText(f, f.message || 'Codex lỗi');
+        if (f.type === 'error' && typeof f.message === 'string' && /^Reconnecting\b/i.test(f.message) && !isQuotaError(text)) {
+          out.push({ t: 'warning', text });
+        } else out.push({ t: 'result', ok: false, text });
+      }
       return out;
     }
     if (kind === 'agy') {
@@ -337,12 +359,21 @@ export function createParser(kind) {
             const raw = pl.tool_name || info.name || 'tool';
             st = { name: pl.step_type === 'subagent' ? 'Task' : (AGY_TOOLS[raw] || raw) };
             agySteps.set(pl.step_index, st);
-            out.push({ t: 'tool', name: st.name, input: agyInput(info.parameters) });
+            out.push({ t: 'tool', name: st.name, id: pl.step_index, input: agyInput(info.parameters) });
           }
-          if (done) { out.push({ t: 'toolDone' }); agySteps.delete(pl.step_index); }
+          if (done) {
+            const result = String(pl.error?.message || pl.error || pl.tool_info?.result || pl.output || pl.state).slice(-500);
+            out.push({ t: 'toolDone', id: pl.step_index, failed: pl.state === 'ERROR', result });
+            agySteps.delete(pl.step_index);
+          }
         }
       }
-      if (k === 'result') out.push({ t: 'result', ok: !(pl.is_error || pl.error || (pl.status && pl.status !== 'SUCCESS')), text: String(pl.error?.message || pl.error || pl.response || pl.result || pl.text || '') });
+      if (k === 'step_update' && !out.length) out.push({ t: 'progress' });
+      if (k === 'result') {
+        const ok = !(pl.is_error || pl.error || (pl.status && pl.status !== 'SUCCESS'));
+        const response = String(pl.response || pl.result || pl.text || '');
+        out.push({ t: 'result', ok, text: ok ? response : cliErrorText(pl, response) });
+      }
       return out;
     }
     return out;
