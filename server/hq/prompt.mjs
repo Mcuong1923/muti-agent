@@ -15,7 +15,7 @@ export const oneLine = (s, n) => { const x = String(s || '').replace(/\s+/g, ' '
 export const INBOX_BATCH = 6;
 export const inboxPreview = m => `[${m.id}] ${m.from} (${m.act || 'inform'}): ${oneLine([m.subject, m.body].filter(Boolean).join(' — '), 140)}`;
 
-export function buildPrompt({ store, agent, ticket, project, mode, cwd, branch, inbox, hqBin, overlaps, budget = '' }) {
+export function buildPrompt({ store, handover = '', timeBoxMin, agent, ticket, project, mode, cwd, branch, inbox, hqBin, overlaps, budget = '' }) {
   const role = ROLES[agent.role] || { label: agent.role };
   const direct = project.workMode === 'direct';
   const readOnly = Boolean(role.readOnly || (direct && mode === 'review'));
@@ -25,7 +25,8 @@ export function buildPrompt({ store, agent, ticket, project, mode, cwd, branch, 
   const canPlan = mode === 'work' && ticket.kind !== 'msg' && p.plan;
   const canCreate = p.createTicket && mode === 'work' && !readOnly && (!department || ticket.kind !== 'msg');
   const mayDelegate = canCreate && team.some((a) => a.id !== agent.id && canDelegate(agent, a));
-  const L = [];
+  const L = handover ? [handover] : [];
+  if (timeBoxMin) L.push('Thời hạn lượt: ' + timeBoxMin + ' phút.');
   L.push(`${agent.name} (${agent.id}, ${KINDS[agent.kind]?.label || agent.kind}) · ${agent.positionTitle || role.label}. CEO: commander. Trả lời và tóm tắt bằng tiếng Việt.`);
   if (role.desc) L.push(role.desc);
   if (agent.instructions?.trim()) L.push(agent.instructions.trim());
@@ -126,9 +127,11 @@ export function buildPrompt({ store, agent, ticket, project, mode, cwd, branch, 
   L.push(`CLI: ${hqBin || 'hq'}; hq help liệt kê cú pháp. hq task show <T-id> --full đọc đủ nội dung và nhật ký.`);
   L.push('Tìm handler, đọc đúng đoạn liên quan và tóm tắt output dài.');
   if (agent.role === 'ba') L.push('Lấy danh sách màn hình từ Lead/Dev, đối chiếu handler và lập bảng route – form – hook – tiêu chí nghiệm thu.');
-  if (mode === 'work' && ticket.kind !== 'msg') L.push('hq checkpoint ghi phạm vi, đầu ra và việc còn lại trước khi chuyển phần việc.');
+  if (mode === 'work' && ticket.kind !== 'msg') L.push('hq checkpoint sau mỗi mốc, tối đa 10 phút/lần: đã đạt, đang làm, tiếp theo.');
+  if (mode === 'work' && !readOnly && ticket.kind !== 'msg') L.push('Lệnh dài: hq verify test hoặc build với --background, xem hq verify status. E2E qua hq verify e2e [--shard i/n] [--spec <tệp>]. Làm tiếp trong lúc chờ.');
+  if (mode === 'work' && ticket.kind !== 'msg' && agent.role === 'tester') L.push('Dùng spec repo, ma trận gọn, không script tạm. Khi thấy lỗi, dùng ngay hq bug --title … --body … --scope mảng JSON để mở vé sửa song song cho Lead.');
   if (canPlan && !ticket.plan && !(agent.role === 'lead' && inherited.length)) L.push('hq plan save trước khi giao: mục tiêu, tiêu chí, đầu việc, người nhận, phụ thuộc.');
-  if (mayDelegate) L.push('hq task create: bắt buộc --scope mảng JSON (thư mục có / cuối) và --accept "<lệnh>" (lặp được, thoát 0) — không tạo vé thiếu accept; dùng --skill ui|server|test|docs|ci (bỏ --to để giao theo pool), --risk high cho vé rủi ro cao, --depends theo thứ tự. Verify cuối cần ticket toàn dự án sau các writer. Chỉ giao Security rà soát tĩnh. Dự phòng khi thiếu người hoặc hết hạn mức. Chuyển báo cáo: hq done --aggregate. Nghiệm thu con của người khác: --accept-children kèm --evidence khi có quyền duyệt.');
+  if (mayDelegate) L.push('hq task create: bắt buộc --scope mảng JSON (thư mục có / cuối) và --accept "<lệnh>" (lặp được, thoát 0) — không tạo vé thiếu accept; dùng --skill ui|server|test|docs|ci (bỏ --to để giao theo pool), --risk high cho vé rủi ro cao, --eta phút, --depends theo thứ tự. Verify cuối cần ticket toàn dự án sau các writer. Chỉ giao Security rà soát tĩnh. Dự phòng khi thiếu người hoặc hết hạn mức. Chuyển báo cáo: hq done --aggregate. Nghiệm thu con của người khác: --accept-children kèm --evidence khi có quyền duyệt.');
   if (!readOnly && mode === 'work' && ticket.kind !== 'msg' && ['dev', 'frontend', 'backend', 'data', 'devops', 'sre'].includes(agent.role)) {
     L.push('Chạy đủ lệnh --accept trong phạm vi ticket trước hq done; cổng tự động chạy lại lệnh accept, test liên quan, eslint và module-map.');
   }
