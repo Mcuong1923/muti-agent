@@ -49,17 +49,34 @@ for (const [label, change, reason] of [
 ]) {
   test('Lượt sửa qua engine: ' + label, async t => {
     const dir = fs.mkdtempSync(path.resolve('resume-'));
-    const bin = path.join(dir, 'codex-fixture');
-    fs.writeFileSync(bin, `#!/bin/sh
-printf '%s\\n' "$@" > argv
-cat > prompt
-if [ "$HQ_AGENT" = truong-nhom ]; then
-  while [ ! -f reviewer-done ]; do sleep 0.05; done
-  exit 0
-fi
-echo '{"type":"thread.started","thread_id":"${id}"}'
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"Đã sửa"}}'
-`, { mode: 0o700 });
+    const bin = path.join(dir, 'codex-fixture.cjs');
+    fs.writeFileSync(bin, `#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+if (process.argv[2] === 'models') process.exit(0);
+const cwd = fs.realpathSync('.');
+const root = process.env.FAKE_HQ_ROOT;
+const rel = root && path.relative(fs.realpathSync(root), cwd);
+if (!rel || rel.split(path.sep)[0] === '..' || path.isAbsolute(rel) || !/^T-\\d+$/.test(process.env.HQ_TICKET || '')) {
+  process.exit(1);
+}
+fs.writeFileSync('argv', process.argv.slice(2).join('\\n') + '\\n');
+const chunks = [];
+process.stdin.on('data', (chunk) => chunks.push(chunk));
+process.stdin.on('end', () => {
+  fs.writeFileSync('prompt', Buffer.concat(chunks));
+  if (process.env.HQ_AGENT === 'truong-nhom') {
+    const timer = setInterval(() => {
+      if (!fs.existsSync('reviewer-done')) return;
+      clearInterval(timer);
+    }, 50);
+    return;
+  }
+  console.log(JSON.stringify({ type: 'thread.started', thread_id: ${JSON.stringify(id)} }));
+  console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Đã sửa' } }));
+});
+`, { mode: 0o755 });
     const store = createStore(dir);
     const byReviewer = label === 'reviewer trả lại';
     const gitOps = {

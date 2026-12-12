@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createEngine } from '../server/hq/engine.mjs';
@@ -21,13 +21,32 @@ async function until(predicate) {
   assert.fail('Quá hạn chờ trạng thái ticket');
 }
 
+const HQ_CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'hq.mjs');
+
+function writeAgent(file, body) {
+  fs.writeFileSync(file, `#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+if (process.argv[2] === 'models') process.exit(0);
+const cwd = fs.realpathSync('.');
+const root = process.env.FAKE_HQ_ROOT;
+const rel = root && path.relative(fs.realpathSync(root), cwd);
+if (!rel || rel.split(path.sep)[0] === '..' || path.isAbsolute(rel) || !/^T-\\d+$/.test(process.env.HQ_TICKET || '')) {
+  process.exit(1);
+}
+${body}
+`, { mode: 0o755 });
+  return file;
+}
+
 function fixture(t, script, { direct = true, gitOps } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'reader-'));
+  const root = fs.mkdtempSync(path.resolve('reader-'));
   const cwd = path.join(root, 'projects', 'sub');
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(cwd, { recursive: true });
-  const bin = path.join(root, 'agent');
-  fs.writeFileSync(bin, '#!/bin/sh\n' + script, { mode: 0o700 });
+  const bin = writeAgent(path.join(root, 'agent.cjs'), script);
   const store = createStore(dataDir);
   const engine = createEngine({ store, dataDir, port: 0, gitOps });
   const project = { id: 'sub', name: 'Dự án con', repoPath: cwd, workMode: direct ? 'direct' : 'git' };
@@ -45,7 +64,7 @@ for (const [label, line, reason] of [
   ['denied_actions dù có phản hồi', '{"event":"result","result":{"status":"SUCCESS","response":"Xong","denied_actions":[{"display_name":"Bash"}]}}', /từ chối.*Bash/],
 ]) {
   test(label, async (t) => {
-    const f = fixture(t, `printf '%s' '${line}'`);
+    const f = fixture(t, `process.stdout.write(${JSON.stringify(line)});`);
     const ticket = f.add('antigravity');
     f.start();
     await until(() => ticket.status === 'blocked' && !ticket.lock);
@@ -57,7 +76,7 @@ for (const [label, line, reason] of [
 
 for (const direct of [true, false]) {
   test(`reader agy bị chặn trước spawn (direct=${direct})`, async (t) => {
-    const f = fixture(t, 'touch should-not-run', { direct });
+    const f = fixture(t, "fs.writeFileSync('should-not-run', '');", { direct });
     f.store.agent('antigravity').role = 'security';
     const ticket = f.add('antigravity');
     f.start();
@@ -79,7 +98,7 @@ for (const fail of [true, false]) {
   test(fail ? 'commit lỗi chặn bàn giao' : 'review thiếu người báo CEO', async (t) => {
     const report = '{"type":"item.completed","item":{"type":"agent_message","text":"Đã sửa"}}';
     const commit = t.mock.fn(() => { if (fail) throw new Error('fixture commit'); });
-    const f = fixture(t, `cat >/dev/null\nprintf '%s' '${report}'`, { direct: false, gitOps: mockGit(commit) });
+    const f = fixture(t, `process.stdin.resume();\nprocess.stdin.on('end', () => process.stdout.write(${JSON.stringify(report)}));`, { direct: false, gitOps: mockGit(commit) });
     for (const agent of f.store.db.agents) agent.perms.review = false;
     const ticket = f.add();
     f.start();
@@ -92,7 +111,7 @@ for (const fail of [true, false]) {
 }
 
 test('broadcast đến cả người bận lẫn người nhận ticket đánh thức', async (t) => {
-  const f = fixture(t, 'exit 1');
+  const f = fixture(t, 'process.exit(1);');
   const ticket = f.add();
   const agent = f.store.agent('codex');
   f.engine.live.set('fixture', { agent, ticket, mode: 'work', run: { pass: 'fixture' } });
@@ -104,33 +123,34 @@ test('broadcast đến cả người bận lẫn người nhận ticket đánh t
 });
 
 test('Codex dự án con gọi HQ từ cwd và bàn giao bằng stdout hoặc hq done', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sub-reader-'));
+  const dir = fs.mkdtempSync(path.resolve('sub-reader-'));
   const cwd = path.join(dir, 'parent', 'sub');
   fs.mkdirSync(cwd, { recursive: true });
   fs.writeFileSync(path.join(cwd, 'source.txt'), 'báo cáo fixture');
-  const bin = path.join(dir, 'codex');
-  fs.writeFileSync(bin, `#!/bin/sh
-set -eu
-cat >/dev/null
-case "$HQ_AGENT" in
-  codex)
-    case " $* " in *" -s read-only "*) ;; *) exit 1 ;; esac
-    if hq plan save 'kế hoạch trái quyền'; then exit 2; fi
-    printf '{"type":"item.completed","item":{"type":"agent_message","text":"%s"}}' "$(cat source.txt)"
-    ;;
-  *)
-    case " $* " in *" -s read-only "*) ;; *) exit 1 ;; esac
-    hq plan save 'kế hoạch dự án con'
-    hq done 'bàn giao qua HQ'
-    ;;
-esac
-`, { mode: 0o700 });
+  const bin = writeAgent(path.join(dir, 'codex.cjs'), `const hqCli = ${JSON.stringify(HQ_CLI)};
+process.stdin.resume();
+process.stdin.on('end', () => {
+  const args = process.argv.slice(2);
+  const idx = args.indexOf('-s');
+  if (idx < 0 || args[idx + 1] !== 'read-only') process.exit(1);
+  const hq = (...a) => execFileSync(process.execPath, [hqCli, ...a], { env: process.env, encoding: 'utf8' });
+  if (process.env.HQ_AGENT === 'codex') {
+    let allowed = true;
+    try { hq('plan', 'save', 'kế hoạch trái quyền'); } catch { allowed = false; }
+    if (allowed) process.exit(2);
+    const text = fs.readFileSync('source.txt', 'utf8');
+    process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text } }));
+    return;
+  }
+  hq('plan', 'save', 'kế hoạch dự án con');
+  hq('done', 'bàn giao qua HQ');
+});`);
   const srv = http.createServer((req, res) => hq.handle(req, res, new URL(req.url, 'http://localhost')));
   await new Promise((resolve, reject) => srv.once('error', reject).listen(0, '127.0.0.1', resolve));
   const hq = createHq({ dataDir: path.join(dir, 'data'), port: srv.address().port, isLoopback: () => true });
   const { engine, store } = hq;
   t.after(async () => { store.db.settings.autoRun = false; store.flush(); await new Promise((resolve) => srv.close(resolve)); });
-  Object.assign(store.db.settings, { bins: { codex: bin }, autoRun: false });
+  Object.assign(store.db.settings, { bins: { codex: bin, agy: bin, claude: bin }, autoRun: false });
   store.db.projects.push({ id: 'sub', name: 'Con', repoPath: cwd, workMode: 'direct' });
   store.agent('codex').role = 'security';
   store.db.agents.push({
@@ -154,7 +174,7 @@ esac
 });
 
 test('ticket review cũ thiếu người chỉ báo CEO một lần sau khi nạp lại', () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'review-'));
+  const dataDir = fs.mkdtempSync(path.resolve('review-'));
   const store = createStore(dataDir);
   store.db.settings.autoRun = false;
   store.db.projects.push({ id: 'p' });

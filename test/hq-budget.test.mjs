@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
@@ -60,8 +59,25 @@ test('Nhóm dự phòng: tạo một lần, có đủ 3 CLI; người thay cùng
   assert.equal(pickBackup(db, opus, u, { codex: NOW + HOUR, agy: NOW + HOUR }, NOW), null, 'không còn CLI nào thì không chuyển');
 });
 
+function writeAgent(file, body) {
+  fs.writeFileSync(file, `#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+if (process.argv[2] === 'models') process.exit(0);
+const cwd = fs.realpathSync('.');
+const root = process.env.FAKE_HQ_ROOT;
+const rel = root && path.relative(fs.realpathSync(root), cwd);
+if (!rel || rel.split(path.sep)[0] === '..' || path.isAbsolute(rel) || !/^T-\\d+$/.test(process.env.HQ_TICKET || '')) {
+  process.exit(1);
+}
+${body}
+`, { mode: 0o755 });
+  return file;
+}
+
 function setup(t, raw) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-budget-'));
+  const dir = fs.mkdtempSync(path.resolve('hq-budget-'));
   const hq = createHq({ dataDir: dir, port: 0, isLoopback: () => true, usage: () => raw });
   hq.store.db.settings.autoRun = false;
   t.after(() => { hq.store.db.settings.autoRun = false; hq.store.flush(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -85,7 +101,7 @@ test('Việc của người hết hạn mức tự chuyển cho Nhóm dự phòn
   const { ticket } = await call('/hq/api/chat/send', { channel: `p:${project.id}`, text: 'Sửa gấp trang lỗi', to: 'opus-dev', mode: 'task', urgent: true });
   assert.equal(ticket.priority, 10);
   assert.match(ticket.title, /^🔥/);
-  const fake = path.join(dir, 'fake'); fs.writeFileSync(fake, '#!/bin/sh\n[ "$1" = models ] && exit 0\ncat >/dev/null\nsleep 5\n', { mode: 0o755 });
+  const fake = writeAgent(path.join(dir, 'fake.cjs'), 'process.stdin.resume();\nsetTimeout(() => {}, 5000);');
   hq.store.db.settings.bins = { claude: fake, codex: fake, agy: fake };
   hq.store.db.settings.autoRun = true;
   hq.engine.kick();
@@ -145,9 +161,8 @@ test('Ngưỡng hết hạn mức là 97% và phải đợi tất cả cửa s�
 async function runFixture(t, { raw, standby, script }) {
   const { hq, dir, call } = setup(t, raw);
   const db = hq.store.db;
-  const repo = path.join(dir, 'repo'), bin = path.join(dir, 'fake');
+  const repo = path.join(dir, 'repo'), bin = writeAgent(path.join(dir, 'fake.cjs'), script);
   fs.mkdirSync(repo);
-  fs.writeFileSync(bin, '#!/bin/sh\n[ "$1" = models ] && exit 0\n' + script, { mode: 0o700 });
   Object.assign(db.settings, { maxConcurrent: 1, bins: { claude: bin, agy: bin, codex: bin } });
   const teamId = db.teams[0].id;
   if (standby) ensureStandby(db);
@@ -161,7 +176,7 @@ async function runFixture(t, { raw, standby, script }) {
 }
 
 test('Quota trước lượt và thiếu người thay: không mở CLI', async (t) => {
-  const { ticket, runs } = await runFixture(t, { raw: RAW, script: 'exit 1' });
+  const { ticket, runs } = await runFixture(t, { raw: RAW, script: 'process.exit(1);' });
   assert.equal(ticket.status, 'blocked');
   assert.equal(runs.length, 0);
   assert.equal(ticket.notes.at(-1).kind, 'quota');
@@ -170,12 +185,17 @@ test('Quota trước lượt và thiếu người thay: không mở CLI', async 
 test('Sự kiện rejected giữa lượt chuyển sang Codex và đánh dấu đúng giờ reset', async (t) => {
   const reset = Math.floor(Date.now() / 1000) + 600;
   const event = JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: reset } });
-  const { hq, ticket, runs } = await runFixture(t, { standby: true, script: `
-if [ "$1" = exec ]; then
-  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Xong"}}'
-else
-  echo '${event}'
-fi` });
+  const { hq, ticket, runs } = await runFixture(t, {
+    standby: true,
+    script: `process.stdin.resume();
+process.stdin.on('end', () => {
+  if (process.argv[2] === 'exec') {
+    console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Xong' } }));
+  } else {
+    console.log(${JSON.stringify(event)});
+  }
+});`,
+  });
   assert.equal(ticket.status, 'done');
   assert.equal(hq.store.agent(ticket.assignee).kind, 'codex');
   assert.equal(runs.length, 2);
@@ -183,7 +203,13 @@ fi` });
 });
 
 test('CLI từ chối cấu hình model/effort: chỉ chạy một lần và không đánh dấu quota', async (t) => {
-  const { hq, ticket, runs } = await runFixture(t, { script: 'echo "error: invalid model selection: --model conflicts with --effort" >&2\nexit 2' });
+  const { hq, ticket, runs } = await runFixture(t, {
+    script: `process.stdin.resume();
+process.stdin.on('end', () => {
+  console.error('error: invalid model selection: --model conflicts with --effort');
+  process.exitCode = 2;
+});`,
+  });
   assert.equal(ticket.status, 'blocked');
   assert.equal(runs.length, 1);
   assert.deepEqual(hq.engine.quota().outMarks, {});
@@ -202,7 +228,13 @@ test('Cảnh báo 97% giữ lượt hiện tại và không lấy trạng thái 
 test('Quota từ stderr chặn sau một lượt; lỗi tạm thời vẫn được thử lại', async (t) => {
   for (const [reason, count] of [['Individual quota reached', 1], ['Connection lost', 2]]) {
     await t.test(reason, async (sub) => {
-      const { hq, ticket, runs } = await runFixture(sub, { script: 'echo "' + reason + '" >&2\nexit 1' });
+      const { hq, ticket, runs } = await runFixture(sub, {
+        script: `process.stdin.resume();
+process.stdin.on('end', () => {
+  console.error(${JSON.stringify(reason)});
+  process.exitCode = 1;
+});`,
+      });
       assert.equal(ticket.status, 'blocked');
       assert.equal(runs.length, count);
       assert.equal(hq.engine.quota().outMarks.claude > Date.now(), count === 1);
@@ -219,8 +251,7 @@ for (const legacy of [false, true]) {
     const team = db.teams[0];
     if (legacy) team.description = 'Chỉ dùng Codex và Antigravity để tiết kiệm token Claude.';
     ensureStandby(db);
-    const bin = path.join(dir, 'fixture');
-    fs.writeFileSync(bin, '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+    const bin = writeAgent(path.join(dir, 'fixture.cjs'), 'process.exit(1);');
     Object.assign(db.settings, { tokenOrder: ['claude', 'agy'], bins: { claude: bin, agy: bin, codex: bin } });
     const { project } = await call('/hq/api/projects', {
       name: 'Giới hạn CLI', repoPath: dir, teamId: team.id, workMode: 'direct', ...(legacy ? {} : { allowedKinds: ['codex', 'agy'] }),
