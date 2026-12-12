@@ -12,12 +12,13 @@ export const RISKS = ['low', 'high'];
 export const HELP = `Lệnh phối hợp Hypexus
   hq whoami
   hq team [agentId]
-  hq verify test|build|e2e [--shard i/n] [--spec <tệp>]
+  hq verify test|build [--background] | status
+  hq verify e2e [--shard i/n] [--spec <tệp>]
   hq ci status
   hq task list [--all]
   hq task show <T-id> [--full]
   hq task reassign <T-id> --to <agentId>
-  hq task create [--to <agentId>] [--skill ui|server|test|docs|ci] --title "..." --scope '["src/a.js"]' [--scope '["src/b.js"]'] --accept "<lệnh>" [--accept "<lệnh>"] [--risk low|high] [--body "..."] [--depends T-1,T-2] [--priority 1] [--direct-to-member] [--replaces T-id]
+  hq task create [--to <agentId>] [--skill ui|server|test|docs|ci] --title "..." --scope '["src/a.js"]' [--scope '["src/b.js"]'] --accept "<lệnh>" [--accept "<lệnh>"] [--risk low|high] [--body "..."] [--depends T-1,T-2] [--priority 1] [--eta 20] [--direct-to-member] [--replaces T-id]
   hq msg send --to <agentId|commander|broadcast> [--subject "..."] --body "..." [--act request|inform|query]
   hq inbox [M-id]
   hq memory show
@@ -26,6 +27,7 @@ export const HELP = `Lệnh phối hợp Hypexus
   hq memory add "ghi chú"
   hq ask "câu hỏi tài liệu / kiến thức"          hỏi bàn Tra cứu & Tạo ảnh (không tốn token CLI)
   hq image "mô tả ảnh" [--out assets/hinh.png]    xin bàn Tra cứu tạo ảnh, lưu vào worktree
+  hq bug --title "Lỗi QA" --body "Cách tái hiện, kết quả mong đợi" --scope '["src/a.js"]'
   hq checkpoint "phạm vi, đầu ra đã đạt, việc tiếp nối"
   hq done "tóm tắt kết quả" [--aggregate] [--accept-children] [--evidence '{"files":["src/a.js"],"hooks":["render"],"impact":"Trang chính","path":"qa/report.txt","sha256":"<64 ký tự hex>"}']
   hq block "lý do cần commander"
@@ -95,8 +97,9 @@ export function buildCommand(argv) {
   switch (group) {
     case 'whoami': op = 'whoami'; break;
     case 'verify': {
-      op = 'verify';
+      op = sub === 'status' ? 'verify-status' : 'verify';
       args.kind = sub;
+      if (flags.background === true) args.background = true;
       const shard = parseShardFlag(flags.shard, sub);
       if (shard !== undefined) args.shard = shard;
       if (flags.spec !== undefined) {
@@ -140,6 +143,7 @@ export function buildCommand(argv) {
           skill,
           risk,
           accept,
+          eta: flags.eta,
           title: flags.title || text(rest),
           body: flags.body || '',
           depends: flags.depends || '',
@@ -154,6 +158,10 @@ export function buildCommand(argv) {
       if (flags.scope !== undefined) args.scope = parseScopeFlag(flags.scope);
       break;
     case 'memory': if (sub === 'show') { op = 'memory-show'; break; } op = 'memory-add'; args.text = sub === 'add' ? text(rest) : text([sub, ...rest].filter(Boolean)); break;
+    case 'bug':
+      op = 'qa-bug';
+      args = { title: flags.title, body: flags.body, scope: multi.scope?.flatMap(parseScopeFlag) };
+      break;
     case 'checkpoint': op = 'checkpoint'; args.text = text([sub, ...rest].filter(Boolean)); break;
     case 'done':
       op = 'done';
@@ -199,12 +207,12 @@ async function main() {
   const out = await res.text();
   let j = null; try { j = JSON.parse(out); } catch { /* text */ }
   if (!res.ok || (j && j.ok === false)) { console.error(j?.error || out); process.exit(1); }
-  if (op === 'verify') {
+  if (op === 'verify' && !args.background) {
     if (j?.out?.queued || (args.kind === 'e2e' && typeof j?.out === 'string')) {
       printOut(j.out);
       return;
     }
-    if (args.kind === 'e2e') {
+    if (args.kind === 'e2e' && (args.shard !== undefined || args.spec !== undefined)) {
       if (j?.out?.cwd) {
         await fetch(`${c.url}/hq/agent/verify-end`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-HQ-Pass': c.pass }, body: '{}' }).catch(() => {});
       }
