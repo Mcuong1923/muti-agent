@@ -438,17 +438,42 @@ test.describe.serial('Cầu nối Google Drive · Chromium cô lập (createHq p
     await expect(page.locator('#drive-review-diff')).toHaveValue(draft);
 
     // Từ chối diff chứa bí mật / đường dẫn cấm / sai định dạng qua POST /hq/api/drive/review.
-    for (const badDiff of [
-      'không phải unified diff',
-      `diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n+const k = "${GEMINI_FIXTURE}";\n`,
-      'diff --git a/node_modules/x.js b/node_modules/x.js\n--- a/node_modules/x.js\n+++ b/node_modules/x.js\n@@ -1 +1 @@\n+x\n',
-      'diff --git a/data/hq/db.json b/data/hq/db.json\n--- a/data/hq/db.json\n+++ b/data/hq/db.json\n@@ -1 +1 @@\n+{}\n',
+    // Mỗi hunk thay thế có đủ một dòng xóa/một dòng thêm; chỉ ca malformed sai cấu trúc.
+    const replacementDiff = (file: string, before: string, after: string): string => [
+      `diff --git a/${file} b/${file}`,
+      `--- a/${file}`,
+      `+++ b/${file}`,
+      '@@ -1 +1 @@',
+      `-${before}`,
+      `+${after}`,
+      '',
+    ].join('\n');
+    const sensitiveError = 'Diff chứa bí mật hoặc đường dẫn nhạy cảm';
+    for (const { label, diff, error } of [
+      {
+        label: 'Sai định dạng', diff: 'không phải unified diff',
+        error: 'Diff không hợp lệ hoặc vượt giới hạn 64 KiB',
+      },
+      {
+        label: 'Bí mật cấu hình trong nội dung',
+        diff: replacementDiff('a.js', 'const value = "old";', `const value = "${GEMINI_FIXTURE}";`),
+        error: sensitiveError,
+      },
+      {
+        label: 'Đường dẫn node_modules',
+        diff: replacementDiff('node_modules/x.js', 'old', 'updated'), error: sensitiveError,
+      },
+      {
+        label: 'Đường dẫn dữ liệu HQ',
+        diff: replacementDiff('data/hq/db.json', '{}', '{"updated":true}'), error: sensitiveError,
+      },
     ]) {
       const badResp = await page.request.post(`${baseUrl}/hq/api/drive/review`, {
         headers: { 'x-hq': '1' },
-        data: { ticketId: 'T-1', diff: badDiff },
+        data: { ticketId: 'T-1', diff },
       });
-      expect(badResp.status(), 'Diff vi phạm phải bị từ chối').toBe(400);
+      expect(badResp.status(), `${label}: diff vi phạm phải bị từ chối`).toBe(400);
+      expect(await badResp.json(), `${label}: phải bị từ chối đúng nguyên nhân`).toEqual({ ok: false, error });
     }
 
     const validDiff = [
@@ -521,18 +546,76 @@ test.describe.serial('Cầu nối Google Drive · Chromium cô lập (createHq p
     await snap(page, testInfo, '07-tickets-review-imported.png');
   });
 
-  test('6. Đường dẫn Unicode NFD/NFC macOS đồng bộ an toàn', async ({ page }) => {
-    const nfdDriveDir = driveDir.normalize('NFD');
+  test('6. Đường dẫn Unicode NFD/NFC macOS đồng bộ an toàn', async ({ page }, testInfo) => {
+    // Dùng gốc mới để cấu hình cũ còn nguyên không thể làm ca này đỗ.
+    const nextDriveDir = path.join(tmpRoot, 'Drive mới kiểm thử', 'Hypexus-Bridge');
+    const nfdDriveDir = nextDriveDir.normalize('NFD');
+    expect(nfdDriveDir).not.toBe(nfdDriveDir.normalize('NFC'));
+    expect(nfdDriveDir.normalize('NFC')).not.toBe(driveDir.normalize('NFC'));
+    fs.mkdirSync(nfdDriveDir, { recursive: true });
+    const nextProjectDir = path.join(nfdDriveDir, 'du-an-drive');
+    const nextBrief = path.join(nextProjectDir, 'brief.md');
+    expect(fs.existsSync(nextBrief)).toBe(false);
+
     await page.goto(`${baseUrl}/hq#settings`);
     await page.locator('#drive-enabled').check();
     await page.locator('#drive-path').fill(nfdDriveDir);
+    await page.locator('input[name="drive-project"][value="du-an-drive"]').check();
+    await expect(page.locator('input[name="drive-project"][value="du-an-rieng"]')).not.toBeChecked();
+    const saveRespPromise = page.waitForResponse(
+      (res) => res.url().includes('/hq/api/settings') && res.request().method() === 'POST',
+    );
     await page.locator('#s-save').click();
+    const saveResp = await saveRespPromise;
+    expect(saveResp.request().postDataJSON().driveBridge).toEqual({
+      enabled: true, path: nfdDriveDir, projectIds: ['du-an-drive'],
+    });
+    expect(saveResp.status()).toBe(200);
+    const saved = await saveResp.json();
+    expect(saved.ok).toBe(true);
+    expect(saved.settings.driveBridge).toEqual({
+      enabled: true, path: nfdDriveDir, projectIds: ['du-an-drive'],
+    });
+
+    // Đọc lại qua API: phản hồi POST đơn lẻ chưa đủ chứng minh đã lưu.
+    const stateResp = await page.request.get(`${baseUrl}/hq/api/state`);
+    expect(stateResp.status()).toBe(200);
+    const state = await stateResp.json();
+    expect(state.settings.driveBridge).toEqual(saved.settings.driveBridge);
+    expect(state.settings.driveBridge.path.normalize('NFC')).toBe(nextDriveDir.normalize('NFC'));
+    expect(state.settings.driveBridge.path.normalize('NFC')).not.toBe(driveDir.normalize('NFC'));
+
+    // Xuất và nhập tại gốc mới chứng minh bridge đã đổi đường dẫn/cache thực sự.
+    await expect.poll(() => fs.existsSync(nextBrief)).toBe(true);
+    expect(fs.readFileSync(nextBrief, 'utf8')).toContain('Dự án Drive');
+    expect(fs.existsSync(path.join(nfdDriveDir, 'du-an-rieng'))).toBe(false);
+    const beforeIds = new Set((hq.store.db.tickets as TicketRow[]).map((t) => t.id));
+    const feedbackName = 'phan-hoi-unicode-moi.md';
+    fs.writeFileSync(
+      path.join(nextProjectDir, 'hoi', feedbackName),
+      '# Phản hồi đường dẫn Unicode mới\nĐã đồng bộ tại thư mục NFD mới.',
+    );
+    scanTwice();
+    const created = (hq.store.db.tickets as TicketRow[]).filter((t) => !beforeIds.has(t.id));
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({ projectId: 'du-an-drive', assignee: 'cto' });
+    expect(created[0].body).toContain('Đã đồng bộ tại thư mục NFD mới.');
+    expect(fs.existsSync(path.join(nextProjectDir, 'hoi', 'da-giao', feedbackName))).toBe(true);
+    expect(fs.existsSync(path.join(nextProjectDir, 'hoi', feedbackName))).toBe(false);
+
     await page.locator('#nav a[data-tab="lookups"]').click();
     await expect(page.locator('#drive-status')).toContainText('Đang bật');
 
     const statusResp = await page.request.get(`${baseUrl}/hq/api/drive/status`);
+    expect(statusResp.status()).toBe(200);
     const statusJson = await statusResp.json();
+    expect(statusJson.ok).toBe(true);
     expect(statusJson.error).toBe('');
     expect(statusJson.enabled).toBe(true);
+    expect(statusJson.path).toBe(nfdDriveDir);
+    expect(statusJson.projectIds).toEqual(['du-an-drive']);
+    expect(statusJson.lastSyncAt).toBeGreaterThan(0);
+    expect(statusJson.pendingFiles).toBe(0);
+    await snap(page, testInfo, '08-lookups-unicode-new-root.png');
   });
 });
