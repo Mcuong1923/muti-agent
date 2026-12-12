@@ -138,6 +138,14 @@ Quy tắc tránh xung đột:
 - Hypexus quét mỗi **30 giây** và chỉ nhập tệp không rỗng có kích thước/thời gian **ổn định qua ít nhất 2 lượt quét liên tiếp** (~60 giây sau khi Drive đồng bộ xong).
 - Mỗi gói `duyet/R-<uuid>.md` là bất biến và tệp trả về `hoi/R-<uuid>.md` chỉ được tiếp nhận đúng một lần để tránh tạo lặp ticket.
 
+**Lịch mẫu lệch giờ** (giờ Việt Nam, UTC+7; phối hợp thủ công):
+
+- 09:00: Gemini web tra cứu và lập kế hoạch; người dùng kiểm tra rồi lưu kế hoạch mới vào `ke-hoach/ke-hoach-drive.md`.
+- 09:10: Sau khi kế hoạch được đồng bộ và nhập, CTO phân công; Antigravity rà soát kế hoạch trước khi code và test cục bộ. Nếu có điểm nghi ngờ, gửi lại qua câu hỏi.
+- 10:00: Tạm dừng sửa các tệp liên quan, gửi diff đã lọc qua `duyet/R-<uuid>.md`; Gemini nhận xét và người dùng lưu kết quả đúng mã vào `hoi/R-<uuid>.md`. Sau khi nhập, CTO giao xử lý và Antigravity kiểm thử lại.
+
+Mỗi tệp chỉ có một bên ghi theo bảng trên. Nếu một bước bị trễ, chờ xác nhận đồng bộ và nhập xong trước khi đổi lượt; lịch này không tạo khóa tự động.
+
 #### 3. Thao tác Gemini web thủ công từng bước (kèm ví dụ ngắn)
 
 **A. Tra cứu kiến thức (`hoi/L-<số>.md` → `tra-loi/L-<số>.md`)**
@@ -250,6 +258,14 @@ Conflict-avoidance rules:
 - Finish drafting before saving into the synced folder so Google Drive does not sync partial edits repeatedly.
 - Hypexus scans every **30 seconds** and imports a non-empty file only after its size and timestamps remain **stable across two consecutive scans** (~60 seconds after local sync finishes).
 - Each `duyet/R-<uuid>.md` is immutable and its matching `hoi/R-<uuid>.md` is accepted only once to prevent duplicate tickets.
+
+**Example staggered schedule** (Vietnam time, UTC+7; manual coordination):
+
+- 09:00: Gemini web researches and drafts a plan; the user reviews it and saves the new plan to `ke-hoach/ke-hoach-drive.md`.
+- 09:10: Once the plan is synced and imported, the CTO assigns work; Antigravity reviews the plan before coding and testing locally. Send any uncertainties back as questions.
+- 10:00: Pause edits to the relevant files and send a filtered diff via `duyet/R-<uuid>.md`; Gemini reviews it and the user saves the response with the matching ID to `hoi/R-<uuid>.md`. After import, the CTO assigns the follow-up and Antigravity retests.
+
+Only one side writes each file, as shown above. If a step is delayed, wait for sync and import to be confirmed before switching turns; this schedule does not provide automatic locking.
 
 #### 3. Step-by-step manual Gemini web workflow (with short examples)
 
