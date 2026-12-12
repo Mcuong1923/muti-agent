@@ -17,7 +17,12 @@ async function fakeCli(root) {
   const path = await import('node:path');
   const { createInterface } = await import('node:readline');
   const { setTimeout: sleep } = await import('node:timers/promises');
-  if (!fs.realpathSync('.').startsWith(root + path.sep)) throw new Error('CLI chạy ngoài fixture');
+  const insideFixture = candidate => {
+    const resolved = fs.realpathSync.native(candidate);
+    const normalizeCase = value => process.platform === 'win32' ? value.toLowerCase() : value;
+    return normalizeCase(resolved).startsWith(normalizeCase(root + path.sep));
+  };
+  if (!insideFixture('.')) throw new Error('CLI chạy ngoài fixture');
   const e = process.env;
   const args = process.argv.slice(2);
   const emit = data => console.log(JSON.stringify(data));
@@ -43,7 +48,7 @@ async function fakeCli(root) {
   const agy = args.includes('--input-format');
   const claude = args.includes('--output-format') && !agy;
   const home = agy ? e.HOME : claude ? e.CLAUDE_CONFIG_DIR : e.CODEX_HOME;
-  if (!home?.startsWith(root + path.sep)) throw new Error('Môi trường CLI nằm ngoài fixture');
+  if (!home || !insideFixture(home)) throw new Error('Môi trường CLI nằm ngoài fixture');
   const account = path.basename(home);
   let prompt = '';
   for await (const line of createInterface({ input: process.stdin })) {
@@ -180,7 +185,7 @@ async function fakeCli(root) {
 }
 
 function fixture(t, rows, { gitOps, accountUsage, now = Date.now, allowedKinds = ['codex', 'agy'] } = {}) {
-  const root = fs.mkdtempSync(path.resolve('accounts-engine-'));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.resolve('accounts-engine-')));
   const dataDir = path.join(root, 'hq');
   const repo = path.join(root, 'project');
   const profiles = path.join(dataDir, 'accounts');
@@ -320,6 +325,7 @@ test('Claude nhận CLAUDE_CONFIG_DIR; CLI chưa cấu hình giữ môi trườn
   f.store.db.agents.push({ ...f.store.agent('codex'), id: 'claude-fixture', kind: 'claude' });
   const old = process.env.CODEX_HOME;
   process.env.CODEX_HOME = path.join(f.root, 'legacy');
+  fs.mkdirSync(process.env.CODEX_HOME);
   t.after(() => { if (old === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = old; });
   const claude = f.create({ assignee: 'claude-fixture' }), first = f.create(), second = f.create();
   f.go();
