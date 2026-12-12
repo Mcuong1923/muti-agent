@@ -12,10 +12,11 @@ export const RISKS = ['low', 'high'];
 export const HELP = `Lệnh phối hợp Hypexus
   hq whoami
   hq team [agentId]
-  hq verify test|build|e2e [--shard i/n]
+  hq verify test|build|e2e [--shard i/n] [--spec <tệp>]
   hq ci status
   hq task list [--all]
   hq task show <T-id> [--full]
+  hq task reassign <T-id> --to <agentId>
   hq task create [--to <agentId>] [--skill ui|server|test|docs|ci] --title "..." --scope '["src/a.js"]' --accept "<lệnh>" [--accept "<lệnh>"] [--risk low|high] [--body "..."] [--depends T-1,T-2] [--priority 1] [--direct-to-member] [--replaces T-id]
   hq msg send --to <agentId|commander|broadcast> [--subject "..."] --body "..." [--act request|inform|query]
   hq inbox [M-id]
@@ -59,7 +60,7 @@ function parseScopeFlag(raw) {
   if (typeof raw !== 'string') throw new Error('--scope phải là mảng JSON chuỗi đường dẫn, ví dụ \'["src/a.js"]\'');
   let parsed;
   try { parsed = JSON.parse(raw); } catch { throw new Error('--scope phải là mảng JSON hợp lệ, ví dụ \'["src/a.js"]\''); }
-  if (!Array.isArray(parsed) || parsed.some((x) => typeof x !== 'string' || !x.trim())) {
+  if (!Array.isArray(parsed) || !parsed.length || parsed.some((x) => typeof x !== 'string' || !x.trim())) {
     throw new Error('--scope phải là mảng JSON chuỗi đường dẫn không rỗng');
   }
   return parsed;
@@ -98,6 +99,10 @@ export function buildCommand(argv) {
       args.kind = sub;
       const shard = parseShardFlag(flags.shard, sub);
       if (shard !== undefined) args.shard = shard;
+      if (flags.spec !== undefined) {
+        if (sub !== 'e2e' || typeof flags.spec !== 'string' || !flags.spec.trim()) throw new Error('--spec cần tên tệp cho hq verify e2e');
+        args.spec = flags.spec.trim();
+      }
       break;
     }
     case 'ci':
@@ -112,6 +117,10 @@ export function buildCommand(argv) {
     case 'task':
       if (sub === 'list') { op = 'task-list'; args.all = !!flags.all; }
       else if (sub === 'show') { op = 'task-show'; args.id = String(rest[0] || '').toUpperCase(); args.full = flags.full === true; }
+      else if (sub === 'reassign') {
+        if (!rest[0] || typeof flags.to !== 'string' || !flags.to.trim()) throw new Error('Dùng hq task reassign <T-id> --to <agentId>');
+        op = 'task-reassign'; args = { id: rest[0].toUpperCase(), to: flags.to.trim() };
+      }
       else if (sub === 'create') {
         op = 'task-create';
         const to = flags.to === undefined ? undefined : (typeof flags.to === 'string' && flags.to.trim() ? flags.to.trim() : null);
@@ -191,11 +200,11 @@ async function main() {
   let j = null; try { j = JSON.parse(out); } catch { /* text */ }
   if (!res.ok || (j && j.ok === false)) { console.error(j?.error || out); process.exit(1); }
   if (op === 'verify') {
-    if (j?.out?.queued || (args.shard && typeof j?.out === 'string')) {
+    if (j?.out?.queued || (args.kind === 'e2e' && typeof j?.out === 'string')) {
       printOut(j.out);
       return;
     }
-    if (args.shard) {
+    if (args.kind === 'e2e') {
       if (j?.out?.cwd) {
         await fetch(`${c.url}/hq/agent/verify-end`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-HQ-Pass': c.pass }, body: '{}' }).catch(() => {});
       }

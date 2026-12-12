@@ -132,11 +132,21 @@ test('hq task create gửi accept lặp, scope, skill, risk và cho phép bỏ -
     assert.equal(noAccept.code, 0, noAccept.stderr);
     assert.equal('accept' in calls[2].body, false);
 
-    // Server từ chối thiếu --scope bắt buộc
     const missingScope = await runCli('task', 'create', '--to', 'dev', '--title', 'Thiếu scope');
     assert.equal(missingScope.code, 1);
     assert.match(missingScope.stderr, /Thiếu --scope/);
     assert.equal(calls.length, 4);
+  });
+});
+
+test('hq task reassign gửi mã vé và người nhận', async () => {
+  await withMockServer(() => ({ json: { ok: true, out: 'Đã giao lại' } }), async ({ runCli, calls }) => {
+    const result = await runCli('task', 'reassign', 't-42', '--to', 'agent');
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(calls[0].url, '/hq/agent/task-reassign');
+    assert.deepEqual(calls[0].body, { id: 'T-42', to: 'agent' });
+    assert.equal((await runCli('task', 'reassign', 'T-42')).code, 2);
+    assert.equal(calls.length, 1);
   });
 });
 
@@ -148,6 +158,7 @@ test('hq task create kiểm cú pháp --to/--skill/--risk/--scope/--accept trư�
       [['task', 'create', '--to', 'dev', '--risk', 'medium', '--title', 'Sai risk'], /--risk chỉ nhận/],
       [['task', 'create', '--to', 'dev', '--scope', 'not-json', '--title', 'Sai scope'], /--scope phải là mảng JSON/],
       [['task', 'create', '--to', 'dev', '--scope', '{}', '--title', 'Scope object'], /--scope phải là mảng JSON/],
+      [['task', 'create', '--to', 'dev', '--scope', '[]', '--title', 'Scope trống'], /--scope phải là mảng JSON/],
       [['task', 'create', '--to', 'dev', '--scope', '[""]', '--title', 'Scope rỗng'], /--scope phải là mảng JSON/],
       [['task', 'create', '--to', 'dev', '--accept', '', '--title', 'Accept rỗng'], /--accept cần lệnh kiểm tra/],
       [['task', 'create', '--to', 'dev', '--accept', '--risk', 'high', '--title', 'Accept thiếu giá trị'], /--accept cần lệnh kiểm tra/],
@@ -182,6 +193,9 @@ test('hq ci status gọi op ci-status và in kết quả', async () => {
 
 test('hq verify e2e --shard i/n trả ngay khi server nhận shard và không chạy cục bộ hay gọi verify-end', async () => {
   await withMockServer(({ url, body }) => {
+    if (url === '/hq/agent/verify' && body.kind === 'e2e' && !body.shard) {
+      return { json: { ok: true, out: { queued: true, shard: '1/1' } } };
+    }
     if (url === '/hq/agent/verify' && body.shard === '2/4') {
       return {
         json: {
@@ -207,22 +221,33 @@ test('hq verify e2e --shard i/n trả ngay khi server nhận shard và không ch
     assert.equal(calls[0].url, '/hq/agent/verify');
     assert.deepEqual(calls[0].body, { kind: 'e2e', shard: '2/4' });
 
+    const spec = await runCli('verify', 'e2e', '--shard', '2/4', '--spec', 'office.spec.js');
+    assert.equal(spec.code, 0, spec.stderr);
+    assert.deepEqual(calls[1].body, { kind: 'e2e', shard: '2/4', spec: 'office.spec.js' });
+
     const textReply = await runCli('verify', 'e2e', '--shard=1/2');
     assert.equal(textReply.code, 0, textReply.stderr);
     assert.match(textReply.stdout, /Đã xếp hàng shard 1\/2/);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
 
     // Nếu server cũ không trả queued thì không tự chạy e2e cục bộ và giải phóng verify-end
     const unsupported = await runCli('verify', 'e2e', '--shard', '1/3');
     assert.equal(unsupported.code, 1);
     assert.match(unsupported.stderr, /chưa hỗ trợ chạy shard/);
-    assert.equal(calls[2].url, '/hq/agent/verify');
-    assert.equal(calls[3].url, '/hq/agent/verify-end');
+    assert.equal(calls[3].url, '/hq/agent/verify');
+    assert.equal(calls[4].url, '/hq/agent/verify-end');
+
+    const defaultShard = await runCli('verify', 'e2e');
+    assert.equal(defaultShard.code, 0, defaultShard.stderr);
+    assert.equal(JSON.parse(defaultShard.stdout).shard, '1/1');
+    assert.deepEqual(calls[5].body, { kind: 'e2e' });
+    assert.equal(calls.length, 6);
 
     // Kiểm cú pháp shard không hợp lệ không gửi lên server
     const before = calls.length;
     for (const args of [
       ['verify', 'test', '--shard', '1/2'],
+      ['verify', 'test', '--spec', 'office.spec.js'],
       ['verify', 'e2e', '--shard', '0/2'],
       ['verify', 'e2e', '--shard', '3/2'],
       ['verify', 'e2e', '--shard', 'abc'],
