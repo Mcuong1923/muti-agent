@@ -37,7 +37,7 @@ function fingerprint(cwd) {
       if (ignored.test(item.name) || item.name === 'next-env.d.ts') continue;
       const file = path.join(dir, item.name);
       if (item.isDirectory()) walk(file);
-      else if (item.isFile() && (/\.(?:[cm]?[jt]sx?|json|css|html|svg|png|jpe?g|webp|glb|gltf|woff2?)$/.test(item.name) || /^\.env(?:\.|$)/.test(item.name))) {
+      else if (item.isFile() && (/\.(?:[cm]?[jt]sx?|json|css|html|svg|png|jpe?g|webp|glb|gltf|woff2?|sh|bash|zsh|fish|ps1|psm1|cmd|bat)$/i.test(item.name) || /^\.env(?:\.|$)/.test(item.name))) {
         hash.update(path.relative(cwd, file)).update('\0').update(fs.readFileSync(file)).update('\0');
       }
     }
@@ -96,7 +96,12 @@ export function createShardQueue({ run = runCommand, sourceHash = fingerprint, p
     job.error = 'Nguồn đã đổi; cần chạy lại shard trên bản nguồn hiện hành';
     return true;
   }
-  async function report(job) {
+  function report(job) {
+    // Các waiter có thể cùng phát hiện stale: giữ cả lượt cập nhật báo cáo trong vòng đời job.
+    job.reporting = (job.reporting || Promise.resolve()).then(() => writeReport(job));
+    return job.reporting;
+  }
+  async function writeReport(job) {
     try {
       fs.writeFileSync(job.report, JSON.stringify({ ...publicJob(job), error: job.error || '', log: job.log, finishedAt: job.finishedAt }, null, 2));
     } catch (err) { job.state = 'failed'; job.error = `Không ghi được báo cáo shard: ${err.code || 'lỗi I/O'}`; }
@@ -195,18 +200,23 @@ export function createShardQueue({ run = runCommand, sourceHash = fingerprint, p
     async waitForShards({ cwd, ticket }) {
       const root = cwd && fs.realpathSync.native(cwd);
       const relevant = () => [...jobs.values()].filter((j) => (!root || j.cwd === root) && (!ticket || j.ticket === ticket));
-      // Lượt CLI có thể thêm shard trong khi lượt đầu còn chờ build.
-      while (relevant().some((j) => ['queued', 'running'].includes(j.state))) await Promise.all(relevant().map((j) => j.done));
-      // Một shard được chạy lại sẽ thay kết quả cũ; lỗi lần trước không khóa vé mãi.
-      const latest = new Map(relevant().map((j) => [keyOf(j.cwd, j.ticket) + '\0' + j.shard + '\0' + j.spec, j]));
-      // Trạng thái có thể đã kết thúc trong khi onReport còn chờ; giữ worktree tới khi báo cáo xong.
-      await Promise.all([...latest.values()].map((j) => j.done));
-      const hashes = new Map();
-      for (const job of latest.values()) {
-        if (!hashes.has(job.cwd)) hashes.set(job.cwd, sourceHash(job.cwd));
-        if (invalidate(job, hashes.get(job.cwd))) await report(job);
+      for (;;) {
+        const batch = relevant();
+        // Chờ mọi lượt, kể cả callback của job đã bị retry thay thế.
+        await Promise.all(batch.map((j) => j.done));
+        // Map chỉ thêm job: đọc lại sau mỗi lần chờ để không bỏ shard đến trong callback.
+        if (batch.length !== relevant().length) continue;
+        const latest = new Map(batch.map((j) => [keyOf(j.cwd, j.ticket) + '\0' + j.shard + '\0' + j.spec, j]));
+        const hashes = new Map();
+        for (const job of latest.values()) {
+          if (!hashes.has(job.cwd)) hashes.set(job.cwd, sourceHash(job.cwd));
+          if (invalidate(job, hashes.get(job.cwd))) report(job);
+        }
+        await Promise.all(batch.map((j) => j.reporting));
+        if (batch.length !== relevant().length || [...hashes].some(([dir, hash]) => sourceHash(dir) !== hash)) continue;
+        // Chỉ chọn kết quả retry mới nhất khi toàn bộ job và báo cáo đã ổn định.
+        return [...latest.values()].map((j) => ({ ...publicJob(j), error: j.error || '' }));
       }
-      return [...latest.values()].map((j) => ({ ...publicJob(j), error: j.error || '' }));
     },
   };
 }

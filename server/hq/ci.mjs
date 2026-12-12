@@ -63,15 +63,20 @@ export function createCI({ store, note = () => {}, notifyCommander = () => {}, c
   const timer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; };
   const inform = (t, text, kind = 'info') => { if (t) note(t, 'hệ thống', text, kind); store.save(); };
   function jobFor(id) {
-    if (!jobs.has(id)) jobs.set(id, { timer: null, poll: null, running: false, pending: [], watches: new Map() });
+    if (!jobs.has(id)) jobs.set(id, { timer: null, poll: null, polling: false, running: false, pending: [], watches: new Map(), failedRuns: new Set() });
     return jobs.get(id);
   }
   function schedulePoll(p, job) {
-    if (!stopped && job.watches.size) job.poll = timer(() => poll(p, job), pollMs);
+    if (!stopped && !job.poll && !job.polling && job.watches.size) job.poll = timer(() => poll(p, job), pollMs);
   }
   async function poll(p, job) {
     job.poll = null;
-    if (stopped) return;
+    if (stopped || job.polling) return;
+    job.polling = true;
+    try { await pollRuns(p, job); }
+    finally { job.polling = false; schedulePoll(p, job); }
+  }
+  async function pollRuns(p, job) {
     for (const [sha, watch] of job.watches) {
       try {
         const list = JSON.parse(await command(p, 'gh', ['run', 'list', '--repo', watch.repo, '--branch', BRANCH,
@@ -91,14 +96,19 @@ export function createCI({ store, note = () => {}, notifyCommander = () => {}, c
           const parent = watch.ticket.parentId && store.ticket?.(watch.ticket.parentId);
           inform(parent || watch.ticket, `CI xanh: ${sha.slice(0, 12)} ${view.url || current.url || ''}`);
         } else if (view.conclusion === 'failure' || view.conclusion === 'timed_out' || view.conclusion === 'startup_failure') {
-          let logs = 'Không đọc được log lỗi';
-          try { logs = safeLog(await command(p, 'gh', ['run', 'view', String(current.databaseId), '--repo', watch.repo, '--log-failed'])); } catch { /* vé sửa vẫn có bằng chứng run */ }
-          const summary = (logs.split(/\r?\n/).filter((line) => /error|fail|not ok|exception|×/i.test(line)).slice(-30).join('\n') || logs.slice(-3000)).slice(0, 6000);
-          await createTicket({ projectId: p.id, title: `Sửa CI sau ${watch.ticket.id}`, createdBy: 'hệ thống',
-            assignee: (!store.agent || store.agent(watch.ticket.assignee)) ? watch.ticket.assignee || undefined : undefined, skill: 'ci', parentId: watch.ticket.parentId || null,
-            scope: ['**'], accept: ['node --test test/*.test.mjs tests/unit/*.test.mjs', 'npx eslint .'],
-            body: `CI đỏ trên ${BRANCH}, SHA ${sha}.\n${view.url || current.url || ''}\n\n${summary}` });
-          inform(watch.ticket, `CI đỏ: đã tạo vé sửa cho bản ${sha.slice(0, 12)}`, 'error');
+          const runKey = `${watch.repo}\0${current.databaseId}`;
+          if (!job.failedRuns.has(runKey)) {
+            let logs = 'Không đọc được log lỗi';
+            try { logs = safeLog(await command(p, 'gh', ['run', 'view', String(current.databaseId), '--repo', watch.repo, '--log-failed'])); } catch { /* vé sửa vẫn có bằng chứng run */ }
+            const summary = (logs.split(/\r?\n/).filter((line) => /error|fail|not ok|exception|×/i.test(line)).slice(-30).join('\n') || logs.slice(-3000)).slice(0, 6000);
+            await createTicket({ projectId: p.id, title: `Sửa CI sau ${watch.ticket.id}`, createdBy: 'hệ thống',
+              assignee: (!store.agent || store.agent(watch.ticket.assignee)) ? watch.ticket.assignee || undefined : undefined, skill: 'ci', parentId: watch.ticket.parentId || null,
+              scope: ['**'], accept: ['node --test test/*.test.mjs tests/unit/*.test.mjs', 'npx eslint .'],
+              body: `CI đỏ trên ${BRANCH}, SHA ${sha}.\n${view.url || current.url || ''}\n\n${summary}` });
+            // Đánh dấu ngay sau khi tạo thành công, trước các ghi chú có thể lỗi và khiến poll thử lại.
+            job.failedRuns.add(runKey);
+            inform(watch.ticket, `CI đỏ: đã tạo vé sửa cho bản ${sha.slice(0, 12)}`, 'error');
+          }
         } else inform(watch.ticket, `CI kết thúc: ${view.conclusion}; chưa xác nhận xanh.`, 'warning');
         if (p.ci?.sha === sha) save(p, { state: view.conclusion });
         job.watches.delete(sha);
@@ -106,7 +116,6 @@ export function createCI({ store, note = () => {}, notifyCommander = () => {}, c
         if (p.ci?.sha === sha) save(p, { state: 'monitor-error', error: 'Không đọc được GitHub Actions; sẽ thử lại' });
       }
     }
-    schedulePoll(p, job);
   }
   async function push(p, job) {
     job.timer = null;

@@ -19,6 +19,8 @@ function fixture(t, options = {}) {
   let remoteReads = 0;
   const run = async (file, args, opts) => {
     calls.push({ file, args, ...opts });
+    const override = await options.run?.(file, args, opts);
+    if (override !== undefined) return override;
     if (options.fail?.(file, args)) throw new Error('Không đọc được dữ liệu giả');
     let out = '';
     if (file === 'git') {
@@ -36,8 +38,8 @@ function fixture(t, options = {}) {
     }
     return { out, code: 0 };
   };
-  const ci = createCI({ store, run, debounceMs: 15, pollMs: 5,
-    note: (...a) => notes.push(a), notifyCommander: (...a) => alerts.push(a), createTicket: (a) => created.push(a) });
+  const ci = createCI({ store, run, debounceMs: options.debounceMs ?? 15, pollMs: 5,
+    note: (...a) => { notes.push(a); options.note?.(...a); }, notifyCommander: (...a) => alerts.push(a), createTicket: (a) => created.push(a) });
   t.after(() => ci.stop());
   return { ci, p, ticket, calls, notes, alerts, created, store, remoteReads: () => remoteReads };
 }
@@ -126,6 +128,52 @@ test('CI bỏ run SHA khác và tiếp tục chờ, stop hủy timer', async (t)
   await until(() => f.calls.some((x) => x.file === 'gh'));
   assert.equal(f.notes.some((x) => x[2].includes('CI xanh')), false);
   f.ci.stop(); const count = f.calls.length; await delay(25); assert.equal(f.calls.length, count);
+});
+test('CI chỉ một vòng poll mỗi dự án khi gh chậm, một vé đỏ A và vẫn nhận B xanh', async (t) => {
+  const second = 'c'.repeat(40);
+  let currentHead = head, release, active = 0, maxActive = 0, first = true;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const info = (sha) => ({ databaseId: sha === head ? 1 : 2, headSha: sha, status: 'completed', conclusion: sha === head ? 'failure' : 'success', url: 'https://github.com/owner/repo/actions/runs/' + (sha === head ? 1 : 2) });
+  const f = fixture(t, { debounceMs: 2, run: async (file, args) => {
+    if (file === 'git' && args[0] === 'rev-parse') return { out: currentHead };
+    if (file !== 'gh') return;
+    active++; maxActive = Math.max(maxActive, active);
+    try {
+      if (args[1] === 'list') {
+        const sha = args[args.indexOf('--commit') + 1];
+        if (sha === head && first) { first = false; await gate; }
+        return { out: JSON.stringify([info(sha)]) };
+      }
+      return { out: args.includes('--log-failed') ? 'error: A failed' : JSON.stringify(info(args[2] === '1' ? head : second)) };
+    } finally { active--; }
+  } });
+  f.ci.merged(f.ticket);
+  try {
+    await until(() => !first);
+    currentHead = second;
+    f.ci.merged({ ...f.ticket, id: 'T-3' });
+    await until(() => f.ci.status('p').sha === second);
+    await delay(25); // Cho timer của merge B chạy trong khi gh của A vẫn bị giữ.
+    release();
+    await until(() => f.notes.some(([, , text]) => text.includes('CI xanh')) && f.created.length > 0);
+    await delay(20);
+    assert.equal(maxActive, 1);
+    assert.equal(f.created.length, 1);
+    assert.match(f.created[0].body, new RegExp(head));
+    assert.equal(f.ci.status('p').sha, second);
+    assert.equal(f.ci.status('p').state, 'success');
+  } finally { release(); }
+});
+test('CI không tạo lại vé cùng run đỏ nếu ghi chú sau tạo vé lỗi rồi poll thử lại', async (t) => {
+  let failNote = true;
+  const f = fixture(t, { conclusion: 'failure', note: (_ticket, _by, text) => {
+    if (text.includes('CI đỏ') && failNote) { failNote = false; throw new Error('ghi chú lỗi tạm'); }
+  } });
+  f.ci.merged(f.ticket);
+  await until(() => f.calls.filter((c) => c.file === 'gh' && c.args[1] === 'view' && !c.args.includes('--log-failed')).length >= 2);
+  await delay(20);
+  assert.equal(f.created.length, 1);
+  assert.equal(f.ci.status('p').state, 'failure');
 });
 test('CI kiểm tra lại setting trước push và bỏ ticket chưa merge', async (t) => {
   const f = fixture(t);

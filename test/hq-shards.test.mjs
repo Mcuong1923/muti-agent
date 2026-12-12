@@ -7,6 +7,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createShardQueue, parseShard, parseSpec } from '../server/hq/shards.mjs';
 import { fakeNpmEnv } from './hq-fixture.mjs';
 
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 function fixture(t, options = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'hq shard '));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
@@ -124,6 +130,76 @@ test('wait giữ worktree đến khi onReport hoàn tất kể cả shard đã �
     assert.equal(fs.existsSync(f.cwd), true);
   } finally { release(); }
   assert.equal((await results)[0].state, 'passed');
+});
+for (const failed of [false, true]) test(`wait nhận shard thêm lúc onReport đang chờ, shard sau ${failed ? 'lỗi' : 'đạt'}`, async (t) => {
+  const firstReport = deferred(), releaseFirst = deferred(), secondRun = deferred(), releaseSecond = deferred();
+  const f = fixture(t, { run: async (_file, args) => {
+    if (args.includes('--shard=2/2')) {
+      secondRun.resolve();
+      await releaseSecond.promise;
+      if (failed) throw new Error('shard sau bị lỗi');
+    }
+  } });
+  f.queue.queueShard({ cwd: f.cwd, ticket: 'T-3', shard: '1/2', onReport: async () => { firstReport.resolve(); await releaseFirst.promise; } });
+  await firstReport.promise;
+  let finished = false;
+  const waiting = f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' }).then((r) => { finished = true; return r; });
+  f.add('2/2');
+  try {
+    await secondRun.promise;
+    releaseFirst.resolve();
+    await delay(10);
+    assert.equal(finished, false, 'không trả trước shard vừa thêm');
+    releaseSecond.resolve();
+    const results = await waiting;
+    assert.deepEqual(results.map((r) => r.state), ['passed', failed ? 'failed' : 'passed']);
+  } finally {
+    releaseFirst.resolve(); releaseSecond.resolve();
+    await waiting;
+    await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  }
+});
+test('wait chờ callback của lượt cũ bị retry rồi chỉ trả kết quả mới nhất', async (t) => {
+  const oldReport = deferred(), releaseOld = deferred(), retryReport = deferred();
+  const f = fixture(t);
+  f.queue.queueShard({ cwd: f.cwd, ticket: 'T-3', onReport: async () => { oldReport.resolve(); await releaseOld.promise; } });
+  await oldReport.promise;
+  const retry = f.queue.queueShard({ cwd: f.cwd, ticket: 'T-3', onReport: () => retryReport.resolve() });
+  await retryReport.promise;
+  let finished = false;
+  const waiting = f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' }).then((r) => { finished = true; return r; });
+  try {
+    await delay(10);
+    assert.equal(finished, false, 'callback cũ vẫn giữ vòng đời worktree');
+    releaseOld.resolve();
+    const results = await waiting;
+    assert.equal(results.length, 1);
+    assert.equal(results[0].id, retry.id);
+    assert.equal(results[0].state, 'passed');
+  } finally { releaseOld.resolve(); await waiting; }
+});
+for (const script of ['fake-claude.sh', 'fake-cloudflared.sh']) test(`đổi ${script} làm mọi shard stale và lần chạy lại dùng nguồn mới`, async (t) => {
+  let file;
+  const f = fixture(t, { run: async (_cmd, args) => {
+    if (args[1] === 'test:e2e' && fs.readFileSync(file, 'utf8').includes('exit 1')) throw new Error('script fixture bị lỗi');
+  } });
+  fs.mkdirSync(path.join(f.cwd, 'tests/e2e'), { recursive: true });
+  file = path.join(f.cwd, 'tests/e2e', script);
+  fs.writeFileSync(file, '#!/bin/sh\nexit 0\n');
+  const original = f.add('1/2'); f.add('2/2');
+  assert.ok((await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' })).every((r) => r.state === 'passed'));
+  fs.writeFileSync(file, '#!/bin/sh\nexit 1\n');
+  const stale = await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  assert.deepEqual(stale.map((r) => r.state), ['stale', 'stale']);
+  assert.ok(stale.every((r) => JSON.parse(fs.readFileSync(r.report, 'utf8')).state === 'stale'));
+  const retry = f.add('1/2'); f.add('2/2');
+  assert.notEqual(retry.sourceHash, original.sourceHash);
+  const failed = await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  assert.ok(failed.every((r) => r.state === 'failed' && r.sourceHash === retry.sourceHash));
+  fs.writeFileSync(file, '#!/bin/sh\nexit 0\n');
+  f.add('1/2'); f.add('2/2');
+  assert.ok((await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' })).every((r) => r.state === 'passed'));
+  assert.equal(f.calls.filter((c) => c.args[1] === 'build').length, 3);
 });
 test('không cho đổi nguồn khi worktree vẫn có shard chạy', async (t) => {
   let release;
