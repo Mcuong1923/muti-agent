@@ -9,28 +9,51 @@ import { fileURLToPath } from 'node:url';
 
 // Mỗi tệp test chạy trong một process Node riêng. Engine lấy env và cwd từ process này.
 export function isolateHqTests() {
+  let fixture;
+  before(() => { fixture = createHqFixture(); });
+  after(() => fixture?.cleanup());
+}
+
+// Smoke cũng dùng cùng ranh giới: chỉ tiến trình con của fixture được nhận phiên HQ giả.
+export function createHqFixture() {
   const originalCwd = process.cwd();
-  let dir;
-  before(() => {
-    for (const key of Object.keys(process.env)) {
-      if (key.startsWith('HQ_')) delete process.env[key];
-    }
-    dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hq-suite-')));
-    process.env.TMPDIR = dir;
-    process.env.FAKE_HQ_ROOT = dir;
-    process.chdir(dir);
-  });
-  after(() => {
+  const keys = [...Object.keys(process.env).filter(key => key.startsWith('HQ_')),
+    'TMPDIR', 'TEMP', 'TMP', 'FAKE_HQ_ROOT', 'FAKE_HQ_CHECK_SHIM', 'GIT_CEILING_DIRECTORIES'];
+  const originalEnv = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hq-suite-')));
+  for (const key of keys) delete process.env[key];
+  for (const key of ['TMPDIR', 'TEMP', 'TMP', 'FAKE_HQ_ROOT', 'GIT_CEILING_DIRECTORIES']) process.env[key] = dir;
+  process.chdir(dir);
+  return { dir, cleanup() {
     process.chdir(originalCwd);
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
-  });
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } };
+}
+
+// Entry Node native: W1 chạy .cjs/.mjs qua process.execPath, không cần shell/POSIX.
+export function writeFakeAgent(dir, { delay = 0, extension = 'mjs' } = {}) {
+  if (!['cjs', 'mjs'].includes(extension)) throw new Error('Entry fixture cần .cjs hoặc .mjs');
+  const entry = path.join(dir, `fake-agent.${extension}`);
+  fs.writeFileSync(entry, `#!${process.execPath}
+process.env.FAKE_DELAY = ${JSON.stringify(String(delay))};
+process.argv[1] = ${JSON.stringify(fixtureFile)};
+process.argv.push('--fixture-agent');
+import(${JSON.stringify(import.meta.url)});
+`, { mode: 0o755 });
+  return entry;
 }
 
 const argv = process.argv.slice(2);
 const fixtureFile = fs.realpathSync(fileURLToPath(import.meta.url));
 const kind = argv[0] === 'exec' ? 'codex' : argv.includes('--input-format') ? 'agy' : 'claude';
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
-const hq = (...a) => execFileSync('hq', a, { encoding: 'utf8', env: process.env }).trim();
+const hqScript = fileURLToPath(new URL('../bin/hq.mjs', import.meta.url));
+const hq = (...a) => execFileSync(process.execPath, [hqScript, ...a], {
+  encoding: 'utf8', env: process.env, timeout: 15_000,
+}).trim();
 
 function isEntryPoint() {
   if (!process.argv[1]) return false;
@@ -75,6 +98,14 @@ function run(prompt) {
   if (kind === 'agy') out({ event: 'init', init: { conversation_id: 'fake' } });
   const me = process.env.HQ_AGENT, ticket = process.env.HQ_TICKET;
   try {
+    if (process.env.FAKE_HQ_CHECK_SHIM === '1') {
+      // Chỉ lệnh cố định không có tham số phức tạp đi qua batch shim thật của engine.
+      const identity = process.platform === 'win32'
+        ? execFileSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'hq.cmd whoami'], { encoding: 'utf8', timeout: 15_000 })
+        : execFileSync('hq', ['whoami'], { encoding: 'utf8', timeout: 15_000 });
+      if (!identity.includes(me)) throw new Error('Shim HQ không trả về agent của fixture');
+      fs.writeFileSync('hq-shim.txt', identity);
+    }
     if (prompt.includes('Việc của bạn: REVIEW')) {
       tool('Bash', { command: 'git diff' }); nap();
       hq('review', 'approve', 'Ổn');

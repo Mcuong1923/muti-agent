@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import http from 'node:http';
 import { createHq } from '../server/hq/api.mjs';
-import { isolateHqTests } from './fake-agent.mjs';
+import { isolateHqTests, writeFakeAgent } from './fake-agent.mjs';
 
 isolateHqTests();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,6 +24,7 @@ const apiAt = (base) => async (p, body) => {
 test('fake-agent chỉ chạy trong fixture với ticket hợp lệ', () => {
   assert.deepEqual(Object.keys(process.env).filter((key) => key.startsWith('HQ_')), []);
   const tmp = process.cwd();
+  for (const key of ['TMPDIR', 'TEMP', 'TMP', 'FAKE_HQ_ROOT', 'GIT_CEILING_DIRECTORIES']) assert.equal(process.env[key], tmp);
   const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
   const scripts = path.join(repo, 'test');
   fs.mkdirSync(scripts);
@@ -40,11 +41,12 @@ test('fake-agent chỉ chạy trong fixture với ticket hợp lệ', () => {
   ]);
   assert.throws(() => run(repo, fakeEnv, ['--fixture-agent']), /cwd trong fixture/);
   assert.throws(() => run(scripts, process.env, ['--fixture-agent']), /ticket giả hợp lệ/);
-  if (process.platform !== 'win32') {
-    const alias = path.join(tmp, 'fake-agent-link.mjs');
-    fs.symlinkSync(fake, alias);
-    assert.throws(() => run(repo, fakeEnv, ['--fixture-agent'], ['--preserve-symlinks-main', alias]), /cwd trong fixture/);
-  }
+  // Junction thư mục trên Windows không cần Developer Mode hay quyền tạo symlink tệp.
+  const alias = path.join(tmp, 'fake-agent-link');
+  fs.symlinkSync(scripts, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => run(repo, fakeEnv, ['--fixture-agent'], [
+    '--preserve-symlinks-main', path.join(alias, 'fake-agent.mjs'),
+  ]), /cwd trong fixture/);
   assert.deepEqual(fs.readdirSync(repo), ['test']);
   assert.deepEqual(fs.readdirSync(scripts), ['fake-agent.mjs']);
 });
@@ -57,8 +59,7 @@ test('luồng trưởng nhóm → 2 dev song song → review → gộp', { timeo
   const g = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
   g('init', '-b', 'main'); g('add', '-A'); g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-m', 'init');
   // agent giả cho cả 3 loại CLI
-  const fake = path.join(tmp, 'fake-agent');
-  fs.writeFileSync(fake, `#!/bin/sh\nFAKE_DELAY=150 exec "${process.execPath}" "${path.join(ROOT, 'test/fake-agent.mjs')}" "$@" --fixture-agent\n`, { mode: 0o755 });
+  const fake = writeFakeAgent(tmp, { delay: 150 });
 
   const srv = http.createServer((req, res) => hq.handle(req, res, new URL(req.url, base)));
   await new Promise((resolve, reject) => srv.once('error', reject).listen(0, '127.0.0.1', resolve));

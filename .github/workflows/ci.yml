@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, hq/integration]
   pull_request:
 
 concurrency:
@@ -11,11 +11,18 @@ concurrency:
 
 jobs:
   check:
-    name: Lint, types, unit tests, build (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
+    name: ${{ matrix.os }} / Node ${{ matrix.node }} (tests, HQ smoke, build)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      OFFICE_DIST_DIR: .next-verify
+      NEXT_TELEMETRY_DISABLED: 1
     strategy:
+      fail-fast: false
       matrix:
-        node: [20, 22]
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Kiểm tra cả bản tối thiểu đã công bố; fixture không dùng import.meta.filename.
+        node: [20.9.0, 22]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,30 +33,11 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+        # npm test đã gồm test/hq*.test.mjs; không chạy lại cùng suite.
+      - name: HQ native smoke (temporary server, fake agent, hq shim)
+        run: node test/hq-smoke.mjs
       - run: node scripts/module-map.mjs --check   # docs/ARCHITECTURE.md lists every module
-      - run: npm run build
-        env:
-          NEXT_TELEMETRY_DISABLED: 1
-
-  platforms:
-    name: Runs on ${{ matrix.os }} (server, machine panel, installer)
-    runs-on: ${{ matrix.os }}
-    needs: check
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-        env:
-          NEXT_TELEMETRY_DISABLED: 1
+      - run: npm run build -- --webpack
       - run: npm run smoke
 
   e2e:
@@ -63,7 +51,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm run build -- --webpack
         env:
           NEXT_TELEMETRY_DISABLED: 1
       - run: npx playwright install --with-deps chromium
