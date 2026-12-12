@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import { createDriveBridge } from '../server/hq/drive.mjs';
 import { createStore } from '../server/hq/store.mjs';
 import { createHq } from '../server/hq/api.mjs';
+import { buildPrompt } from '../server/hq/prompt.mjs';
 import { isolateHqFixtures, linkDirectory, writeAgent } from './hq-fixture.mjs';
 
 isolateHqFixtures();
@@ -36,10 +37,10 @@ function temp() {
 function fixture(t) {
   const tmp = temp();
   const store = createStore(path.join(tmp, 'store'));
-  const root = path.join(tmp, 'drive');
+  const root = path.join(tmp, 'Hypexus-Bridge');
   const { db } = store;
   const secret = 'cle-configuree-pour-test';
-  Object.assign(db.settings, { gemini: { apiKey: secret }, driveBridge: { enabled: true, path: root } });
+  Object.assign(db.settings, { gemini: { apiKey: secret }, driveBridge: { enabled: true, path: root, projectIds: ['a', 'b'] } });
   db.projects.push({ id: 'a', name: 'Projet A', objective: 'Mục tiêu ' + secret, requirements: 'Thủ công' }, { id: 'b', name: 'Projet B' });
   db.agents.push({ id: 'cto', role: 'cto' });
   db.tickets.push({ id: 'T-1', projectId: 'a', title: 'Cập nhật', status: 'todo', plan: { text: 'Kế hoạch A' } });
@@ -118,6 +119,73 @@ test('M-83: loại PIN và SQL khỏi cả brief và câu hỏi, giữ văn bả
   }
 });
 
+test('cấu hình cũ và null mặc định không trao đổi; đổi quyền xóa mẫu quét và cache xuất', (t) => {
+  const { root, db, store, bridge, tickets } = fixture(t);
+  const set = (value) => { db.settings.driveBridge = value; store.save(); };
+  const settings = { enabled: true, path: root };
+  const brief = path.join(root, 'b', 'brief.md');
+  const plan = path.join(root, 'b', 'ke-hoach', 'plan.md');
+  const original = fs.readFileSync(brief, 'utf8');
+  fs.writeFileSync(plan, 'Chờ được cấp quyền');
+  bridge.scan();
+  assert.equal(bridge.status().pendingFiles, 1);
+  set({ ...settings, projectIds: ['a'] });
+  assert.deepEqual(bridge.status().projectIds, ['a']);
+  db.projects[1].name = 'Dự án đã đổi';
+  bridge.scan(); bridge.scan();
+  assert.equal(tickets.length, 0);
+  assert.equal(bridge.status().pendingFiles, 0);
+  assert.equal(fs.readFileSync(brief, 'utf8'), original);
+  set(settings);
+  assert.deepEqual(bridge.status().projectIds, []);
+  bridge.scan();
+  assert.equal(bridge.status().lastSyncAt, null);
+  set(null);
+  assert.equal(bridge.status().enabled, false);
+  set({ ...settings, projectIds: ['b'] });
+  assert.match(fs.readFileSync(brief, 'utf8'), /Dự án đã đổi/);
+  bridge.scan();
+  assert.equal(tickets.length, 0);
+  bridge.scan();
+  assert.equal(tickets.length, 1);
+});
+
+test('prompt Drive chỉ xuất hiện cho CTO hoặc Lead làm việc trên dự án đã cho phép', (t) => {
+  const { tmp, db, store } = fixture(t);
+  const agent = db.agents[0];
+  const ctx = { store, agent, ticket: db.tickets[0], project: db.projects[0], cwd: tmp, mode: 'work' };
+  assert.match(buildPrompt(ctx), /Drive chỉ trao đổi Markdown/);
+  assert.match(buildPrompt({ ...ctx, agent: { ...agent, role: 'lead' } }), /không tự chạy lệnh hoặc áp dụng diff/);
+  assert.doesNotMatch(buildPrompt({ ...ctx, mode: 'review' }), /Drive chỉ trao đổi Markdown/);
+  assert.doesNotMatch(buildPrompt({ ...ctx, agent: { ...agent, role: 'dev' } }), /Drive chỉ trao đổi Markdown/);
+  db.settings.driveBridge.projectIds = ['b'];
+  assert.doesNotMatch(buildPrompt(ctx), /Drive chỉ trao đổi Markdown/);
+  db.settings.driveBridge.projectIds = null;
+  assert.doesNotMatch(buildPrompt(ctx), /Drive chỉ trao đổi Markdown/);
+  db.settings.driveBridge.projectIds = ['a'];
+});
+
+test('Drive từ chối thư mục nằm trong repo và giữ nguyên inode gốc khi chỉ đổi quyền', (t) => {
+  const { tmp, root, db, store, bridge } = fixture(t);
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo);
+  db.projects[0].repoPath = repo;
+  const inRepo = path.join(repo, 'Hypexus-Bridge');
+  db.settings.driveBridge.path = inRepo;
+  store.save();
+  assert.match(bridge.status().error, /Đường dẫn Drive không an toàn/);
+  assert.equal(fs.existsSync(inRepo), false);
+  db.settings.driveBridge.path = root;
+  store.save();
+  fs.renameSync(root, root + '-cu');
+  fs.mkdirSync(root);
+  db.settings.driveBridge.projectIds = ['a'];
+  store.save();
+  bridge.scan();
+  assert.match(bridge.status().error, /Đường dẫn Drive không an toàn/);
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
 test('hai lượt ổn định sau khi ghi dở, trả lời đúng research pending và giao kế hoạch cho CTO', (t) => {
   const { root, bridge, answers, tickets } = fixture(t);
   const write = (rel, text) => fs.writeFileSync(path.join(root, rel), text);
@@ -167,6 +235,8 @@ test('biên nhận bền qua lỗi lưu trữ và khởi tạo lại, chặn li�
   fresh.db.settings.driveBridge.enabled = false; fresh.save(); fresh.flush();
   store.db.projects.push({ id: '../ngoai' }, { id: 'link' });
   linkDirectory(outside, path.join(root, 'link'));
+  store.db.settings.driveBridge.projectIds.push('link');
+  store.save();
   bridge.scan();
   assert.deepEqual(fs.readdirSync(outside), ['secret.md']);
 });
@@ -183,20 +253,25 @@ test('API cấu hình, trạng thái mặc định và từ chối đường d�
     hq.handle(req, res, new URL('/hq/api/' + route, 'http://localhost'));
   });
   try {
-    assert.deepEqual((await api('drive/status'))[1], { ok: true, enabled: false, path: '', lastSyncAt: null, pendingFiles: 0, error: '' });
-    assert.deepEqual((await api('state'))[1].settings.driveBridge, { enabled: false, path: '' });
+    const defaults = { enabled: false, path: '', projectIds: [] };
+    assert.deepEqual((await api('drive/status'))[1], { ok: true, ...defaults, lastSyncAt: null, pendingFiles: 0, error: '' });
+    assert.deepEqual((await api('state'))[1].settings.driveBridge, defaults);
+    const { db } = hq.store;
+    db.settings.driveBridge = null;
+    hq.store.save();
+    assert.deepEqual((await api('state'))[1].settings.driveBridge, defaults);
     assert.equal((await api('drive/open', {}))[0], 400);
-    for (const driveBridge of [null, {}, { enabled: true, path: 'relative' }, { enabled: 1, path: tmp }]) {
+    for (const driveBridge of [null, {}, { enabled: true, path: 'relative' }, { enabled: 1, path: tmp },
+      ...[null, '../ngoai', ['*'], ['missing']].map((projectIds) => ({ enabled: true, path: tmp, projectIds }))]) {
       assert.equal((await api('settings', { driveBridge }))[0], 400);
     }
-    const driveBridge = { enabled: true, path: path.join(tmp, 'drive') };
-    assert.deepEqual((await api('settings', { driveBridge }))[1].settings.driveBridge, driveBridge);
+    const repoPath = path.join(tmp, 'project');
+    db.projects.push({ id: 'du-an', repoPath, teamId: db.teams[0].id });
+    const driveBridge = { enabled: true, path: path.join(tmp, 'Hypexus-Bridge'), projectIds: ['du-an'] };
+    assert.deepEqual((await api('settings', { driveBridge: { ...driveBridge, projectIds: ['du-an', 'du-an'] }, autoRun: false }))[1].settings.driveBridge, driveBridge);
     assert.deepEqual((await api('state'))[1].settings.driveBridge, driveBridge);
     assert.equal((await api('drive/open', { path: tmp }))[0], 400);
     assert.equal((await api('drive/status'))[1].enabled, true);
-    const { db } = hq.store;
-    db.settings.autoRun = false;
-    db.projects.push({ id: 'du-an', repoPath: tmp, teamId: db.teams[0].id });
     const cto = db.settings.ctoAgentId;
     const ticket = hq.engine.createTicket({ projectId: 'du-an', title: 'Chờ tra cứu', assignee: cto });
     ticket.status = 'blocked';
@@ -214,6 +289,7 @@ test('API cấu hình, trạng thái mặc định và từ chối đường d�
     assert.equal(imported.createdBy, 'commander');
   } finally {
     await api('settings', { autoRun: false, driveBridge: { enabled: false, path: '' } });
+    await hq.engine.shutdown();
     hq.store.flush();
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
