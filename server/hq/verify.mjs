@@ -54,7 +54,9 @@ export async function verify(kind, { cwd, ticket, shard, spec, queued } = {}) {
     const { queueShard } = await import('./shards.mjs');
     return queueShard({ cwd, ticket, shard, spec });
   }
-  const env = { ...process.env, OFFICE_DIST_DIR: '.next-verify-' + ticket.toLowerCase(), E2E_OUT: 'test-results-' + ticket.toLowerCase() };
+  const { fingerprint, buildDist, withBuild } = await import('./shards.mjs');
+  const srcHash = fingerprint(cwd);
+  const env = { ...process.env, OFFICE_DIST_DIR: buildDist(ticket, srcHash), E2E_OUT: 'test-results-' + ticket.toLowerCase() };
   delete env.TURBOPACK;
   const run = (cmd, args) => new Promise((resolve, reject) => {
     const command = prepareCommand(cmd, args, { cwd, env });
@@ -67,10 +69,11 @@ export async function verify(kind, { cwd, ticket, shard, spec, queued } = {}) {
       .filter((name) => name.endsWith('.test.mjs')).map((name) => path.join(dir, name)));
     await run(process.execPath, ['--test', ...files]);
   } else {
-    await run('npm', ['run', 'build', '--', '--webpack']);
-    if (kind === 'e2e') {
-      env.E2E_PORT = String(await freePort());
-      await run('npm', ['run', 'test:e2e']);
-    }
+    await withBuild({ cwd, ticket, srcHash, run: () => run('npm', ['run', 'build', '--', '--webpack']) }, async () => {
+      if (kind === 'e2e') {
+        env.E2E_PORT = String(await freePort());
+        await run('npm', ['run', 'test:e2e']);
+      }
+    });
   }
 }

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createShardQueue, parseShard, parseSpec } from '../server/hq/shards.mjs';
 import { fakeNpmEnv } from './hq-fixture.mjs';
+import { verify } from '../server/hq/verify.mjs';
 
 function deferred() {
   let resolve;
@@ -30,6 +31,110 @@ function fixture(t, options = {}) {
   const queue = createShardQueue({ run, port: async () => { port += 100; return port; }, concurrency: 2, outputRoot: path.join(cwd, 'test-results-shards'), ...options.queue });
   return { cwd, calls, reports, queue, add: (shard, ticket = 'T-3') => queue.queueShard({ cwd, ticket, shard, onReport: (text) => reports.push(text) }) };
 }
+
+for (const writer of ['verify', 'queue']) test(`R-191 A→B→A: ${writer} không thay build của shard nguồn A`, async (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-r191-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const source = path.join(cwd, 'app.mjs');
+  fs.writeFileSync(source, 'A');
+  // Runner thật và npm giả: BUILD_ID chứa đúng nguồn đã build, E2E lưu nguồn/build đã chạy.
+  const env = fakeNpmEnv(cwd, `
+    const source = fs.readFileSync('app.mjs', 'utf8');
+    const dist = process.env.OFFICE_DIST_DIR;
+    if (process.argv[3] === 'build') {
+      fs.mkdirSync(dist, { recursive: true });
+      fs.writeFileSync(path.join(dist, 'BUILD_ID'), source);
+    } else {
+      fs.appendFileSync('test-results-shards/calls.txt', source + '/' + fs.readFileSync(path.join(dist, 'BUILD_ID'), 'utf8') + '\\n');
+    }
+  `, { ...process.env, FAKE_HQ_ROOT: path.dirname(cwd) });
+  const options = { env, port: async () => 27000, outputRoot: path.join(cwd, 'test-results-shards') };
+  const queue = createShardQueue(options);
+  const first = queue.queueShard({ cwd, ticket: 'T-191', shard: '1/2' });
+  assert.equal((await queue.waitForShards({ cwd, ticket: 'T-191' }))[0].state, 'passed');
+  fs.writeFileSync(source, 'B');
+  if (writer === 'verify') {
+    // Cấp đúng môi trường npm giả cho verify thật, không chạm npm dự án.
+    const previous = process.env;
+    try { process.env = env; await verify('build', { cwd, ticket: 'T-191' }); }
+    finally { process.env = previous; }
+  } else {
+    const other = createShardQueue(options);
+    other.queueShard({ cwd, ticket: 'T-191', shard: '1/1' });
+    assert.equal((await other.waitForShards({ cwd, ticket: 'T-191' }))[0].state, 'passed');
+  }
+  fs.writeFileSync(source, 'A');
+  const second = queue.queueShard({ cwd, ticket: 'T-191', shard: '2/2' });
+  const results = await queue.waitForShards({ cwd, ticket: 'T-191' });
+  assert.ok(results.every((r) => r.state === 'passed'));
+  assert.equal(first.sourceHash, second.sourceHash);
+  const calls = fs.readFileSync(path.join(cwd, 'test-results-shards/calls.txt'), 'utf8').trim().split('\n');
+  assert.equal(calls.at(-1), 'A/A', 'R-191: không được báo đạt khi src=A build=B');
+  assert.equal(first.distDir, `.next-verify-t-191-${first.sourceHash}`);
+  const marker = JSON.parse(fs.readFileSync(path.join(cwd, first.distDir, '.hq-build.json'), 'utf8'));
+  assert.equal(marker.srcHash, first.sourceHash);
+  assert.equal(marker.buildId, 'A');
+});
+
+for (const artifact of ['marker', 'BUILD_ID']) test(`R-191 kiểm lại ${artifact} trên đĩa dù queue đã có build`, async (t) => {
+  const f = fixture(t);
+  const first = f.add('1/2');
+  await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  const dir = path.join(f.cwd, first.distDir);
+  if (artifact === 'marker') fs.writeFileSync(path.join(dir, '.hq-build.json'), JSON.stringify({ srcHash: 'B', buildId: 'fake' }));
+  else fs.writeFileSync(path.join(dir, 'BUILD_ID'), 'B');
+  f.add('2/2');
+  const results = await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  assert.ok(results.every((r) => r.state === 'passed'));
+  assert.equal(f.calls.filter((c) => c.args[1] === 'build').length, 2);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.hq-build.json'), 'utf8')).srcHash, first.sourceHash);
+  assert.equal(fs.readFileSync(path.join(dir, 'BUILD_ID'), 'utf8'), 'fake');
+});
+
+test('R-191 build bị thay trong lúc E2E không được báo đạt', async (t) => {
+  const f = fixture(t, { run: async (_file, args, opts) => {
+    if (args[1] === 'test:e2e') fs.writeFileSync(path.join(opts.cwd, opts.env.OFFICE_DIST_DIR, 'BUILD_ID'), 'B');
+  } });
+  const job = f.add('1/1');
+  const [result] = await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  assert.equal(result.state, 'failed');
+  assert.match(result.error, /Build bị thay/);
+  assert.equal(JSON.parse(fs.readFileSync(job.report, 'utf8')).state, 'failed');
+});
+
+test('LRU giữ hai dist gần dùng nhất của ticket, không dọn dist chung hoặc ticket khác', async (t) => {
+  const f = fixture(t);
+  const run = async () => {
+    const job = f.add('1/1');
+    assert.equal((await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' }))[0].state, 'passed');
+    return path.join(f.cwd, job.distDir);
+  };
+  const a = await run();
+  fs.utimesSync(path.join(a, '.hq-build.json'), new Date(1000), new Date(1000));
+  fs.writeFileSync(path.join(f.cwd, 'app.mjs'), 'B');
+  const b = await run();
+  fs.utimesSync(path.join(b, '.hq-build.json'), new Date(2000), new Date(2000));
+  fs.writeFileSync(path.join(f.cwd, 'app.mjs'), 'export const a = 1;');
+  assert.equal(await run(), a); // A vừa dùng lại: B phải bị loại trước A.
+  const untouched = ['.next-verify', '.next-verify-t-4-' + 'a'.repeat(64), '.next-verify-t-3-legacy'];
+  for (const name of untouched) fs.mkdirSync(path.join(f.cwd, name));
+  fs.writeFileSync(path.join(f.cwd, 'app.mjs'), 'C');
+  const c = await run();
+  assert.ok(fs.existsSync(a) && fs.existsSync(c));
+  assert.equal(fs.existsSync(b), false);
+  assert.ok(untouched.every((name) => fs.existsSync(path.join(f.cwd, name))));
+});
+
+test('hash bao phủ nội dung nguồn không phụ thuộc đuôi file và bỏ output sinh ra', async (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.cwd, 'input.custom'), 'A');
+  const a = f.add('1/2');
+  await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  fs.writeFileSync(path.join(f.cwd, 'input.custom'), 'B');
+  const b = f.add('2/2');
+  assert.notEqual(a.sourceHash, b.sourceHash);
+  assert.deepEqual((await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' })).map((r) => r.state), ['stale', 'passed']);
+});
 test('parseShard không nhận tham số shell, 0, vượt tổng hoặc số quá lớn', () => {
   assert.deepEqual(parseShard('2/3'), { index: 2, total: 3, value: '2/3' });
   for (const value of ['0/2', '3/2', '1/0', '1/129', '1/2 --force', '../x', '1', '1.5/2', '1/2\n']) assert.throws(() => parseShard(value), /Shard/);
@@ -53,7 +158,8 @@ test('queue trả sớm, shard song song dùng chung một build, output/cổng 
   assert.equal(e2e.length, 2); assert.equal(f.reports.length, 2);
   assert.notEqual(e2e[0].env.E2E_PORT, e2e[1].env.E2E_PORT);
   for (const key of ['E2E_OUT', 'PLAYWRIGHT_BLOB_OUTPUT_DIR', 'PLAYWRIGHT_HTML_OUTPUT_DIR', 'PLAYWRIGHT_JSON_OUTPUT_NAME']) assert.notEqual(e2e[0].env[key], e2e[1].env[key]);
-  assert.equal(e2e[0].env.OFFICE_DIST_DIR, '.next-verify-t-3');
+  assert.equal(e2e[0].env.OFFICE_DIST_DIR, `.next-verify-t-3-${a.sourceHash}`);
+  assert.equal(JSON.parse(fs.readFileSync(a.report, 'utf8')).srcHash, a.sourceHash);
   assert.ok(e2e[0].args.includes('--shard=1/2'));
   assert.ok(e2e.every((c) => !c.args.includes('--fully-parallel')));
   const config = fs.readFileSync(new URL('../playwright.config.ts', import.meta.url), 'utf8');
@@ -199,7 +305,7 @@ for (const script of ['fake-claude.sh', 'fake-cloudflared.sh']) test(`đổi ${s
   fs.writeFileSync(file, '#!/bin/sh\nexit 0\n');
   f.add('1/2'); f.add('2/2');
   assert.ok((await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' })).every((r) => r.state === 'passed'));
-  assert.equal(f.calls.filter((c) => c.args[1] === 'build').length, 3);
+  assert.equal(f.calls.filter((c) => c.args[1] === 'build').length, 2, 'trở về nguồn cũ dùng lại dist đúng hash');
 });
 test('không cho đổi nguồn khi worktree vẫn có shard chạy', async (t) => {
   let release;
@@ -239,7 +345,7 @@ test('runner thật dùng npm giả, lưu log và timeout dọn cả tiến trì
     } else {
       const { spawn } = require('node:child_process');
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
-      fs.writeFileSync('child.pid', String(child.pid));
+      fs.writeFileSync(path.join(process.env.E2E_OUT, '..', 'child.pid'), String(child.pid));
       console.log('npm giả đã chạy');
       setInterval(() => {}, 1000);
     }
@@ -248,7 +354,7 @@ test('runner thật dùng npm giả, lưu log và timeout dọn cả tiến trì
   queue.queueShard({ cwd: f.cwd, ticket: 'T-3', shard: '1/1' });
   const [result] = await queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
   assert.equal(result.state, 'failed'); assert.match(result.error, /Quá hạn/);
-  const pid = Number(fs.readFileSync(path.join(f.cwd, 'child.pid'), 'utf8'));
+  const pid = Number(fs.readFileSync(path.join(result.outputDir, 'child.pid'), 'utf8'));
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   assert.match(fs.readFileSync(path.join(result.outputDir, 'run.log'), 'utf8'), /npm giả đã chạy/);
 });

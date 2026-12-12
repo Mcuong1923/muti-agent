@@ -85,27 +85,29 @@ test('hq verify build giữ khóa đến khi writer thoát, writer dự án khá
   const hq = createHq({ dataDir: path.join(root, 'data'), port: portServer.address().port, isLoopback: () => true });
   const { engine, store } = hq;
   const a = path.join(root, 'a'), b = path.join(root, 'b');
-  const open = (dir, name) => fs.writeFileSync(path.join(dir, name), '');
-  const seen = (dir, name) => fs.existsSync(path.join(dir, name));
+  const open = (dir, name) => fs.writeFileSync(path.join(dir, 'test-results-verify', name), '');
+  const seen = (dir, name) => fs.existsSync(path.join(dir, 'test-results-verify', name));
   const { PATH } = fakeNpmEnv(root, `
     const { OFFICE_DIST_DIR, E2E_OUT } = process.env;
     const args = process.argv.slice(2);
-    fs.appendFileSync('commands', [...args, OFFICE_DIST_DIR, E2E_OUT].join(' ') + '\\n');
+    fs.appendFileSync('test-results-verify/commands', [...args, OFFICE_DIST_DIR, E2E_OUT].join(' ') + '\\n');
     const phase = args[1] === 'build' ? 'build' : 'e2e';
-    fs.writeFileSync(phase + '.started', '');
-    await waitForFile(phase + '.release');
+    fs.writeFileSync('test-results-verify/' + phase + '.started', '');
+    await waitForFile('test-results-verify/' + phase + '.release');
+    fs.mkdirSync(OFFICE_DIST_DIR, { recursive: true });
+    fs.writeFileSync(path.join(OFFICE_DIST_DIR, 'BUILD_ID'), 'fixture');
   `);
   const fake = writeAgent(root, 'agent', `
     await readPrompt();
     delete process.env.npm_execpath;
     process.env.PATH = ${JSON.stringify(PATH)};
-    if (fs.existsSync('owner')) {
+    if (fs.existsSync('test-results-verify/owner')) {
       hq('verify', 'build');
-      fs.writeFileSync('verified', '');
-      await waitForFile('exit.release');
+      fs.writeFileSync('test-results-verify/verified', '');
+      await waitForFile('test-results-verify/exit.release');
     } else {
-      fs.writeFileSync('ready', '');
-      await waitForFile('retry');
+      fs.writeFileSync('test-results-verify/ready', '');
+      await waitForFile('test-results-verify/retry');
       hq('verify', 'build');
     }
     hq('done', 'Đã xác minh');
@@ -113,6 +115,7 @@ test('hq verify build giữ khóa đến khi writer thoát, writer dự án khá
   try {
     for (const [id, repoPath] of [['a', a], ['b', b]]) {
       fs.mkdirSync(repoPath);
+      fs.mkdirSync(path.join(repoPath, 'test-results-verify'));
       store.db.projects.push({ id, repoPath, name: id, workMode: 'direct' });
     }
     open(a, 'owner');
@@ -135,10 +138,8 @@ test('hq verify build giữ khóa đến khi writer thoát, writer dự án khá
     open(b, 'retry');
     open(b, 'build.release');
     await until(() => other.merged && !other.lock);
-    assert.deepEqual(fs.readFileSync(path.join(a, 'commands'), 'utf8').trim().split('\n'), [
-      'run build -- --webpack .next-verify-t-1 test-results-t-1',
-    ]);
-    assert.equal(fs.readFileSync(path.join(b, 'commands'), 'utf8').trim(), 'run build -- --webpack .next-verify-t-2 test-results-t-2');
+    assert.match(fs.readFileSync(path.join(a, 'test-results-verify/commands'), 'utf8').trim(), /^run build -- --webpack \.next-verify-t-1-[a-f0-9]{64} test-results-t-1$/);
+    assert.match(fs.readFileSync(path.join(b, 'test-results-verify/commands'), 'utf8').trim(), /^run build -- --webpack \.next-verify-t-2-[a-f0-9]{64} test-results-t-2$/);
   } finally {
     store.db.settings.autoRun = false;
     for (const id of engine.live.keys()) engine.stopRun(id);
