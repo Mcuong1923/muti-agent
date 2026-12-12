@@ -157,7 +157,7 @@ Cầu nối trao đổi **chỉ tệp Markdown (`.md`)** qua một thư mục Go
    - Windows: `G:\My Drive\Hypexus-Bridge`
    - Tên thư mục có dấu tiếng Việt và khoảng trắng (như `Drive của tôi`) được hỗ trợ cùng chuẩn hóa Unicode NFC/NFD trên macOS. Không dùng symlink làm thư mục gốc/tệp trao đổi và không chọn thư mục gốc là `.git`, `data`, `node_modules` hoặc `.next*`.
 2. Trong Hypexus (`/hq`), vào **Cài đặt → Cầu nối Drive**, nhập đường dẫn tuyệt đối tới `Hypexus-Bridge`, chỉ chọn các dự án định chia sẻ trong **Dự án được trao đổi qua Drive**, bật **Bật cầu nối Drive** và bấm **Lưu cài đặt**. Mặc định không chọn dự án nào, kể cả với cấu hình cũ; danh sách trống không trao đổi dự án nào. Thay đổi hoặc thu hồi quyền không xóa các tệp đã xuất trước đó. Nếu muốn câu hỏi `hq ask` luôn chờ chuyển tay, chọn chế độ chuyển tay trong phần **Bàn Tra cứu**.
-3. Mở trang **Tra cứu** để xem trạng thái bật/tắt, đường dẫn, lần đồng bộ cuối, số tệp đầu vào đang chờ, lỗi gần nhất, hướng dẫn theo tệp và nút **Mở thư mục**.
+3. Mở trang **Tra cứu** để xem trạng thái bật/tắt, đường dẫn, **Đồng bộ cuối**, số tệp đầu vào đang chờ, lỗi gần nhất, hướng dẫn theo tệp và nút **Mở thư mục**. **Đồng bộ cuối** là trạng thái cục bộ của cầu nối, không xác nhận tệp đã lên đám mây; hãy kiểm tra riêng trên Google Drive web.
 
 #### 2. Cấu trúc thư mục và tránh tranh chấp theo hướng tệp
 
@@ -170,8 +170,8 @@ Trong thư mục gốc `Hypexus-Bridge`, mỗi dự án có một thư mục ri�
 | `duyet/R-<uuid>.md` | Hypexus (bất biến) | Gói yêu cầu rà soát diff có mã riêng `R-<uuid>` cho từng đợt review. Không sửa đè tệp này. |
 | `tra-loi/L-<số>.md` | Bạn (từ Gemini web) | Câu trả lời khớp mã `L-<số>` đang chờ → nhập xong chuyển vào `tra-loi/da-xu-ly/`. |
 | `ke-hoach/<tên>.md` | Bạn (từ Gemini web) | Kế hoạch mới (dòng đầu làm tiêu đề) → tạo ticket giao CTO mang danh `commander`, chuyển vào `ke-hoach/da-giao/`. |
-| `hoi/phan-hoi-<slug>.md` | Bạn (từ Gemini web) | Phản hồi/góp ý tự do (`<slug>` chỉ gồm chữ cái ASCII, chữ số và gạch ngang `-`) → tạo ticket giao CTO, chuyển vào `hoi/da-giao/`. |
-| `hoi/R-<uuid>.md` | Bạn (từ Gemini web) | Kết quả rà soát khớp mã `R-<uuid>` → chỉ nhận **1 lần duy nhất**, tạo ticket giao CTO gắn mã ticket gốc (`T-…`), chuyển vào `hoi/da-giao/`. |
+| `hoi/phan-hoi-<slug>.md` | Bạn (từ Gemini web) | Phản hồi/góp ý tự do (`<slug>` gồm các nhóm `[a-z0-9]+` nối bằng một dấu `-`) → tạo ticket giao CTO ở **Cần bạn** (`blocked`), chuyển vào `hoi/da-giao/`. |
+| `hoi/R-<uuid>.md` | Bạn (từ Gemini web) | Kết quả rà soát khớp mã `R-<uuid>` → chỉ nhận **1 lần duy nhất**, tạo ticket giao CTO ở **Cần bạn** (`blocked`), gắn mã ticket gốc (`T-…`), chuyển vào `hoi/da-giao/`. |
 
 Quy tắc tránh xung đột:
 
@@ -184,7 +184,7 @@ Quy tắc tránh xung đột:
 
 - 09:00: Gemini web tra cứu và lập kế hoạch; người dùng kiểm tra rồi lưu kế hoạch mới vào `ke-hoach/ke-hoach-drive.md`.
 - 09:10: Sau khi kế hoạch được đồng bộ và nhập, CTO phân công; Antigravity rà soát kế hoạch trước khi code và test cục bộ. Nếu có điểm nghi ngờ, gửi lại qua câu hỏi.
-- 10:00: Tạm dừng sửa các tệp liên quan, gửi diff đã lọc qua `duyet/R-<uuid>.md`; Gemini nhận xét và người dùng lưu kết quả đúng mã vào `hoi/R-<uuid>.md`. Sau khi nhập, CTO giao xử lý và Antigravity kiểm thử lại.
+- 10:00: Tạm dừng sửa các tệp liên quan, gửi diff đã lọc qua `duyet/R-<uuid>.md`; Gemini nhận xét và người dùng lưu kết quả đúng mã vào `hoi/R-<uuid>.md`. Sau khi nhập, mở ticket ở **Cần bạn**, kiểm tra nội dung và chỉ bấm **Chạy lại** khi tin cậy; sau đó CTO giao xử lý và Antigravity kiểm thử lại.
 
 Mỗi tệp chỉ có một bên ghi theo bảng trên. Nếu một bước bị trễ, chờ xác nhận đồng bộ và nhập xong trước khi đổi lượt; lịch này không tạo khóa tự động.
 
@@ -206,7 +206,7 @@ trên macOS vì APFS/HFS+ có thể trả về dạng NFD, nhưng vẫn giữ đ
 
 1. Thảo luận với Gemini web dựa trên `brief.md`, tự rà soát lại yêu cầu.
 2. Để giao kế hoạch lớn cho CTO, lưu tệp vào `ke-hoach/ke-hoach-drive.md` (dòng đầu làm tiêu đề). Khi nhập xong, tệp chuyển sang `ke-hoach/da-giao/`.
-3. Để gửi một phản hồi hoặc yêu cầu chỉnh sửa lẻ cho CTO, lưu tệp vào `hoi/phan-hoi-sua-trang-tra-cuu.md` (`<slug>` chỉ dùng chữ cái ASCII, chữ số và dấu `-`). Khi nhập xong, tệp chuyển sang `hoi/da-giao/`.
+3. Để gửi một phản hồi hoặc yêu cầu chỉnh sửa lẻ cho CTO, lưu tệp vào `hoi/phan-hoi-sua-trang-tra-cuu.md` (`<slug>` gồm các nhóm `[a-z0-9]+` nối bằng một dấu `-`). Khi nhập xong, tệp chuyển sang `hoi/da-giao/` và tạo ticket CTO ở **Cần bạn**.
 
 ```markdown
 <!-- Ví dụ ngắn: hoi/phan-hoi-sua-trang-tra-cuu.md -->
@@ -221,7 +221,9 @@ Hiển thị đường dẫn dài theo dạng tự xuống dòng để không tr
 2. Mở trang **Tra cứu** trong Hypexus, chọn đúng ticket cần rà soát, dán unified diff vào biểu mẫu rà soát, kiểm tra và xác nhận gửi.
    - Biểu mẫu gọi `POST /hq/api/drive/review` với `{ ticketId, diff }` và nhận `{ ok: true, id }` (mã `R-<uuid>`), đồng thời xuất tệp bất biến `duyet/R-<uuid>.md` kèm mã và tên tệp ngay trên giao diện.
 3. Mở `duyet/R-<uuid>.md`, tự sao chép sang Gemini web để xin nhận xét kỹ thuật.
-4. Rà lại nhận xét rồi lưu kết quả vào `hoi/R-<uuid>.md` (khớp chính xác mã `R-<uuid>`). Hypexus nhận một lần duy nhất, tạo ticket giao CTO gắn kèm mã ticket gốc (`T-…`) và chuyển tệp sang `hoi/da-giao/`.
+4. Rà lại nhận xét rồi lưu kết quả vào `hoi/R-<uuid>.md` (khớp chính xác mã `R-<uuid>`). Hypexus nhận một lần duy nhất, tạo ticket giao CTO ở **Cần bạn**, gắn kèm mã ticket gốc (`T-…`) và chuyển tệp sang `hoi/da-giao/`.
+
+**Xử lý ticket phản hồi:** Với `hoi/phan-hoi-<slug>.md` và `hoi/R-<uuid>.md`, vào **Ticket**, mở vé CTO trong cột **Cần bạn** (hoặc từ **Bảng lệnh → Cần bạn xử lý**) và kiểm tra nội dung. Chỉ khi tin cậy nội dung, bấm **Chạy lại** để đưa vé về **Chờ làm** cho CTO xử lý. **Duyệt** chốt vé thay vì cho chạy; bạn cũng có thể **Hủy**. Bước này không áp dụng cho `ke-hoach/` hay `tra-loi/`.
 
 ```diff
 diff --git a/server/hq/example.mjs b/server/hq/example.mjs
@@ -262,7 +264,7 @@ Script tạo một dự án mẫu trong thư mục `Hypexus-Bridge` đã có và
 - **Tắt cầu nối**: Vào **Cài đặt → Cầu nối Drive**, bỏ chọn **Bật cầu nối Drive** và bấm **Lưu cài đặt**. Hypexus ngừng ngay việc xuất và quét định kỳ; tệp Markdown đã tạo trong `Hypexus-Bridge` được giữ nguyên để bạn tự kiểm tra hoặc dọn dẹp.
 - **Lỗi thường gặp**:
   - *Đường dẫn không hợp lệ / không an toàn*: Phải là đường dẫn tuyệt đối, không phải symlink, và không trỏ vào `.git`, `data`, `node_modules`, `.next*`.
-  - *Tệp đã lưu nhưng chưa được nhập*: Kiểm tra đúng định dạng tên tệp (`tra-loi/L-<số>.md`, `ke-hoach/*.md`, `hoi/phan-hoi-<slug>.md` với slug ASCII chữ/số/gạch ngang, `hoi/R-<uuid>.md` khớp đúng mã review), tệp không rỗng, UTF-8 hợp lệ, không vượt giới hạn độ dài (trả lời tối đa 30.000 ký tự, kế hoạch tối đa 20.000 ký tự), Drive đã đồng bộ xong về máy và đã qua ít nhất 2 lượt quét (~60 giây). Xem chi tiết tại mục **Lỗi** trên trang **Tra cứu**.
+  - *Tệp đã lưu nhưng chưa được nhập*: Kiểm tra đúng định dạng tên tệp (`tra-loi/L-<số>.md`, `ke-hoach/*.md`, `hoi/phan-hoi-<slug>.md` với slug gồm các nhóm `[a-z0-9]+` nối bằng một dấu `-`, `hoi/R-<uuid>.md` khớp đúng mã review), tệp không rỗng, UTF-8 hợp lệ, không vượt giới hạn độ dài (trả lời tối đa 30.000 ký tự, kế hoạch tối đa 20.000 ký tự), Drive đã đồng bộ xong về máy và đã qua ít nhất 2 lượt quét (~60 giây). Xem chi tiết tại mục **Lỗi** trên trang **Tra cứu**.
   - *Gửi diff rà soát bị từ chối*: Diff phải là unified diff hợp lệ (`diff --git a/... b/...` kèm `---`, `+++`, `@@`), hữu hạn kích thước, không chứa bí mật và không chạm đường dẫn bị loại trừ (`node_modules`, `.next*`, `data`, `.git`).
   - *Sửa lại `hoi/R-<uuid>.md` nhưng không tạo ticket mới*: Đây là hành vi chống lặp chủ ý — mỗi mã `R-<uuid>` chỉ nhập đúng 1 lần; hãy gửi một đợt rà soát mới từ trang **Tra cứu** để nhận mã `R-<uuid>` mới.
   - *Báo "Chưa có CTO đang bật cho dự án"*: Bật một agent vai trò CTO trong **Agent & vai trò** rồi chờ lượt quét tiếp theo.
@@ -278,7 +280,7 @@ The Drive bridge exchanges **Markdown (`.md`) files only** inside a dedicated, t
    - Windows: `G:\My Drive\Hypexus-Bridge`
    - Folder paths with spaces and Vietnamese/Unicode characters (NFC/NFD normalization on macOS) are supported. Do not use symlinks for the root or exchange files, and do not select `.git`, `data`, `node_modules`, or `.next*` as the root folder.
 2. In Hypexus (`/hq`), open **Settings → Drive Bridge** (**Cài đặt → Cầu nối Drive**), enter the absolute path to `Hypexus-Bridge`, select only the projects you intend to share under **Dự án được trao đổi qua Drive**, enable the bridge, and click **Save**. No projects are selected by default, including for older configurations; an empty selection exchanges nothing. Changing or revoking access does not delete previously exported files. To keep `hq ask` requests waiting for manual transfer, choose manual mode under **Lookup Desk**.
-3. Open **Lookups** (**Tra cứu**) to inspect bridge status, configured path, last sync time, pending inbound files, any recent error, file-direction guidance, and the **Open folder** button.
+3. Open **Lookups** (**Tra cứu**) to inspect bridge status, configured path, last sync time (**Đồng bộ cuối**), pending inbound files, any recent error, file-direction guidance, and the **Open folder** button. **Đồng bộ cuối** is the bridge's local status, not confirmation of cloud sync; verify separately on Google Drive web.
 
 #### 2. Folder contract and file-direction conflict avoidance
 
@@ -291,8 +293,8 @@ Under `Hypexus-Bridge/<project-id>/`, write ownership is split by file so neithe
 | `duyet/R-<uuid>.md` | Hypexus (immutable) | Immutable diff-review bundle with a unique `R-<uuid>` per review round. Do not edit in place. |
 | `tra-loi/L-<num>.md` | You (from Gemini web) | Answer matching a pending `L-<num>` lookup → moved to `tra-loi/da-xu-ly/` after import. |
 | `ke-hoach/<name>.md` | You (from Gemini web) | New plan (first line becomes the title) → creates a CTO ticket on behalf of `commander`, moved to `ke-hoach/da-giao/`. |
-| `hoi/phan-hoi-<slug>.md` | You (from Gemini web) | Standalone feedback (`<slug>` must use ASCII letters, digits, and hyphens `-` only) → creates a CTO ticket, moved to `hoi/da-giao/`. |
-| `hoi/R-<uuid>.md` | You (from Gemini web) | Review response matching `duyet/R-<uuid>.md` → imported **once only**, creates a CTO ticket linked to the original ticket (`T-…`), moved to `hoi/da-giao/`. |
+| `hoi/phan-hoi-<slug>.md` | You (from Gemini web) | Standalone feedback (`<slug>` is groups of `[a-z0-9]+` joined by single `-` characters) → creates a CTO ticket in **Cần bạn** (`blocked`), moved to `hoi/da-giao/`. |
+| `hoi/R-<uuid>.md` | You (from Gemini web) | Review response matching `duyet/R-<uuid>.md` → imported **once only**, creates a CTO ticket in **Cần bạn** (`blocked`) linked to the original ticket (`T-…`), moved to `hoi/da-giao/`. |
 
 Conflict-avoidance rules:
 
@@ -305,7 +307,7 @@ Conflict-avoidance rules:
 
 - 09:00: Gemini web researches and drafts a plan; the user reviews it and saves the new plan to `ke-hoach/ke-hoach-drive.md`.
 - 09:10: Once the plan is synced and imported, the CTO assigns work; Antigravity reviews the plan before coding and testing locally. Send any uncertainties back as questions.
-- 10:00: Pause edits to the relevant files and send a filtered diff via `duyet/R-<uuid>.md`; Gemini reviews it and the user saves the response with the matching ID to `hoi/R-<uuid>.md`. After import, the CTO assigns the follow-up and Antigravity retests.
+- 10:00: Pause edits to the relevant files and send a filtered diff via `duyet/R-<uuid>.md`; Gemini reviews it and the user saves the response with the matching ID to `hoi/R-<uuid>.md`. After import, open the ticket in **Cần bạn**, inspect its content, and click **Chạy lại** only if you trust it; the CTO then assigns the follow-up and Antigravity retests.
 
 Only one side writes each file, as shown above. If a step is delayed, wait for sync and import to be confirmed before switching turns; this schedule does not provide automatic locking.
 
@@ -327,7 +329,7 @@ the real filesystem path intact for `fs` calls.
 
 1. Discuss next steps with Gemini web using `brief.md` and review the output yourself.
 2. To submit a plan for the CTO, save `ke-hoach/phase-2-plan.md` (first line is the ticket title) → archived to `ke-hoach/da-giao/`.
-3. To send standalone feedback for the CTO, save `hoi/phan-hoi-lookup-layout.md` (ASCII letters, digits, and `-` only in `<slug>`) → archived to `hoi/da-giao/`.
+3. To send standalone feedback for the CTO, save `hoi/phan-hoi-lookup-layout.md` (`<slug>` is groups of `[a-z0-9]+` joined by single `-` characters) → archived to `hoi/da-giao/` and creates a CTO ticket in **Cần bạn**.
 
 ```markdown
 <!-- Short example: hoi/phan-hoi-lookup-layout.md -->
@@ -342,7 +344,9 @@ Ensure long Unicode folder paths wrap cleanly inside the Drive status card on th
 2. On the Hypexus **Lookups** page, select the target ticket, paste the unified diff into the review form, and confirm before sending.
    - The UI sends `POST /hq/api/drive/review` with `{ ticketId, diff }`, receives `{ ok: true, id }` (`R-<uuid>`), and writes the immutable file `duyet/R-<uuid>.md` while displaying the ID and filename.
 3. Open `duyet/R-<uuid>.md`, manually paste it into Gemini web for review feedback.
-4. Review Gemini's comments and save them to `hoi/R-<uuid>.md` (exact `R-<uuid>` match). Hypexus imports it once, creates a CTO ticket referencing the original ticket (`T-…`), and moves the file to `hoi/da-giao/`.
+4. Review Gemini's comments and save them to `hoi/R-<uuid>.md` (exact `R-<uuid>` match). Hypexus imports it once, creates a CTO ticket in **Cần bạn** referencing the original ticket (`T-…`), and moves the file to `hoi/da-giao/`.
+
+**Handling feedback tickets:** For `hoi/phan-hoi-<slug>.md` and `hoi/R-<uuid>.md`, open **Ticket** and select the CTO ticket in **Cần bạn** (or use **Bảng lệnh → Cần bạn xử lý**) to inspect its content. Only if you trust it, click **Chạy lại** to move it to **Chờ làm** for the CTO to handle. **Duyệt** closes the ticket rather than running it; you can also choose **Hủy**. This step does not apply to `ke-hoach/` or `tra-loi/`.
 
 ```diff
 diff --git a/server/hq/example.mjs b/server/hq/example.mjs
@@ -380,7 +384,7 @@ The script creates a sample project in the existing `Hypexus-Bridge` folder and 
 - **Disable**: Open **Settings → Drive Bridge**, uncheck **Enable Drive bridge**, and click **Save**. Hypexus immediately stops exporting and polling; existing Markdown files remain in `Hypexus-Bridge` until you archive or remove them manually.
 - **Common errors**:
   - *Unsafe or invalid path*: Must be an absolute path, not a symlink, and must not target `.git`, `data`, `node_modules`, or `.next*`.
-  - *Inbound file not imported*: Check exact filename rules (`tra-loi/L-<num>.md`, `ke-hoach/*.md`, `hoi/phan-hoi-<slug>.md` with ASCII alphanumeric/hyphen slug, `hoi/R-<uuid>.md` matching an unused review ID), non-empty valid UTF-8 content, size limits (up to 30,000 characters for answers and 20,000 for plans), local Drive sync completion, and at least two 30-second scan cycles. Check the **Error** banner on the **Lookups** page.
+  - *Inbound file not imported*: Check exact filename rules (`tra-loi/L-<num>.md`, `ke-hoach/*.md`, `hoi/phan-hoi-<slug>.md` with a slug of `[a-z0-9]+` groups joined by single `-` characters, `hoi/R-<uuid>.md` matching an unused review ID), non-empty valid UTF-8 content, size limits (up to 30,000 characters for answers and 20,000 for plans), local Drive sync completion, and at least two 30-second scan cycles. Check the **Error** banner on the **Lookups** page.
   - *Review diff rejected*: Ensure the input is a valid, bounded unified diff (`diff --git a/... b/...` with `---`, `+++`, `@@`), contains no secrets, and does not touch excluded paths (`node_modules`, `.next*`, `data`, `.git`).
   - *Editing `hoi/R-<uuid>.md` does not re-create a ticket*: Expected anti-duplication behavior — each `R-<uuid>` is accepted once; submit a new review request from **Lookups** to obtain a fresh `R-<uuid>`.
   - *No active CTO error*: Enable an agent with the CTO role under **Agents & Roles** before submitting plans or feedback.
