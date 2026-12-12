@@ -10,10 +10,41 @@ import path from 'node:path';
 
 export const INTEGRATION = 'hq/integration';
 
+export function dependencyLinkType(platform = process.platform) {
+  return platform === 'win32' ? 'junction' : 'dir';
+}
+
+export function normalizeGitPath(value, platform = process.platform) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+  if (platform === 'win32') {
+    const cleaned = raw
+      .replace(/^\\\\\?\\UNC\\/i, '\\\\')
+      .replace(/^\\\\\?\\(?=[A-Za-z]:[\\/])/, '');
+    if (/^(?:[A-Za-z]:[\\/]|\\\\|\/\/)/.test(cleaned)) return path.win32.resolve(cleaned);
+    return path.win32.normalize(cleaned);
+  }
+  return path.posix.isAbsolute(raw) ? path.posix.resolve(raw) : path.posix.normalize(raw);
+}
+
+export function sameGitPath(a, b, platform = process.platform) {
+  const x = normalizeGitPath(a, platform);
+  const y = normalizeGitPath(b, platform);
+  if (!x || !y) return false;
+  return platform === 'win32'
+    ? x.normalize('NFKC').toUpperCase().normalize('NFC') === y.normalize('NFKC').toUpperCase().normalize('NFC')
+    : x === y;
+}
+
+function pathKey(repo, platform = process.platform) {
+  const normalized = normalizeGitPath(repo, platform) || String(repo);
+  return platform === 'win32' ? normalized.normalize('NFKC').toUpperCase().normalize('NFC') : normalized;
+}
+
 // Mỗi repo một hàng đợi: các thao tác đổi ref / worktree chạy lần lượt (hai ticket xong cùng lúc không gộp chen nhau)
 const queues = new Map();
-function locked(repo, fn) {
-  const key = String(repo);
+function locked(repo, fn, platform = process.platform) {
+  const key = pathKey(repo, platform);
   const run = (queues.get(key) || Promise.resolve()).then(fn, fn);
   queues.set(key, run.catch(() => {}));
   return run;
@@ -22,7 +53,7 @@ const GIT_ID = ['-c', 'user.name=Hypexus', '-c', 'user.email=hypexus@localhost']
 
 export function git(cwd, args, { allowFail = false, input } = {}) {
   return new Promise((resolve, reject) => {
-    const child = execFile('git', args, { cwd, maxBuffer: 32 * 1024 * 1024, timeout: 120_000 }, (err, stdout, stderr) => {
+    const child = execFile('git', args, { cwd, maxBuffer: 32 * 1024 * 1024, timeout: 120_000, windowsHide: true }, (err, stdout, stderr) => {
       if (err && !allowFail) { err.message = `git ${args.join(' ')}: ${(stderr || err.message).trim()}`; reject(err); return; }
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: String(stdout).trim(), err: String(stderr).trim() });
     });
@@ -35,9 +66,11 @@ export async function isRepo(dir) {
   const r = await git(dir, ['rev-parse', '--show-toplevel'], { allowFail: true });
   return r.code === 0;
 }
-export async function topLevel(dir) { return (await git(dir, ['rev-parse', '--show-toplevel'])).out; }
+export async function topLevel(dir, { platform = process.platform, runGit = git } = {}) {
+  return normalizeGitPath((await runGit(dir, ['rev-parse', '--show-toplevel'])).out, platform);
+}
 export async function currentBranch(dir) { return (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).out; }
-const refExists = async (repo, ref) => (await git(repo, ['rev-parse', '--verify', '--quiet', ref], { allowFail: true })).code === 0;
+const refExists = async (repo, ref, runGit = git) => (await runGit(repo, ['rev-parse', '--verify', '--quiet', ref], { allowFail: true })).code === 0;
 
 /** Biến một thư mục thường thành repo git (có commit đầu tiên) — chỉ chạy khi bạn bấm nút */
 export async function initRepo(dir) {
@@ -53,36 +86,59 @@ export const ensureIntegration = (repo, base) => locked(repo, async () => {
 });
 
 /** Worktree của ticket (dùng lại nếu đã có: ticket bị trả lại sau review vẫn làm tiếp trên bản cũ) */
-export const ensureWorktree = (repo, dir, branch) => locked(repo, async () => {
-  const reused = fs.existsSync(path.join(dir, '.git'));
-  if (!reused) {
-    await git(repo, ['worktree', 'prune'], { allowFail: true });
-    fs.mkdirSync(path.dirname(dir), { recursive: true });
-    if (await refExists(repo, `refs/heads/${branch}`)) await git(repo, ['worktree', 'add', dir, branch]);
-    else await git(repo, ['worktree', 'add', '-b', branch, dir, INTEGRATION]);
-  }
-  // Chỉ chia sẻ phụ thuộc cài sẵn. Cache build và dữ liệu chạy thuộc từng lượt.
-  for (const name of ['node_modules', 'vendor', '.venv', 'bower_components']) {
-    const source = path.join(repo, name), target = path.join(dir, name);
-    if (!fs.statSync(source, { throwIfNoEntry: false })?.isDirectory()) continue;
-    if (name !== 'node_modules' && (await git(repo, ['check-ignore', '-q', name + '/'], { allowFail: true })).code !== 0) continue;
-    if ((await git(dir, ['ls-files', '--', name])).out) continue;
-    const existing = fs.lstatSync(target, { throwIfNoEntry: false });
-    if (existing && !existing.isSymbolicLink()) continue;
-    if (existing && fs.realpathSync(target) !== fs.realpathSync(source)) throw new Error('Worktree liên kết sai thư mục phụ thuộc');
-    if (!existing) fs.symlinkSync(source, target, 'dir');
-    // Mẫu node_modules/ chỉ bỏ qua thư mục thật. Liên kết cũng cần được loại khỏi git add -A.
-    if ((await git(dir, ['check-ignore', '-q', name], { allowFail: true })).code !== 0) {
-      const exclude = (await git(dir, ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'])).out;
-      fs.mkdirSync(path.dirname(exclude), { recursive: true });
-      fs.appendFileSync(exclude, '\n/' + name + '\n');
-      if ((await git(dir, ['check-ignore', '-q', name], { allowFail: true })).code !== 0) {
-        throw new Error('Git chưa bỏ qua liên kết phụ thuộc trong worktree');
+export const ensureWorktree = (repo, dir, branch, { platform = process.platform, runGit = git, fs: fsImpl = fs } = {}) => {
+  const pathMod = platform === 'win32' ? path.win32 : path.posix;
+  const canonical = (p) => {
+    const normalized = normalizeGitPath(p, platform);
+    try { return normalizeGitPath(fsImpl.realpathSync(normalized), platform); }
+    catch { return normalized; }
+  };
+  return locked(repo, async () => {
+    const reused = fsImpl.existsSync(pathMod.join(dir, '.git'));
+    if (!reused) {
+      await runGit(repo, ['worktree', 'prune'], { allowFail: true });
+      fsImpl.mkdirSync(pathMod.dirname(dir), { recursive: true });
+      if (await refExists(repo, `refs/heads/${branch}`, runGit)) await runGit(repo, ['worktree', 'add', dir, branch]);
+      else await runGit(repo, ['worktree', 'add', '-b', branch, dir, INTEGRATION]);
+    }
+    const worktreeRoot = await topLevel(dir, { platform, runGit });
+    if (!sameGitPath(canonical(worktreeRoot), canonical(dir), platform)) {
+      throw new Error(`Thư mục worktree không khớp gốc git: ${worktreeRoot}`);
+    }
+    // Chỉ chia sẻ phụ thuộc cài sẵn. Cache build và dữ liệu chạy thuộc từng lượt.
+    const linkType = dependencyLinkType(platform);
+    for (const name of ['node_modules', 'vendor', '.venv', 'bower_components']) {
+      const source = pathMod.join(repo, name), target = pathMod.join(dir, name);
+      if (!fsImpl.statSync(source, { throwIfNoEntry: false })?.isDirectory()) continue;
+      if (name !== 'node_modules' && (await runGit(repo, ['check-ignore', '-q', name + '/'], { allowFail: true })).code !== 0) continue;
+      if ((await runGit(dir, ['ls-files', '--', name])).out) continue;
+      const existing = fsImpl.lstatSync(target, { throwIfNoEntry: false });
+      if (existing && !existing.isSymbolicLink()) continue;
+      if (existing && !sameGitPath(fsImpl.realpathSync(target), fsImpl.realpathSync(source), platform)) {
+        throw new Error('Worktree liên kết sai thư mục phụ thuộc');
+      }
+      if (!existing) {
+        const linkTarget = platform === 'win32'
+          ? (pathMod.isAbsolute(source) ? normalizeGitPath(source, platform) : (platform === process.platform ? path.resolve(source) : normalizeGitPath(source, platform)))
+          : source;
+        fsImpl.symlinkSync(linkTarget, target, linkType);
+      }
+      // Mẫu node_modules/ chỉ bỏ qua thư mục thật. Liên kết cũng cần được loại khỏi git add -A.
+      if ((await runGit(dir, ['check-ignore', '-q', name], { allowFail: true })).code !== 0) {
+        const exclude = normalizeGitPath(
+          (await runGit(dir, ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'])).out,
+          platform,
+        );
+        fsImpl.mkdirSync(pathMod.dirname(exclude), { recursive: true });
+        fsImpl.appendFileSync(exclude, '\n/' + name + '\n');
+        if ((await runGit(dir, ['check-ignore', '-q', name], { allowFail: true })).code !== 0) {
+          throw new Error('Git chưa bỏ qua liên kết phụ thuộc trong worktree');
+        }
       }
     }
-  }
-  return { dir, branch, reused };
-});
+    return { dir, branch, reused };
+  }, platform);
+};
 
 export const removeWorktree = (repo, dir) => (dir ? locked(repo, async () => {
   await git(repo, ['worktree', 'remove', '--force', dir], { allowFail: true });
@@ -90,9 +146,9 @@ export const removeWorktree = (repo, dir) => (dir ? locked(repo, async () => {
 }) : Promise.resolve());
 
 /** Thư mục git riêng của một worktree (nơi để file hq-run.json mà không lọt vào commit) */
-export async function gitDirOf(dir) {
-  const r = await git(dir, ['rev-parse', '--absolute-git-dir'], { allowFail: true });
-  return r.code === 0 ? r.out : '';
+export async function gitDirOf(dir, { platform = process.platform, runGit = git } = {}) {
+  const r = await runGit(dir, ['rev-parse', '--absolute-git-dir'], { allowFail: true });
+  return r.code === 0 ? normalizeGitPath(r.out, platform) : '';
 }
 
 /** Commit mọi thay đổi trong worktree (nếu có). Trả về true nếu có commit mới */
@@ -112,7 +168,7 @@ export async function aheadCount(repo, branch, into = INTEGRATION) {
 
 export async function changedFiles(repo, branch, into = INTEGRATION) {
   const r = await git(repo, ['diff', '--name-only', `${into}...${branch}`], { allowFail: true });
-  return r.code === 0 && r.out ? r.out.split('\n') : [];
+  return r.code === 0 && r.out ? r.out.split(/\r?\n/) : [];
 }
 export async function diffStat(repo, branch, into = INTEGRATION) {
   return (await git(repo, ['diff', '--stat', `${into}...${branch}`], { allowFail: true })).out;
@@ -123,12 +179,12 @@ export async function diffText(repo, branch, into = INTEGRATION, max = 200_000) 
 }
 
 /** Đang checkout nhánh này ở worktree nào không (để biết có được cập nhật ref trực tiếp không) */
-async function checkedOutAt(repo, branch) {
-  const r = await git(repo, ['worktree', 'list', '--porcelain'], { allowFail: true });
+export async function checkedOutAt(repo, branch, { platform = process.platform, runGit = git } = {}) {
+  const r = await runGit(repo, ['worktree', 'list', '--porcelain'], { allowFail: true });
   let cur = null;
-  for (const line of r.out.split('\n')) {
+  for (const line of r.out.split(/\r?\n/)) {
     if (line.startsWith('worktree ')) cur = line.slice(9);
-    if (line === `branch refs/heads/${branch}` && cur) return cur;
+    if (line === `branch refs/heads/${branch}` && cur) return normalizeGitPath(cur, platform);
   }
   return '';
 }
@@ -156,12 +212,12 @@ async function mergeNow(repo, branch, into, message, retry = 0) {
   const head = (await git(repo, ['rev-parse', branch])).out;
   const mt = await git(repo, ['merge-tree', '--write-tree', '--name-only', base, head], { allowFail: true });
   if (mt.code !== 0) {
-    const lines = mt.out.split('\n');
+    const lines = mt.out.split(/\r?\n/);
     const files = [];
     for (const l of lines.slice(1)) { if (!l.trim()) break; files.push(l.trim()); }
     return { ok: false, conflicts: files, message: 'Xung đột khi gộp' };
   }
-  const tree = mt.out.split('\n')[0].trim();
+  const tree = mt.out.split(/\r?\n/)[0].trim();
   const commit = (await git(repo, [...GIT_ID, 'commit-tree', tree, '-p', base, '-p', head, '-m', message])).out;
   const up = await git(repo, ['update-ref', `refs/heads/${into}`, commit, base], { allowFail: true });
   if (up.code !== 0) {   // nhánh đích vừa đổi (người khác gộp trước): gộp lại trên bản mới

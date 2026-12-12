@@ -3,9 +3,22 @@ import path from 'node:path';
 
 const fold = (s) => s.normalize('NFKC').toUpperCase().normalize('NFC');
 
-export function relatedRoots(a, b) {
-  const x = fold(path.resolve(a)), y = fold(path.resolve(b));
-  return x === y || x.startsWith(y + '/') || y.startsWith(x + '/') || x === '/' || y === '/';
+function normalizeRoot(value, platform) {
+  const raw = String(value);
+  if (platform === 'win32') {
+    const cleaned = raw
+      .replace(/^\\\\\?\\UNC\\/i, '\\\\')
+      .replace(/^\\\\\?\\(?=[A-Za-z]:[\\/])/, '');
+    return fold(path.win32.resolve(cleaned));
+  }
+  return fold(path.posix.resolve(raw));
+}
+
+export function relatedRoots(a, b, platform = process.platform) {
+  const sep = platform === 'win32' ? '\\' : '/';
+  const x = normalizeRoot(a, platform), y = normalizeRoot(b, platform);
+  const withSep = (p) => (p.endsWith(sep) ? p : p + sep);
+  return x === y || x.startsWith(withSep(y)) || y.startsWith(withSep(x));
 }
 
 export function normalizeScope(root, value = []) {
