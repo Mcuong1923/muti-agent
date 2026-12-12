@@ -185,7 +185,7 @@ export const AGY_EFFORT_IN_NAME = /-(none|low|medium|high|xhigh|max)$/;
  *  'full'  — bỏ qua mọi hỏi quyền (chạy trong worktree riêng nên chỉ đụng tới bản sao của ticket)
  *  'edits' — chỉ tự sửa file + gọi lệnh hq; lệnh shell khác bị chặn (Claude) / sandbox workspace-write (Codex)
  */
-export function buildCommand(agent, { prompt, cwd, sessionId, resumeId, readOnly = ROLES[agent.role]?.readOnly }) {
+export function buildCommand(agent, { prompt, cwd, sessionId, resumeId, tempDir, readOnly = ROLES[agent.role]?.readOnly }) {
   const auto = agent.autonomy === 'full' ? 'full' : 'edits';   // mặc định an toàn
   const model = (agent.model || '').trim();
   const effort = resolveEffort(agent);
@@ -203,7 +203,7 @@ export function buildCommand(agent, { prompt, cwd, sessionId, resumeId, readOnly
     const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd];
     if (readOnly) args.push('-s', 'read-only');
     else args.push('-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true',
-      '-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true');
+      '-c', `sandbox_workspace_write.writable_roots=${JSON.stringify(tempDir ? [tempDir] : [])}`, '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true');
     if (model) args.push('-m', model);
     if (effort) args.push('-c', `model_reasoning_effort=${JSON.stringify(effort)}`);
     if (resumeId) args.push('resume', resumeId);
