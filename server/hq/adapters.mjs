@@ -6,22 +6,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { OUT_PCT } from './budget.mjs';
+import { prepareCommand } from './process.mjs';
 import { resolveEffort, ROLES } from './roles.mjs';
 
-const HOME = os.homedir();
-
-function which(name) {
-  try {
-    // PATH của shell đăng nhập (app mở từ Dock không có PATH đầy đủ)
-    const out = execFileSync('/bin/zsh', ['-lc', `command -v ${name}`], { encoding: 'utf8', timeout: 5000 }).trim();
-    return out && fs.existsSync(out) ? out : '';
-  } catch { return ''; }
-}
+const execFileAsync = promisify(execFile);
 
 /** Claude Code đi kèm app Claude desktop: ~/Library/Application Support/Claude/claude-code/<version>/<hash>/claude.app */
-function claudeFromDesktop() {
-  const root = path.join(HOME, 'Library/Application Support/Claude/claude-code');
+function claudeFromDesktop(home) {
+  const root = path.join(home, 'Library/Application Support/Claude/claude-code');
   let versions = [];
   try { versions = fs.readdirSync(root).filter((v) => /^\d/.test(v)); } catch { return ''; }
   versions.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
@@ -37,15 +31,17 @@ function claudeFromDesktop() {
 }
 
 /** Các bản Codex đi kèm extension VS Code/Cursor (thường mới hơn bản trong app ChatGPT) */
-function codexFromExtensions() {
+function codexFromExtensions(home, exe) {
   const found = [];
   for (const root of ['.vscode/extensions', '.vscode-insiders/extensions', '.cursor/extensions', '.windsurf/extensions']) {
+    const base = path.join(home, root);
     let dirs = [];
-    try { dirs = fs.readdirSync(path.join(HOME, root)).filter((d) => d.startsWith('openai.chatgpt-')); } catch { continue; }
+    try { dirs = fs.readdirSync(base).filter((d) => d.startsWith('openai.chatgpt-')); } catch { continue; }
     for (const d of dirs) {
+      const bin = path.join(base, d, 'bin');
       let bins = [];
-      try { bins = fs.readdirSync(path.join(HOME, root, d, 'bin')); } catch { continue; }
-      for (const b of bins) found.push(path.join(HOME, root, d, 'bin', b, 'codex'));
+      try { bins = fs.readdirSync(bin); } catch { continue; }
+      for (const b of bins) found.push(path.join(bin, b, exe));
     }
   }
   return found;
@@ -58,33 +54,118 @@ export function cliVersion(text) {
 }
 const newer = (a, b) => { for (let i = 0; i < 4; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
 
-function newestBin(paths) {
+function newestBin(paths, probe) {
   let best = '', bestVersion = null;
-  for (const p of new Set(paths.filter((x) => x && fs.existsSync(x)))) {
+  for (const p of new Set(paths)) {
     let version;
-    try { version = cliVersion(execFileSync(p, ['--version'], { encoding: 'utf8', timeout: 5000 })); } catch { continue; }
+    try { version = cliVersion(probe(p, ['--version'])); } catch { continue; }
     if (!bestVersion || newer(version, bestVersion)) { best = p; bestVersion = version; }
   }
   return best;
 }
 
-const CANDIDATES = {
-  claude: () => [which('claude'), path.join(HOME, '.local/bin/claude'), path.join(HOME, '.claude/local/claude'), '/opt/homebrew/bin/claude', claudeFromDesktop()],
-  // Model mới (vd. gpt-6.3-astra) cần Codex mới: chọn bản có số phiên bản cao nhất
-  codex: () => [newestBin([which('codex'), '/opt/homebrew/bin/codex', '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex', '/Applications/Codex.app/Contents/Resources/codex', ...codexFromExtensions()])],
-  agy: () => [which('agy'), path.join(HOME, '.gemini/bin/agy'), path.join(HOME, '.local/bin/agy'), '/opt/homebrew/bin/agy', path.join(HOME, '.antigravity/bin/agy')],
+const POSIX_CANDIDATES = {
+  claude: home => [path.join(home, '.local/bin/claude'), path.join(home, '.claude/local/claude'), '/opt/homebrew/bin/claude', claudeFromDesktop(home)],
+  codex: home => ['/opt/homebrew/bin/codex', '/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex', '/Applications/Codex.app/Contents/Resources/codex', ...codexFromExtensions(home, 'codex')],
+  agy: home => [path.join(home, '.gemini/bin/agy'), path.join(home, '.local/bin/agy'), '/opt/homebrew/bin/agy', path.join(home, '.antigravity/bin/agy')],
 };
 
-const cache = new Map();
-export function resolveBin(kind, settings = {}) {
-  const custom = settings.bins?.[kind];
-  if (custom) return fs.existsSync(custom) ? custom : '';
-  if (cache.has(kind) && (!cache.get(kind) || fs.existsSync(cache.get(kind)))) return cache.get(kind); // tìm lại nếu bản cũ bị gỡ
-  const found = (CANDIDATES[kind]?.() || []).find((p) => p && fs.existsSync(p)) || '';
-  cache.set(kind, found);
+const WINDOWS_PROGRAMS = {
+  claude: ['Claude', 'Claude Code', 'ClaudeCode'],
+  codex: ['Codex'],
+  agy: ['Antigravity', 'Antigravity CLI'],
+};
+
+function windowsCandidates(kind, home, env) {
+  const npm = path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm');
+  const programs = path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Programs');
+  const dirs = [npm, ...WINDOWS_PROGRAMS[kind].flatMap(app => [path.join(programs, app), path.join(programs, app, 'bin')])];
+  if (kind === 'agy') dirs.push(path.join(home, '.gemini', 'bin'), path.join(home, '.antigravity', 'bin'));
+  dirs.push(path.join(home, '.local', 'bin'));
+  if (kind === 'claude') dirs.push(path.join(home, '.claude', 'local'));
+  const found = dirs.flatMap(dir => [path.join(dir, `${kind}.exe`), path.join(dir, `${kind}.cmd`)]);
+  if (kind === 'agy') found.push(path.join(home, '.gemini', 'bin', 'agy'));
+  if (kind === 'codex') found.push(...codexFromExtensions(home, 'codex.exe'));
   return found;
 }
-export const clearBinCache = () => { cache.clear(); agyModels.at = 0; };
+
+function isFile(file) {
+  try { return fs.statSync(file).isFile(); } catch { return false; }
+}
+
+export function createCliDiscovery({ platform = process.platform, env = process.env, home = os.homedir(), execSync = execFileSync } = {}) {
+  const windows = platform === 'win32';
+  const processOptions = { encoding: 'utf8', env, ...(windows && { windowsHide: true }) };
+  const cache = new Map();
+  // Model Antigravity phụ thuộc tài khoản đăng nhập, giữ danh sách trong 10 phút.
+  const agyModels = { list: [], at: 0, loading: false };
+
+  function probe(file, args) {
+    const cmd = prepareCommand(file, args, { platform, env });
+    return execSync(cmd.file, cmd.args, { ...processOptions, ...cmd.options, timeout: 5000 });
+  }
+
+  function onPath(kind) {
+    try {
+      if (!windows) {
+        // PATH của shell đăng nhập (app mở từ Dock không có PATH đầy đủ).
+        return [probe('/bin/zsh', ['-lc', `command -v ${kind}`]).trim()];
+      }
+      const where = path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'where.exe');
+      // Chỉ dò PATH, tránh tự động chọn tệp CLI từ thư mục làm việc.
+      return probe(where, [`$PATH:${kind}`]).split(/\r?\n/).map(line => line.trim())
+        .filter(file => /\.(exe|cmd)$/i.test(file));
+    } catch { return []; }
+  }
+
+  function resolveBin(kind, settings = {}) {
+    const custom = settings.bins?.[kind];
+    if (custom) return fs.existsSync(custom) ? custom : '';
+    if (!Object.hasOwn(POSIX_CANDIDATES, kind)) return '';
+    const exists = windows ? isFile : fs.existsSync;
+    const cached = cache.get(kind);
+    if (cached !== undefined && (!cached || exists(cached))) return cached;
+    const fallbacks = windows ? windowsCandidates(kind, home, env) : POSIX_CANDIDATES[kind](home);
+    const candidates = [...onPath(kind), ...fallbacks].filter(file => file && exists(file));
+    // Model mới cần Codex mới, nên so phiên bản thực từ mọi vị trí cài đặt.
+    const found = kind === 'codex' ? newestBin(candidates, probe) : candidates[0] || '';
+    cache.set(kind, found);
+    return found;
+  }
+
+  function clearBinCache() {
+    cache.clear();
+    agyModels.at = 0;
+  }
+
+  async function refreshAgyModels(bin, onUpdate) {
+    let list = [];
+    try {
+      const cmd = prepareCommand(bin, ['models'], { platform, env });
+      const { stdout } = await execFileAsync(cmd.file, cmd.args, { ...processOptions, ...cmd.options, timeout: 30_000 });
+      list = parseAgyModels(stdout);
+    } catch { /* Giữ danh sách trước đó nếu CLI hoặc shim không chạy được. */ }
+    agyModels.at = Date.now();
+    agyModels.loading = false;
+    if (list.length && JSON.stringify(list) !== JSON.stringify(agyModels.list)) {
+      agyModels.list = list;
+      onUpdate();
+    }
+  }
+
+  function antigravityModels(settings = {}, onUpdate = () => {}) {
+    const bin = resolveBin('agy', settings);
+    if (bin && !agyModels.loading && Date.now() - agyModels.at > 10 * 60_000) {
+      agyModels.loading = true;
+      void refreshAgyModels(bin, onUpdate);
+    }
+    return agyModels.list;
+  }
+
+  return { resolveBin, clearBinCache, antigravityModels };
+}
+
+export const { resolveBin, clearBinCache, antigravityModels } = createCliDiscovery();
 
 /** Đọc dòng "id<TAB>tên" của `agy models` thành danh sách gợi ý model */
 export function parseAgyModels(out) {
@@ -92,27 +173,6 @@ export function parseAgyModels(out) {
   return String(out || '').split('\n').map((line) => line.trim().split('\t'))
     .filter(([id, label]) => id && label && /^[\w.:-]+$/.test(id) && !seen.has(id) && seen.add(id))
     .map(([id, label]) => ({ id, label: label.trim() }));
-}
-
-// Danh sách model của Antigravity phụ thuộc tài khoản đăng nhập nên hỏi CLI, giữ 10 phút.
-const agyModels = { list: [], at: 0, loading: null };
-export function antigravityModels(settings = {}, onUpdate = () => {}) {
-  const bin = resolveBin('agy', settings);
-  if (bin && !agyModels.loading && Date.now() - agyModels.at > 10 * 60_000) {
-    agyModels.loading = new Promise((resolve) => {
-      execFile(bin, ['models'], { encoding: 'utf8', timeout: 30_000 }, (err, stdout) => {
-        const list = err ? [] : parseAgyModels(stdout);
-        agyModels.at = Date.now();
-        agyModels.loading = null;
-        if (list.length && JSON.stringify(list) !== JSON.stringify(agyModels.list)) {
-          agyModels.list = list;
-          onUpdate();
-        }
-        resolve();
-      });
-    });
-  }
-  return agyModels.list;
 }
 
 export const validSessionId = id => typeof id === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
