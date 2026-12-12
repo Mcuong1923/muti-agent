@@ -33,23 +33,50 @@ const RESOLVED = new Set(['done', 'cancelled']);
 const MAX_HOPS = 6;
 const PEER_ROLES = new Set(['dev', 'frontend', 'backend', 'data', 'devops', 'sre', 'tester', 'reviewer', 'security']);
 
-// Giữ mã lỗi để watchdog vẫn nhận ra 429 nếu chẩn đoán của CLI kèm credential.
+const AGY_RESET_PATTERN = /\bresets in\s+(?:(\d{1,3})d\s*)?(?:(\d{1,4})h\s*)?(?:(\d{1,2})m\s*)?(?:(\d{1,2})s)?(?=[.!,\s]|$)/i;
+// Dấu gạch dưới kết thúc chữ nghiêng hoặc chữ đậm trong Markdown vẫn là ký tự từ với regex.
+const EMAIL_PATTERN = /(?<![A-Za-z0-9_%*+-])[A-Za-z0-9_%*+-][A-Za-z0-9._%*+-]{0,63}(?:@|%40)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{2,59})(?![A-Za-z0-9])/gi;
+const LABELED_EMAIL_PATTERN = /(\b[\w-]*email["']?\s*[:=]\s*["']?)[^\s"',}<>&;)\]]*@[^\s"',}<>&;)\]]+/gi;
+
+function resetSignal(text) {
+  const match = AGY_RESET_PATTERN.exec(text || '');
+  return match?.slice(1).some(Boolean) ? match[0].trim() : '';
+}
+
+function maskEmails(value) {
+  return String(value)
+    .replace(LABELED_EMAIL_PATTERN, '$1[ẩn]')
+    .replace(EMAIL_PATTERN, '[ẩn]');
+}
+
+// Giữ mã lỗi và thời điểm reset để watchdog vẫn nhận ra 429 nếu chẩn đoán kèm credential hoặc email.
 function safeAccountText(value) {
-  const text = value.replace(/\bBearer\s+[^\s"']+/gi, 'Bearer [ẩn]')
-    .replace(/(\b(?:[\w-]*api[_-]?key|(?:access|refresh|id|oauth)[_-]?token|client[_-]?secret|password|token)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[ẩn]');
+  const text = maskEmails(String(value).replace(/\bBearer\s+[^\s"']+/gi, 'Bearer [ẩn]')
+    .replace(/(\b(?:[\w-]*api[_-]?key|(?:access|refresh|id|oauth)[_-]?token|client[_-]?secret|password|token)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[ẩn]'));
   try { guardCommitMessage(text); return text; }
-  catch { return isQuotaError(text) ? 'HTTP 429 · [đã ẩn thông tin đăng nhập]' : '[đã ẩn thông tin đăng nhập]'; }
+  catch {
+    if (!isQuotaError(text)) return '[đã ẩn thông tin đăng nhập]';
+    const reset = resetSignal(text);
+    return reset ? `HTTP 429 · ${reset} · [đã ẩn thông tin đăng nhập]` : 'HTTP 429 · [đã ẩn thông tin đăng nhập]';
+  }
+}
+
+function maskRecord(record) {
+  return JSON.parse(JSON.stringify(record, (key, value) => {
+    if (/^[\w-]*email$/i.test(key)) return '[ẩn]';
+    return typeof value === 'string' ? maskEmails(value) : value;
+  }));
 }
 
 function safeAccountRecord(record) {
   return JSON.parse(JSON.stringify(record, (key, value) => {
-    if (/^(?:(?:access|refresh|id|oauth)?[_-]?token|(?:client[_-]?)?secret|.*api[_-]?key|authorization|password|cookie|hq_run_pass)$/i.test(key)) return '[ẩn]';
+    if (/^(?:(?:access|refresh|id|oauth)?[_-]?token|(?:client[_-]?)?secret|.*api[_-]?key|authorization|password|cookie|hq_run_pass|[\w-]*email)$/i.test(key)) return '[ẩn]';
     return typeof value === 'string' ? safeAccountText(value) : value;
   }));
 }
 
 // Chờ hết dòng trước khi lọc vì tên khóa và giá trị có thể nằm ở hai chunk khác nhau.
-function accountLines(consume) {
+function accountLines(consume, sanitize = safeAccountText) {
   let pending = '', truncated = false;
   return chunk => {
     const parts = String(chunk).split('\n');
@@ -58,7 +85,13 @@ function accountLines(consume) {
       pending += part.slice(0, room);
       truncated ||= part.length > room;
       if (i === parts.length - 1) break;
-      if (pending) consume(truncated ? (isQuotaError(pending) ? 'HTTP 429' : '[Đã lược bỏ dòng quá dài]') : safeAccountText(pending));
+      const line = pending.replace(/\r$/, '');
+      if (line) {
+        const reset = resetSignal(line);
+        consume(truncated
+          ? (isQuotaError(line) ? (reset ? `HTTP 429 · ${reset}` : 'HTTP 429') : '[Đã lược bỏ dòng quá dài]')
+          : sanitize(line));
+      }
       pending = '';
       truncated = false;
     }
@@ -151,7 +184,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
 
   // agy có thể chỉ thông báo thời gian tương đối trong dòng lỗi của CLI.
   function agyReset(reason, at) {
-    const match = /\bresets in\s+(?:(\d{1,3})d\s*)?(?:(\d{1,4})h\s*)?(?:(\d{1,2})m\s*)?(?:(\d{1,2})s)?(?=[.!,\s]|$)/i.exec(reason || '');
+    const match = AGY_RESET_PATTERN.exec(reason || '');
     if (!match) return;
     const [days, hours, minutes, seconds] = match.slice(1).map(n => Number(n || 0));
     const delta = ((days * 24 + hours) * 60 + minutes) * 60 + seconds;
@@ -657,11 +690,12 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         delete t.commanderReviewRequested;
       }
       queued.done = Promise.resolve().then(() => start(runId, t, agent, mode, lane, account)).catch((err) => {
+        const message = account ? safeAccountText(err.message) : maskEmails(err.message);
         log.error('[hq] start', err);
-        note(t, 'hệ thống', `Không chạy được: ${err.message}`, 'error');
+        note(t, 'hệ thống', `Không chạy được: ${message}`, 'error');
         const running = live.get(runId);
         if (running) {
-          running.spawnError = err.message;
+          running.spawnError = message;
           stopRun(runId); // close giữ khóa và hoàn tất lượt sau khi dọn cây.
           return;
         }
@@ -671,7 +705,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         }
         t.lock = null; t.status = 'blocked';
         delete t.groupPid; delete t.windowsJob; delete t.directRoot;
-        const r = store.run(runId); if (r) { r.status = 'error'; r.endedAt = now(); r.summary = err.message; }
+        const r = store.run(runId); if (r) { r.status = 'error'; r.endedAt = now(); r.summary = message; }
         store.save();
       }).finally(() => {
         if (starting.delete(runId)) kick();
@@ -765,7 +799,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   async function start(runId, t, agent, mode, lane, account) {
     const project = await prepare(t);
     const scopeTracker = await trackScope(t);
-    const handover = await handoverPrompt(t.handover);
+    const handover = maskEmails(await handoverPrompt(t.handover));
     const gitDir = isDirect(project) ? '' : await G.gitDirOf(t.worktree);
     const peer = mode === 'review' && t.peerReview;
     const peerHead = peer ? (await G.git(t.worktree, ['rev-parse', 'HEAD'])).out : null;
@@ -852,7 +886,9 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const hook = (ev, extra = {}) => { try { emitHook({ hook_event_name: ev, session_id: sessionId, cwd: t.worktree, permission_mode: 'bypassPermissions', hq_name: `${agent.name} · ${t.id}`, hq_agent: agent.id, hq_kind: agent.kind, ...extra }); } catch (err) { log.error('[hq] 3d', err.message); } };
     const parse = createParser(agent.kind);
     let buf = '';
-    L.writeLog = account ? accountLines(line => logFile.write(line + '\n')) : chunk => logFile.write(chunk);
+    const sanitizeDiagnostic = account ? safeAccountText : maskEmails;
+    const sanitizeRecord = account ? safeAccountRecord : maskRecord;
+    L.writeLog = accountLines(line => logFile.write(line + '\n'), sanitizeDiagnostic);
     L.watch = monitorRun({ ...watchdog, run, workerPid: () => L.background?.pid, pid: child.pid, idleMin: db().settings.runTimeoutMin,
       changed: scopeTracker.changed,
       warn(reason) { note(t, 'hệ thống', 'B1 · chậm · ' + reason, 'warning'); store.save(); },
@@ -864,15 +900,13 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         store.save();
       },
     });
-    const tail = (line) => { run.tail.push(line.slice(0, 300)); if (run.tail.length > 40) run.tail.shift(); };
+    const tail = (line) => { run.tail.push(sanitizeDiagnostic(line).slice(0, 300)); if (run.tail.length > 40) run.tail.shift(); };
     const onEvent = (e) => {
-      if (account) {
-        e = safeAccountRecord(e);
-        logFile.write(JSON.stringify(e) + '\n');
-      }
+      e = sanitizeRecord(e);
+      logFile.write(JSON.stringify(e) + '\n');
       if (e.t === 'text') { L.lastText = e.text; tail(`💬 ${e.text.replace(/\s+/g, ' ').slice(0, 280)}`); }
       if (e.t === 'warning') tail(`⚠️ ${e.text.replace(/\s+/g, ' ').slice(0, 280)}`);
-      if (e.t === 'tool') { run.tools++; L.lastTool = e.name; tail(`🔧 ${e.name} ${JSON.stringify(e.input || {}).slice(0, 200)}`); hook('PreToolUse', { tool_name: e.name, tool_input: e.input || {} }); }
+      if (e.t === 'tool') { run.tools++; L.lastTool = e.name; tail(`🔧 ${e.name} ${sanitizeDiagnostic(JSON.stringify(e.input || {})).slice(0, 200)}`); hook('PreToolUse', { tool_name: e.name, tool_input: e.input || {} }); }
       if (e.t === 'toolDone' && L.lastTool) hook('PostToolUse', { tool_name: L.lastTool, tool_input: {}, tool_response: {} });
       if (e.t === 'quota') {
         markQuota(L, e.resetsAt);
@@ -894,37 +928,30 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       if (line.startsWith('{')) {
         for (const e of parse(line)) onEvent(e);
       } else {
-        const message = account ? safeAccountText(line) : line;
-        if (account) logFile.write(message + '\n');
+        const message = sanitizeDiagnostic(line);
+        logFile.write(message + '\n');
         L.watch.stderr(message);
       }
     };
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
-      if (!account) logFile.write(chunk);
       buf += chunk;
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-        readOutput(line);
+        const raw = buf.slice(0, i); buf = buf.slice(i + 1);
+        readOutput(raw.trim());
       }
     });
-    let stderr = '';
     const diagnostic = line => {
-      if (account && line) logFile.write(line + '\n');
-      if (line && !L.stopped) { tail('⚠️ ' + line); L.watch.stderr(line); }
+      if (!line) return;
+      logFile.write(line + '\n');
+      if (!L.stopped) { tail('⚠️ ' + line); L.watch.stderr(line); }
     };
-    const accountStderr = account && accountLines(diagnostic);
+    const stderrLines = accountLines(line => diagnostic(line.trim()), sanitizeDiagnostic);
     child.stderr.setEncoding('utf8');
-    child.stderr.on('data', chunk => {
-      if (accountStderr) return accountStderr(chunk);
-      logFile.write(chunk);
-      const lines = (stderr + chunk).split(/\r?\n/);
-      stderr = lines.pop().slice(-4000);
-      for (const line of lines) diagnostic(line.trim());
-    });
+    child.stderr.on('data', stderrLines);
     child.stdin.on('error', () => {});
-    child.on('error', (err) => { L.spawnError = err.message; });
+    child.on('error', (err) => { L.spawnError = sanitizeDiagnostic(err.message); });
     // Tiến trình cháu có thể giữ stdout mở sau khi CLI thoát.
     child.once('exit', () => {
       L.finishing = true;
@@ -934,9 +961,9 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     L.done = new Promise(resolve => child.once('close', resolve)).then(async (code) => {
       L.finishing = true;
       try {
-        if (accountStderr) accountStderr('\n');
-        else diagnostic(stderr.trim());
+        stderrLines('\n');
         readOutput(buf.trim());
+        buf = '';
       } finally {
         if (code !== 0) L.background?.stop('agent thoát ' + (child.signalCode || code));
         await L.background?.done;
@@ -946,7 +973,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         if (L.verifyOwner) {
           try { releaseVerify(); } catch (err) { log.error('[hq] Nhả khóa verify', err); }
         }
-        if (account) L.writeLog('\n');
+        L.writeLog('\n');
         logFile.end(`\n### EXIT ${code}\n`);
         await logClosed;
         hook('Stop');
@@ -963,9 +990,10 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       kick();
       await finish(L, code);
     }).catch((err) => {
+      const message = sanitizeDiagnostic(err.message);
       log.error('[hq] finish', err);
-      run.status = 'error'; run.endedAt = now(); run.summary = err.message;
-      note(t, 'hệ thống', `Lỗi khi kết thúc: ${err.message}`, 'error'); t.status = 'blocked';
+      run.status = 'error'; run.endedAt = now(); run.summary = message;
+      note(t, 'hệ thống', `Lỗi khi kết thúc: ${message}`, 'error'); t.status = 'blocked';
     }).finally(() => {
       if (tempDir) {
         try { fs.rmSync(tempDir, { recursive: true, force: true }); }
@@ -989,8 +1017,11 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   // B2 luôn chạy sau khi nhóm tiến trình đã thoát, trước mọi thao tác commit/gộp.
   async function handoff(L, end) {
     const { run, ticket: t } = L;
-    const { code, cause, reason, minutes } = run.stopReason;
+    const { code, cause, minutes } = run.stopReason;
     const rotate = cause === 'quota' && (Boolean(L.account) || profiles.size > 0);
+    const sanitize = L.account || rotate ? safeAccountText : maskEmails;
+    const reason = sanitize(run.stopReason.reason);
+    run.stopReason.reason = reason;
     // 429 kết thúc lượt của profile này. Các lần luân chuyển tài khoản không
     // phải các lần thử lại cùng lỗi của watchdog trên phần việc đang dở.
     const attempt = rotate ? 1 : (t.b2Count || 0) + 1;
@@ -1001,13 +1032,27 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const diagnosis = `B2 ${rotate ? 'hết hạn mức' : 'lần ' + attempt} · ${run.id} · ${run.summary}`;
     note(t, 'hệ thống', diagnosis, 'error');
     try {
-      const source = L.account || rotate ? { ...L, ticket: safeAccountRecord({ ...t, b2Count: attempt }), scopeTracker: {
-        report: async git => (await L.scopeTracker.report(git)).split('\n').map(safeAccountText).join('\n'),
-      } } : L;
+      const watch = {
+        attempts: L.watch.attempts.map(a => ({ ...a, cmd: sanitize(a.cmd), result: a.result ? sanitize(a.result) : a.result })),
+        errors: new Map([...L.watch.errors].map(([key, count]) => [sanitize(key), count])),
+        findings: L.watch.findings.map(sanitize),
+      };
+      const decision = L.decision && {
+        ...L.decision,
+        ...(L.decision.summary ? { summary: sanitize(L.decision.summary) } : {}),
+        ...(L.decision.note ? { note: sanitize(L.decision.note) } : {}),
+      };
+      const source = L.account || rotate ? {
+        ...L, watch, decision, lastText: sanitize(L.lastText),
+        ticket: safeAccountRecord({ ...t, b2Count: attempt }),
+        scopeTracker: {
+          report: async git => (await L.scopeTracker.report(git)).split('\n').map(safeAccountText).join('\n'),
+        },
+      } : { ...L, watch, decision, lastText: sanitize(L.lastText), ticket: { ...t, b2Count: attempt } };
       run.handover = await writeHandover(dataDir, source, isDirect(t.projectId) ? null : G.git);
       t.handover = run.handover;
     } catch (err) {
-      notifyCommander(t, diagnosis + ' · Không ghi được bàn giao: ' + err.message);
+      notifyCommander(t, diagnosis + ' · Không ghi được bàn giao: ' + sanitize(err.message));
       throw err;
     }
     // Công bố kết quả cùng lượt với thông báo và người nhận, sau khi file đã ghi xong.
@@ -1127,8 +1172,9 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       const config = diagnostics.find(line => CONFIG_ERROR.test(line));
       const quota = diagnostics.find(isQuotaError);
       const cause = L.denied ? 'permission' : quota ? 'quota' : config ? 'config' : empty ? 'empty' : 'exit';
-      const reason = L.denied || quota || config || (empty ? 'CLI kết thúc nhưng không có báo cáo bằng văn bản hoặc qua HQ.'
-        : 'CLI thoát lỗi (mã ' + code + '): ' + (L.spawnError ? run.summary : diagnostics.at(-1) || run.summary));
+      const sanitize = L.account ? safeAccountText : maskEmails;
+      const reason = sanitize(L.denied || quota || config || (empty ? 'CLI kết thúc nhưng không có báo cáo bằng văn bản hoặc qua HQ.'
+        : 'CLI thoát lỗi (mã ' + code + '): ' + (L.spawnError ? run.summary : diagnostics.at(-1) || run.summary)));
       if (quota) markQuota(L, undefined, quota);
       run.stopReason = { code: 'S4', cause, reason, at: end.endedAt, minutes: (end.endedAt - run.startedAt) / 60000 };
     }
