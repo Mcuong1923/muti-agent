@@ -344,3 +344,72 @@ test('Engine giữ worktree khi shard còn chạy, đưa vé về Dev nếu cổ
     assert.ok(events.indexOf('ci:' + ticket.id) < events.indexOf('remove:' + ticket.id));
   }
 });
+
+test('Peer hết quota được đổi người và peer thiếu quyết định chỉ chuyển commander một lần', async t => {
+  const dir = fs.mkdtempSync(path.resolve('peer-handoff-'));
+  const repo = path.join(dir, 'repo');
+  const storePath = path.join(dir, 'store');
+  fs.mkdirSync(repo);
+  const store = createStore(storePath);
+  const picks = [];
+  const options = {
+    dataDir: dir,
+    port: 0,
+    gitOps: {
+      isRepo: async () => true,
+      ensureIntegration: async () => {},
+      ensureWorktree: async (_, cwd) => { fs.mkdirSync(cwd, { recursive: true }); return { reused: false }; },
+      gitDirOf: async cwd => cwd,
+      git: async (_, [op]) => ({ out: op === 'rev-parse' ? 'head' : '' }),
+      changedFiles: async () => ['api.js'],
+    },
+    workflow: {
+      gate: {
+        pickPeer(candidates, author) {
+          const peer = candidates.find(a => a.kind !== author.kind) || candidates[0];
+          if (peer) picks.push(peer.id);
+          return peer;
+        },
+      },
+    },
+  };
+  const engine = createEngine({ store, ...options });
+  t.after(() => engine.shutdown());
+  const reviewer = writeAgent(dir, 'peer', `
+    await readPrompt();
+    if (process.env.HQ_AGENT === 'antigravity') {
+      console.error('HTTP 429 Too Many Requests');
+      process.exitCode = 1;
+    } else {
+      emit({ type: 'item.completed', item: { type: 'agent_message', text: 'Tôi đã xem qua thay đổi.' } });
+    }
+  `);
+  store.db.projects.push({ id: 'p', repoPath: repo, name: 'Fixture' });
+  store.db.agents.push({ ...store.agent('codex'), id: 'codex-peer', name: 'Codex peer' });
+  Object.assign(store.db.settings, { autoRun: true, bins: { codex: reviewer, agy: reviewer }, maxConcurrent: 1 });
+  const ticket = engine.createTicket({ projectId: 'p', title: 'Chờ peer', assignee: 'codex', risk: 'high' });
+  Object.assign(ticket, { status: 'review', peerReview: true, reviewRequestedAt: Date.now() });
+  const alerts = db => db.messages.filter(m => m.to === 'commander' && m.ticketId === ticket.id && /vui lòng duyệt ticket/.test(m.body));
+  await waitForFixture(() => ticket.commanderReviewRequested && !ticket.lock);
+  for (let i = 0; i < 2; i++) {
+    engine.kick();
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  assert.deepEqual(picks, ['antigravity', 'codex-peer']);
+  assert.deepEqual(store.db.runs.map(r => [r.agentId, r.status]), [['antigravity', 'error'], ['codex-peer', 'ok']]);
+  assert.equal(ticket.status, 'review');
+  assert.equal(ticket.reviewer, '');
+  assert.equal(ticket.merged, false);
+  assert.equal(alerts(store.db).length, 1);
+  assert.ok(engine.quota().outMarks.agy > Date.now());
+
+  await engine.shutdown();
+  const restored = createStore(storePath);
+  const next = createEngine({ store: restored, ...options });
+  t.after(() => next.shutdown());
+  next.kick();
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(restored.ticket(ticket.id).commanderReviewRequested, true);
+  assert.equal(restored.db.runs.length, 2);
+  assert.equal(alerts(restored.db).length, 1);
+});

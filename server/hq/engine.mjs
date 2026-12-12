@@ -28,8 +28,7 @@ const QUOTA = /((?:^|\b(?:http|status(?: code)?|error|code)\b["']?\s*[:=]?\s*)42
 const CONFIG_ERROR = /invalid model selection|(?:unknown|unsupported|invalid|unrecognized|unexpected) (?:option|argument|flag|model|effort)\b|--(?:model|effort)\b.*conflicts with/i;
 const RESOLVED = new Set(['done', 'cancelled']);
 const MAX_HOPS = 6;
-const GATED_ROLES = new Set(['dev', 'frontend', 'backend', 'data', 'devops', 'sre', 'tester']);
-const PEER_ROLES = new Set([...GATED_ROLES, 'reviewer', 'security']);
+const PEER_ROLES = new Set(['dev', 'frontend', 'backend', 'data', 'devops', 'sre', 'tester', 'reviewer', 'security']);
 
 // Manifest do agent khai báo. QA đối chiếu hash trước khi kế thừa kết quả.
 function parseEvidence(value) {
@@ -119,7 +118,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const shards = await workflowModule('shards');
     return shards ? await shards.waitForShards({ cwd: t.worktree, ticket: t.id }) : [];
   }
-  const failedShards = results => results.filter(r => ['failed', 'stale'].includes(r.state)).map(r =>
+  const failedShards = results => results.filter(r => r.state !== 'passed').map(r =>
     [r.spec, r.shard, r.state === 'stale' && '(nguồn đã thay đổi)'].filter(Boolean).join(' ')).join(', ');
 
   // ---------- khởi động lại: dọn các lượt chạy dở ----------
@@ -426,7 +425,8 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     peerSelections.add(t.id);
     try {
       const gate = await workflowModule('gate');
-      if (shuttingDown || t.status !== 'review' || t.reviewer || t.lock || commanderActions.has(t.id)) return;
+      if (shuttingDown || t.status !== 'review' || !t.peerReview || t.commanderReviewRequested ||
+          t.reviewer || t.lock || commanderActions.has(t.id)) return;
       const candidates = rosterFor(t.projectId).filter(a => canReview(a, t) && hasCLI(a));
       const author = memberFor(t.projectId, t.assignee) || store.agent(t.assignee) || { id: t.assignee };
       const limits = budget();
@@ -452,7 +452,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     if (!s.autoRun) return;
     const queue = db().tickets
       .filter((t) => !t.lock && !commanderActions.has(t.id) && ((t.status === 'todo' && depsDone(t)) ||
-        (t.status === 'review' && (t.reviewer || t.peerReview))))
+        (t.status === 'review' && !t.commanderReviewRequested && (t.reviewer || t.peerReview))))
       .sort((a, b) => (b.priority - a.priority) || (a.createdAt - b.createdAt));
     const waitingWriters = [];
     for (const t of queue) {
@@ -507,11 +507,14 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       }
       // nhận việc ngay (đồng bộ, trước mọi await): không ai khác lấy được ticket này nữa
       const runId = `R-${store.next('run')}`;
-      delete t.commanderReviewRequested;
       t.lock = runId;
       const queued = { agent, ticket: t, lane };
       starting.set(runId, queued);
-      if (mode === 'work') { t.status = 'doing'; delete t.poolWaitSince; }
+      if (mode === 'work') {
+        t.status = 'doing';
+        delete t.poolWaitSince;
+        delete t.commanderReviewRequested;
+      }
       queued.done = Promise.resolve().then(() => start(runId, t, agent, mode, lane)).catch((err) => {
         log.error('[hq] start', err);
         note(t, 'hệ thống', `Không chạy được: ${err.message}`, 'error');
@@ -793,7 +796,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       return;
     }
 
-    if (L.denied || empty) {
+    if (!L.peer && (L.denied || empty)) {
       t.status = 'blocked';
       run.summary = L.denied || 'CLI kết thúc nhưng không có báo cáo bằng văn bản hoặc qua HQ.';
       note(t, 'hệ thống', run.summary, 'error');
@@ -843,7 +846,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         return;
       }
     }
-    const gated = !isDirect(project) && mode === 'work' && t.accept?.length && GATED_ROLES.has(agent.role);
+    const gated = !isDirect(project) && mode === 'work' && t.kind !== 'msg' && t.accept?.length;
     if (gated) {
       const diff = await G.git(project.repoPath, ['diff', '--name-only', '--no-renames', '-z', `${G.INTEGRATION}...${t.branch}`, '--']);
       t.files = diff.out.split('\0').filter(Boolean);
@@ -880,7 +883,8 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         t.reviewer = '';
         startReviewWait(t);
         requestCommanderReview(t);
-        note(t, 'hệ thống', `Review không chạy xong (${run.status}) — chờ commander duyệt`, 'error');
+        note(t, 'hệ thống', ok ? 'Review chưa có quyết định hợp lệ — chờ commander duyệt' :
+          `Review không chạy xong (${run.status}) — chờ commander duyệt`, 'error');
       }
       store.save();
       return;
@@ -969,7 +973,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       t.status = 'todo';
       return;
     }
-    t.peerReview = Boolean(result.highRisk);
+    t.peerReview = t.risk === 'high' || Boolean(result.highRisk);
     if (t.peerReview) {
       t.reviewSource = run.id;
       t.reviewer = '';
@@ -1107,8 +1111,8 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
 
   function requestCommanderReview(t) {
     if (t.commanderReviewRequested) return;
-    notifyCommander(t, 'Thiếu người review hoặc chưa có quyết định hợp lệ. CEO vui lòng duyệt ticket.');
     t.commanderReviewRequested = true;
+    notifyCommander(t, 'Thiếu người review hoặc chưa có quyết định hợp lệ. CEO vui lòng duyệt ticket.');
   }
 
   function notifyCommander(t, text, from = 'hệ thống', act = 'inform') {

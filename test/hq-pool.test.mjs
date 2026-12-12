@@ -10,13 +10,30 @@ import { isolateHqFixtures, waitForFixture, writeAgent } from './hq-fixture.mjs'
 
 isolateHqFixtures();
 
-function fixture(t) {
+function fixture(t, { worktree = false, workflow, requireReview } = {}) {
   const dir = fs.mkdtempSync(path.resolve('pool-'));
   const repo = path.join(dir, 'repo');
   fs.mkdirSync(repo);
   const store = createStore(path.join(dir, 'store'));
   let clock = Date.now();
-  const engine = createEngine({ store, dataDir: dir, port: 0, now: () => clock });
+  const gitOps = worktree ? {
+    INTEGRATION: 'hq/integration',
+    isRepo: async () => true,
+    ensureIntegration: async () => {},
+    ensureWorktree: async (_, cwd) => { fs.mkdirSync(cwd, { recursive: true }); return { reused: false }; },
+    gitDirOf: async cwd => {
+      const gitDir = path.join(cwd, '.fixture');
+      fs.mkdirSync(gitDir, { recursive: true });
+      return gitDir;
+    },
+    git: async (_, [op]) => ({ out: ({ diff: 'docs/flow.md\0', 'rev-parse': 'head' })[op] || '' }),
+    commitAll: async () => {},
+    changedFiles: async () => ['docs/flow.md'],
+    aheadCount: async () => 1,
+    mergeInto: async () => ({ ok: true }),
+    removeWorktree: async () => {},
+  } : undefined;
+  const engine = createEngine({ store, dataDir: dir, port: 0, now: () => clock, gitOps, workflow });
   const fake = writeAgent(dir, 'agent', `
     await readPrompt();
     if (fs.existsSync(ticket + '.429') && process.env.HQ_AGENT === 'codex') {
@@ -24,7 +41,7 @@ function fixture(t) {
       process.exitCode = 1;
       return;
     }
-    await waitForFile(ticket + '.release');
+    await waitForFile((${worktree} ? process.env.HQ_RUN : ticket) + '.release');
     if (process.argv.includes('--input-format')) {
       emit({ event: 'step_update', step_update: { step_index: 1, step_type: 'agent_response', text_delta: 'Đã xong', state: 'DONE' } });
       emit({ event: 'result', result: {} });
@@ -38,10 +55,11 @@ function fixture(t) {
     return a;
   };
   const repoName = 'pool';
-  store.db.projects.push({ id: repoName, repoPath: repo, workMode: 'direct', allowedKinds: ['codex', 'agy'] });
-  Object.assign(store.db.settings, { bins: { codex: fake, agy: fake, claude: fake }, maxConcurrent: 2, autoRun: false });
+  store.db.projects.push({ id: repoName, repoPath: repo, workMode: worktree ? 'git' : 'direct', allowedKinds: ['codex', 'agy'] });
+  Object.assign(store.db.settings, { bins: { codex: fake, agy: fake, claude: fake }, maxConcurrent: 2, autoRun: false, requireReview });
   const create = a => engine.createTicket({ projectId: repoName, title: 'Việc thử', ...a });
-  const release = ticket => fs.writeFileSync(path.join(repo, `${ticket.id}.release`), '');
+  const release = ticket => fs.writeFileSync(
+    worktree ? path.join(ticket.worktree, `${ticket.lock}.release`) : path.join(repo, `${ticket.id}.release`), '');
   const go = () => { store.db.settings.autoRun = true; engine.kick(); };
   const live = ticket => waitForFixture(() => [...engine.live.values()].find(l => l.ticket === ticket), `Chờ lượt của ${ticket.id}`);
   t.after(() => engine.shutdown());
@@ -104,3 +122,56 @@ test('pool giữ vé và chuyển sang CLI khác đúng kỹ năng khi agent bá
   assert.deepEqual(store.db.runs.map(r => [r.ticketId, r.kind, r.status]), [[ticket.id, 'codex', 'error'], [ticket.id, 'agy', 'ok']]);
   assert.ok(engine.quota().outMarks.codex > Date.now());
 });
+
+for (const requireReview of [true, false]) {
+  test(`Vé docs rủi ro cao giao cho BA vẫn qua cổng và peer review khi requireReview=${requireReview}`, async t => {
+    const checks = [];
+    let passed = false;
+    const gate = {
+      runGate({ ticket, files }) {
+        checks.push({ assignee: ticket.assignee, files });
+        store.db.settings.autoRun = false;
+        return { ok: passed, log: passed ? 'Fixture đạt' : 'Fixture lỗi', highRisk: false };
+      },
+      pickPeer: candidates => candidates.find(a => a.id === 'antigravity'),
+    };
+    const { store, engine, create, addAgent, release, live, go } = fixture(t, {
+      worktree: true, workflow: { gate }, requireReview,
+    });
+    addAgent('analyst', 'codex', 'ba');
+    assert.equal(store.db.settings.autoMerge, true);
+    const ticket = create({ skill: 'docs', scope: ['docs/flow.md'], accept: ['node --version'], risk: 'high' });
+    assert.equal(ticket.assignee, 'analyst');
+
+    const submit = async () => {
+      go();
+      const work = await live(ticket);
+      assert.equal(work.run.role, 'ba');
+      await engine.agentOp(work.run.pass, 'done', { text: 'Bàn giao tài liệu' });
+      release(ticket);
+      await work.done;
+    };
+    await submit();
+    assert.deepEqual(checks, [{ assignee: 'analyst', files: ['docs/flow.md'] }]);
+    assert.deepEqual(ticket.gates.map(g => g.ok), [false]);
+    assert.equal(ticket.status, 'todo');
+    assert.equal(ticket.merged, false);
+    assert.equal(store.db.runs.some(run => run.mode === 'review'), false);
+
+    passed = true;
+    await submit();
+    assert.deepEqual(ticket.gates.map(g => g.ok), [false, true]);
+    assert.equal(ticket.status, 'review');
+    assert.equal(ticket.peerReview, true);
+    assert.equal(ticket.merged, false);
+    go();
+    const peer = await live(ticket);
+    assert.equal(peer.run.mode, 'review');
+    assert.equal(peer.agent.id, 'antigravity');
+    await engine.agentOp(peer.run.pass, 'review', { verdict: 'approve', text: 'Tài liệu đạt' });
+    release(ticket);
+    await peer.done;
+    assert.equal(ticket.status, 'done');
+    assert.equal(ticket.merged, true);
+  });
+}
