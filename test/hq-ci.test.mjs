@@ -214,8 +214,37 @@ test('CI đỏ lấy scope từ tệp test lỗi trong log, bỏ qua dòng đạ
   ]);
   assert.equal(f.created[0].scope.includes('**'), false);
 });
+test('CI đỏ ưu tiên location/stack ca lỗi TAP sau 20 dòng # Subtest kèm ok', async (t) => {
+  const passing = Array.from({ length: 20 }, (_, i) => [
+    `# Subtest: test/pass-${i + 1}.test.mjs`,
+    `ok ${i + 1} - test/pass-${i + 1}.test.mjs`,
+    '  ---',
+    `  location: '/home/runner/work/hq/hq/test/pass-${i + 1}.test.mjs:1:1'`,
+    '  duration_ms: 5.1',
+    '  ...',
+  ].join('\n'));
+  const failing = [
+    '# Subtest: test/target-fail.test.mjs',
+    'not ok 21 - test/target-fail.test.mjs',
+    '  ---',
+    '  duration_ms: 12.4',
+    "  location: '/home/runner/work/hq/hq/test/target-fail.test.mjs:18:1'",
+    "  failureType: 'testCodeFailure'",
+    "  error: 'AssertionError: expected true'",
+    '  stack: |-',
+    '    TestContext.<anonymous> (file:///home/runner/work/hq/hq/test/target-fail.test.mjs:20:5)',
+    '  ...',
+  ].join('\n');
+  const f = fixture(t, { conclusion: 'failure', logs: ['TAP version 13', ...passing, failing].join('\n') });
+  f.ci.merged(f.ticket);
+  await until(() => f.created.length > 0);
+  assert.deepEqual(f.created[0].scope, ['test/target-fail.test.mjs']);
+});
 for (const [label, existing] of [
   ['cùng SHA', { id: 'T-90', projectId: 'p', status: 'todo', title: 'Kiểm tra bản build', body: `Lỗi ở SHA ${head}` }],
+  ['CI run ID kèm SHA 7 ký tự', { id: 'T-195', projectId: 'p', status: 'doing', title: 'Xử lý lỗi build', body: `CI run 42 (${head.slice(0, 7)})` }],
+  ['CI run ID khớp độc lập', { id: 'T-95', projectId: 'p', status: 'todo', title: 'Theo dõi build', body: `CI run 42 (${base.slice(0, 7)})` }],
+  ['SHA rút gọn 7 ký tự', { id: 'T-93', projectId: 'p', status: 'todo', title: 'Kiểm tra bản build', body: `Lỗi commit (${head.slice(0, 7)})` }],
   ['cùng URL run', { id: 'T-91', projectId: 'p', status: 'doing', title: 'Theo dõi Actions', body: 'Xem https://github.com/owner/repo/actions/runs/42' }],
   ['vé Sửa CI đang mở', { id: 'T-92', projectId: 'p', status: 'review', title: 'Sửa CI sau T-10', body: 'Run cũ khác SHA' }],
 ]) test(`CI đỏ không tạo vé trùng khi có vé mở (${label}), chỉ thêm note`, async (t) => {
@@ -226,6 +255,16 @@ for (const [label, existing] of [
   assert.equal(f.created.length, 0);
   assert.ok(f.notes.some(([ticket, by, text, kind]) =>
     ticket.id === existing.id && by === 'hệ thống' && kind === 'error' && text.includes(head.slice(0, 12))));
+});
+test('CI đỏ so URL và ID run trọn vẹn, không khớp nhầm /runs/42 với /runs/420', async (t) => {
+  const tickets = [
+    { id: 'T-94', projectId: 'p', status: 'doing', title: 'Theo dõi Actions', body: `CI run 420 (${base.slice(0, 7)}) https://github.com/owner/repo/actions/runs/420` },
+  ];
+  const f = fixture(t, { conclusion: 'failure', tickets });
+  f.ci.merged(f.ticket);
+  await until(() => f.created.length > 0);
+  assert.equal(f.created.length, 1);
+  assert.equal(f.notes.some(([ticket]) => ticket.id === 'T-94'), false);
 });
 test('CI đỏ vẫn tạo vé mới nếu vé Sửa CI cũ đã done/cancelled hoặc thuộc dự án khác', async (t) => {
   const tickets = [
