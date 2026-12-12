@@ -5,7 +5,25 @@ import { test } from 'node:test';
 delete globalThis.navigator;
 globalThis.localStorage = { getItem: () => null };
 const { mountAccounts, renderAccounts, safeEmail } = await import('../server/hq/ui/accounts.js');
-const fixture = { id: 'fake-1', kind: 'codex', maskedEmail: 'a***@example.test', loggedIn: true, loginState: 'idle', enabled: true, maxConcurrent: 2, windows: [{ key: 'session', label: '<5h>', pct: 97, resetsAt: 1900000000000 }], until: 0 };
+const fixture = { id: 'fake-1', kind: 'codex', maskedEmail: 'a***@example.test', loggedIn: true, loginState: 'idle', enabled: true, maxConcurrent: 2, windows: [{ key: 'model', label: '<5h>', pct: 97, resetsAt: 1900000000000 }], until: 0 };
+
+test('Nhãn hạn mức API được dịch theo ngôn ngữ, kể cả nhãn thanh tiến trình', () => {
+  const windows = [
+    { key: 'session', label: '5 giờ', pct: 40, resetsAt: 0 },
+    { key: 'weekly', label: 'Tuần', pct: 50, resetsAt: 0 },
+    { key: 'quota-2', label: 'Hạn mức 2', pct: 60, resetsAt: 0 },
+    { key: 'Opus', label: 'Opus <model>', pct: 70, resetsAt: 0 },
+  ];
+  for (const [lang, labels] of Object.entries({ vi: ['5 giờ', 'Tuần', 'Hạn mức 2'], en: ['5 h', 'Week', 'Quota 2'], th: ['5 ชม.', 'สัปดาห์', 'โควตา 2'] })) {
+    const html = renderAccounts([{ ...fixture, windows }], lang);
+    for (const label of labels) {
+      assert.ok(html.includes(`<span>${label}</span>`));
+      assert.ok(html.includes(`aria-label="${label}"`));
+    }
+    assert.match(html, /Opus &lt;model&gt;/);
+    if (lang !== 'vi') assert.doesNotMatch(html, /5 giờ|Tuần|Hạn mức 2/);
+  }
+});
 
 test('Tài khoản hiển thị hạn mức đã dùng, escape và không lộ email chưa che', () => {
   const html = renderAccounts([fixture]);
