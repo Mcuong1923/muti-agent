@@ -8,6 +8,8 @@ import { computeMetrics } from '../server/hq/metrics.mjs';
 import { writeFakeAgent } from '../test/fake-agent.mjs';
 
 const MINUTE = 60_000, EPOCH = 1_000_000;
+const WORK_SEATS = [1, 2, 3, 4, 5, 6];
+const UI_TICKET_COUNT = 10;
 export const workload = Array.from({ length: 20 }, (_, i) => ({
   id: `T-${i + 1}`, minutes: 12 + (i % 4) * 2,
   dependsOn: i >= 10 ? [`T-${i - 9}`] : [],
@@ -71,7 +73,7 @@ export async function runFixture(mode, input = workload) {
 }
 
 // ETA của nhánh dài nhất theo đồ thị đã biết khi giao vé.
-function branchEtas(input) {
+function branchEtas(input, includeLeaves) {
   const dependents = new Map(input.map(item => [item.id, []]));
   for (const item of input) for (const id of item.dependsOn) dependents.get(id).push(item);
   const eta = new Map();
@@ -86,22 +88,26 @@ function branchEtas(input) {
     eta.set(item.id, minutes);
     return minutes;
   }
-  return new Map(input.map(item => [item.id, dependents.get(item.id).length ? estimate(item) : 0]));
+  return new Map(input.map(item => [item.id, includeLeaves || dependents.get(item.id).length ? estimate(item) : 0]));
 }
 
-// Lịch sự kiện: chỉ giao việc đã sẵn sàng cho ghế đang rảnh tại thời điểm đó.
-export function simulate(mode, input = workload, fixture = []) {
-  if (!['before', 'after-fifo', 'after'].includes(mode)) throw new Error('Chính sách không hợp lệ');
-  if (fixture.length !== input.length || input.some((x, i) => fixture[i]?.id !== x.id || fixture[i]?.ok !== true)) throw new Error('Thiếu kết quả fixture cho từng vé');
+function schedule(mode, input, fixture) {
   const ids = new Set(input.map(item => item.id));
   if (!input.length || ids.size !== input.length || input.some(item => item.dependsOn.some(id => !ids.has(id)))) throw new Error('Tải hoặc phụ thuộc không hợp lệ');
   const before = mode === 'before';
-  const etas = mode === 'after' ? branchEtas(input) : null;
+  const uiLocked = mode === 'preflight-locked';
+  const preflight = uiLocked || mode === 'preflight-unlocked';
+  const etas = mode === 'after' || preflight ? branchEtas(input, preflight) : null;
   const states = input.map((item, index) => ({ item, index, priority: Number(item.priority) || 0,
     phase: 'waiting', ready: 0, author: null, done: null, reviewWait: 0, rejects: 0, reviewerRejects: 0, gates: [] }));
+  const byId = new Map(states.map(state => [state.item.id, state]));
+  const uiStates = uiLocked ? states.slice(0, UI_TICKET_COUNT) : [];
+  // Gắn lượt QA của cả đợt với một vé để computeMetrics tính vào phút tester.
+  const visual = { item: input[0], phase: 'waiting' };
   const seats = Array.from({ length: 7 }, (_, id) => ({ id, job: null }));
   const runs = [], events = [], machine = [];
   let now = 0, reviewExecutionMinutes = 0, qaStarted = false, qaDone = false;
+  let uiShardsEnd, finalShardsEnd;
   const stamp = minute => EPOCH + minute * MINUTE;
   function finish(state) { state.phase = 'done'; state.done = now; }
   function transition(state, phase) {
@@ -112,7 +118,20 @@ export function simulate(mode, input = workload, fixture = []) {
     state.gates.push({ startedAt: stamp(now), endedAt: stamp(now + 1), ok: null });
     machine.push({ ticketId: state.item.id, phase: 'gate', start: now, end: now + 1 });
   }
-  function afterWork(state) { if (before) transition(state, 'review'); else startGate(state); }
+  function startShards(stage) {
+    const end = now + 5;
+    for (let shard = 0; shard < 4; shard++) {
+      machine.push({ ticketId: null, phase: 'shard', shard, start: now, end, ...(stage ? { stage } : {}) });
+    }
+    return end;
+  }
+  function afterWork(state, seat) {
+    if (preflight) {
+      transition(state, 'preflight-check');
+      start(state, seat, 'preflight-check', 1, 'dev');
+    } else if (before) transition(state, 'review');
+    else startGate(state);
+  }
   function start(state, seat, phase, duration, role) {
     if (phase === 'work') state.author = seat.id;
     if (phase === 'review') { state.reviewWait += now - state.ready; reviewExecutionMinutes += duration; }
@@ -129,13 +148,22 @@ export function simulate(mode, input = workload, fixture = []) {
       const bEta = b.phase === 'work' ? etas.get(b.item.id) : 0;
       if (priority || peer || bEta !== aEta) return priority || peer || bEta - aEta;
     }
-    return a.ready - b.ready || a.index - b.index;
+    return preflight ? a.index - b.index : a.ready - b.ready || a.index - b.index;
   }
   while (!qaDone) {
     for (const seat of seats) if (seat.job?.end === now) {
       const { state, phase } = seat.job; seat.job = null;
-      if (phase === 'work' || phase === 'fix') afterWork(state);
-      else if (phase === 'review') {
+      if (phase === 'work' || phase === 'fix') afterWork(state, seat);
+      else if (phase === 'preflight-check') {
+        // Chỉ đọc kết quả lệnh sau khi phút tự kiểm đã chạy hết.
+        const checkIndex = state.checkIndex ?? 0;
+        if (fixture[state.index].checks[checkIndex] === 0) startGate(state);
+        else {
+          state.checkIndex = checkIndex + 1;
+          transition(state, 'fix');
+          start(state, seat, 'fix', 3, 'dev');
+        }
+      } else if (phase === 'review') {
         if (before && state.item.defect && !state.rejects) {
           state.rejects++;
           state.reviewerRejects++;
@@ -143,24 +171,39 @@ export function simulate(mode, input = workload, fixture = []) {
         } else finish(state);
       } else if (phase === 'qa-manual') {
         state.phase = 'qa-done';
-      } else if (phase === 'qa-visual') qaDone = true;
+      } else if (phase === 'qa-visual') {
+        if (preflight) state.phase = 'qa-done';
+        else qaDone = true;
+      }
     }
     for (const state of states) if (state.phase === 'gating' && state.gates.at(-1).endedAt === stamp(now)) {
       const gate = state.gates.at(-1);
-      gate.ok = !state.item.defect || state.rejects > 0;
+      gate.ok = preflight ? fixture[state.index].gatePassed : !state.item.defect || state.rejects > 0;
       if (!gate.ok) {
         state.rejects++;
         transition(state, 'fix');
-      } else if (state.item.highRisk) transition(state, 'review');
+      } else if (preflight ? fixture[state.index].peer : state.item.highRisk) transition(state, 'review');
       else finish(state);
     }
-    for (const state of states) if (state.phase === 'waiting' && state.item.dependsOn.every(id => states.find(s => s.item.id === id)?.done !== null)) transition(state, 'work');
+    for (const state of states) if (state.phase === 'waiting' && state.item.dependsOn.every(id => byId.get(id).done !== null)) transition(state, 'work');
+    if (uiLocked && uiShardsEnd === undefined && uiStates.every(state => state.phase === 'done')) uiShardsEnd = startShards('ui');
     if (!qaStarted && states.every(s => s.phase === 'done')) {
       qaStarted = true;
       if (before) for (const state of states) transition(state, 'qa-manual');
-      else { for (let shard = 0; shard < 4; shard++) machine.push({ ticketId: null, phase: 'shard', shard, start: now, end: now + 5 }); states[0].phase = 'qa-shards'; }
+      else {
+        finalShardsEnd = startShards(preflight ? 'final' : undefined);
+        if (!preflight) states[0].phase = 'qa-shards';
+      }
     }
-    if (qaStarted && !before && states[0].phase === 'qa-shards' && machine.filter(m => m.phase === 'shard').every(m => m.end <= now)) transition(states[0], 'qa-visual');
+    if (preflight) {
+      const visualReady = uiLocked ? uiShardsEnd : finalShardsEnd;
+      if (visualReady !== undefined && visualReady <= now && visual.phase === 'waiting' && !seats[6].job) {
+        visual.ready = visualReady;
+        start(visual, seats[6], 'qa-visual', 10, 'tester');
+      }
+      qaDone = visual.phase === 'qa-done' && finalShardsEnd !== undefined && finalShardsEnd <= now;
+    }
+    if (!preflight && states[0].phase === 'qa-shards' && finalShardsEnd <= now) transition(states[0], 'qa-visual');
     if (qaStarted && before && states.every(s => s.phase === 'qa-done')) qaDone = true;
     if (qaDone) break;
     const ready = states.filter(s => ['work', 'fix', 'review', 'qa-manual', 'qa-visual'].includes(s.phase)).sort(compareReady);
@@ -169,8 +212,8 @@ export function simulate(mode, input = workload, fixture = []) {
       let eligible;
       if (phase === 'qa-manual' || phase === 'qa-visual') eligible = [6];
       else if (phase === 'fix') eligible = [state.author];
-      else if (phase === 'review') eligible = before ? [0] : [1, 2, 3, 4, 5, 6].filter(id => id !== state.author);
-      else eligible = before ? [1 + state.index % 5] : [1, 2, 3, 4, 5, 6];
+      else if (phase === 'review') eligible = before ? [0] : WORK_SEATS.filter(id => id !== state.author);
+      else eligible = before ? [1 + state.index % 5] : WORK_SEATS;
       const seat = eligible.map(id => seats[id]).find(s => !s.job);
       if (!seat) continue;
       const duration = phase === 'work' ? state.item.minutes : phase === 'fix' ? 3 : phase === 'qa-visual' ? 10 : 2;
@@ -178,7 +221,7 @@ export function simulate(mode, input = workload, fixture = []) {
       start(state, seat, phase, duration, role);
     }
     const future = [...seats.filter(s => s.job).map(s => s.job.end), ...states.filter(s => s.phase === 'gating').map(s => (s.gates.at(-1).endedAt - EPOCH) / MINUTE),
-      ...(states[0].phase === 'qa-shards' ? machine.filter(m => m.phase === 'shard').map(m => m.end) : [])].filter(t => t > now);
+      uiShardsEnd, finalShardsEnd].filter(t => t > now);
     if (!future.length) throw new Error('Lịch bị kẹt: phụ thuộc không hợp lệ hoặc không có ghế');
     now = Math.min(...future);
   }
@@ -193,7 +236,31 @@ export function simulate(mode, input = workload, fixture = []) {
   };
   return { mode, workload: structuredClone(input), fixture, tickets, runs, events, machine, wallMinutes: now,
     machineMinutes: machine.reduce((sum, m) => sum + m.end - m.start, 0),
-    reviewWaitMinutes: states.reduce((sum, s) => sum + s.reviewWait, 0), reviewExecutionMinutes, gateCaught, rejectedBy, metrics };
+    reviewWaitMinutes: states.reduce((sum, s) => sum + s.reviewWait, 0), reviewExecutionMinutes, gateCaught, rejectedBy, metrics,
+    ...(preflight ? { preflightChecks: events.filter(event => event.phase === 'preflight-check').length,
+      preflightFixes: events.filter(event => event.phase === 'fix').length } : {}) };
+}
+
+// Lịch sự kiện: chỉ giao việc đã sẵn sàng cho ghế đang rảnh tại thời điểm đó.
+export function simulate(mode, input = workload, fixture = []) {
+  if (!['before', 'after-fifo', 'after'].includes(mode)) throw new Error('Chính sách không hợp lệ');
+  if (fixture.length !== input.length || input.some((x, i) => fixture[i]?.id !== x.id || fixture[i]?.ok !== true)) throw new Error('Thiếu kết quả fixture cho từng vé');
+  return schedule(mode, input, fixture);
+}
+
+export function simulatePreflight(log, input = workload) {
+  if (!Array.isArray(log) || log.length !== input.length) throw new Error(`Log tự kiểm phải có đúng ${input.length} vé`);
+  for (const [index, item] of input.entries()) {
+    const row = log[index];
+    if (row?.id !== item.id) throw new Error(`Log tự kiểm dòng ${index + 1} phải là ${item.id}`);
+    const expected = item.defect ? [1, 0] : [0];
+    if (!Array.isArray(row.checks) || row.checks.length !== expected.length || expected.some((code, i) => row.checks[i] !== code)) {
+      throw new Error(`Log tự kiểm ${item.id} có checks sai với tải gốc`);
+    }
+    if (row.gatePassed !== true) throw new Error(`Log tự kiểm ${item.id} phải xác nhận gatePassed=true sau bàn giao`);
+    if (row.peer !== Boolean(item.highRisk)) throw new Error(`Log tự kiểm ${item.id} có peer sai với rủi ro của vé`);
+  }
+  return { lockedUi: schedule('preflight-locked', input, log), unlockedUi: schedule('preflight-unlocked', input, log) };
 }
 
 export async function runSimulation(input = workload) {
@@ -205,6 +272,15 @@ export async function runSimulation(input = workload) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { console.log(JSON.stringify(await runSimulation(), null, 2)); }
-  catch (error) { console.error(error.stack || error); process.exitCode = 1; }
+  try {
+    const args = process.argv.slice(2);
+    let result;
+    if (!args.length) result = await runSimulation();
+    else {
+      if (args.length !== 2 || args[0] !== '--preflight') throw new Error('Cách dùng: node scripts/hq-simulate.mjs [--preflight <file.json>]');
+      const log = JSON.parse(await fs.readFile(args[1], 'utf8'));
+      result = simulatePreflight(log);
+    }
+    console.log(JSON.stringify(result, null, 2));
+  } catch (error) { console.error(error.stack || error); process.exitCode = 1; }
 }
