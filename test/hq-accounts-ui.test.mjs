@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+// Mô phỏng môi trường Node 20 kể cả khi chạy bộ test bằng Node mới hơn.
+delete globalThis.navigator;
 globalThis.localStorage = { getItem: () => null };
 const { renderAccounts, safeEmail } = await import('../server/hq/ui/accounts.js');
 const fixture = { id: 'fake-1', kind: 'codex', maskedEmail: 'a***@example.test', loggedIn: true, loginState: 'idle', enabled: true, maxConcurrent: 2, windows: [{ key: 'session', label: '<5h>', pct: 97, resetsAt: 1900000000000 }], until: 0 };
