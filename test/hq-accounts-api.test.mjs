@@ -51,7 +51,7 @@ async function fixture(t, office = null) {
     }
     assert.fail('CLI giả chưa kết thúc');
   }
-  return { dir, home, call, settled, bins };
+  return { dir, home, call, settled, bins, store: hq.store };
 }
 
 test('GET và POST chỉ cho loopback có X-HQ, đúng tuyến và phương thức', async t => {
@@ -148,6 +148,54 @@ test('Chỉ nhận quota Office khớp profile, che tên nhóm riêng tư và kh
     { key: 'quota-2', label: 'Hạn mức 2', pct: 7, resetsAt: 0 },
   ]);
   assert.equal(row.until, 0);
+});
+
+test('GET và POST trả mốc khóa 429 hiện hành theo profile, ưu tiên mốc muộn hơn', async t => {
+  const secondEmail = 'second-private@example.test';
+  const firstWindow = { key: 'session', pct: 20, resetsAt: reset };
+  const secondWindow = { key: 'session', pct: 30, resetsAt: reset };
+  const { call, dir, bins, store } = await fixture(t, { ai: { codex: { list: [
+    { email, windows: [firstWindow] }, { email: secondEmail, windows: [secondWindow] },
+  ] } } });
+  const profiles = ['profile-one', 'profile-two'].map(id => ({
+    id, kind: 'codex', enabled: true, maxConcurrent: 1, loginState: 'idle',
+  }));
+  const root = path.join(dir, 'hq', 'accounts');
+  for (const [index, profile] of profiles.entries()) {
+    const folder = path.join(root, profile.id);
+    const claims = Buffer.from(JSON.stringify({ email: [email, secondEmail][index] })).toString('base64url');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'auth.json'), JSON.stringify({ tokens: {
+      refresh_token: secret, id_token: `fake.${claims}.fake`,
+    } }), { mode: 0o600 });
+  }
+  fs.writeFileSync(path.join(root, 'accounts.json'), JSON.stringify({ version: 1, profiles }), { mode: 0o600 });
+  bins.codex = path.join(dir, 'codex.mjs');
+  fs.writeFileSync(bins.codex, "if (process.argv.includes('status')) console.log('Logged in using ChatGPT');");
+
+  const [first, second] = profiles.map((profile, index) => ({
+    ...profile, loggedIn: true, maskedEmail: index ? 's***@example.test' : 'f***@example.test',
+    windows: [{ ...[firstWindow, secondWindow][index], label: '5 giờ' }], until: 0,
+  }));
+  const response = (...accounts) => ({ code: 200, body: { ok: true, accounts } });
+  assert.deepEqual(await call(), response(first, second));
+
+  const engineUntil = Date.now() + 15 * 60_000;
+  store.db.accountOutUntil = { [first.id]: engineUntil, [second.id]: String(engineUntil), [secret]: reset };
+  assert.deepEqual(await call(), response({ ...first, until: engineUntil }, second));
+  second.maxConcurrent = 2;
+  assert.deepEqual(await call('/update', { id: second.id, maxConcurrent: 2 }),
+    response({ ...first, until: engineUntil }, second));
+
+  firstWindow.pct = 100;
+  const fromSource = { ...first, windows: [{ ...firstWindow, label: '5 giờ' }], until: reset };
+  assert.deepEqual(await call(), response(fromSource, second));
+  store.db.accountOutUntil[first.id] = reset + 60_000;
+  assert.deepEqual(await call(), response({ ...fromSource, until: reset + 60_000 }, second));
+
+  firstWindow.pct = 20;
+  store.db.accountOutUntil[first.id] = Date.now() - 1;
+  assert.deepEqual(await call(), response(first, second));
 });
 
 test('CLI không có sẵn trả failed, lỗi kho và sai profile dùng thông báo cố định', async t => {

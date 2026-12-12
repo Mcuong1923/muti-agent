@@ -30,7 +30,10 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => null }) {
   const dir = path.join(dataDir, 'hq');
   const store = createStore(dir);
-  const accounts = createAccountsApi({ dir, resolveBin: kind => resolveBin(kind, store.db.settings), usage });
+  const accounts = createAccountsApi({
+    dir, resolveBin: kind => resolveBin(kind, store.db.settings), usage,
+    getAccountOutUntil: id => store.db.accountOutUntil?.[id],
+  });
   const engine = createEngine({ store, dataDir: dir, port, emitHook, usage, getAccounts: accounts.getAccounts });
   const chat = createChat({ store, engine });
   const db = () => store.db;
