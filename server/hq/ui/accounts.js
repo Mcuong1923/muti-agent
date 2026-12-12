@@ -41,7 +41,12 @@ export function mountAccounts(root) {
   const accept = (response) => { if (!response || response.ok !== true || !Array.isArray(response.accounts)) throw new Error('invalid response'); accounts = response.accounts; };
   async function load() {
     if (!active || busy) return;
-    try { accept(await api('/hq/api/accounts')); error = ''; } catch { error = words[lang].error; }
+    try {
+      const r = await fetch('/hq/api/accounts', { cache: 'no-store', headers: { 'X-HQ': '1' } });
+      const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }));
+      if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
+      accept(j); error = '';
+    } catch { error = words[lang].error; }
     loading = false;
     if (!active) return;
     if (!root.contains(document.activeElement)) draw();
