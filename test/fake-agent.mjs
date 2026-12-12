@@ -20,16 +20,17 @@ export function createHqFixture() {
   const keys = [...Object.keys(process.env).filter(key => key.startsWith('HQ_')),
     'TMPDIR', 'TEMP', 'TMP', 'FAKE_HQ_ROOT', 'FAKE_HQ_CHECK_SHIM', 'GIT_CEILING_DIRECTORIES'];
   const originalEnv = Object.fromEntries(keys.map(key => [key, process.env[key]]));
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hq-suite-')));
+  const tempPath = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-suite-'));
+  const dir = fs.realpathSync.native(tempPath);
   for (const key of keys) delete process.env[key];
   for (const key of ['TMPDIR', 'TEMP', 'TMP', 'FAKE_HQ_ROOT', 'GIT_CEILING_DIRECTORIES']) process.env[key] = dir;
   process.chdir(dir);
-  return { dir, cleanup() {
+  return { dir, tempPath, async cleanup() {
     process.chdir(originalCwd);
     for (const [key, value] of Object.entries(originalEnv)) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } };
 }
 
@@ -46,8 +47,29 @@ import(${JSON.stringify(import.meta.url)});
   return entry;
 }
 
+const childTasks = [
+  { to: 'codex', file: 'a.txt', check: 'test/a.test.mjs' },
+  { to: 'antigravity', file: 'b.txt', check: 'test/b.test.mjs' },
+];
+
+// Ghi vào repo thử trước khi tạo worktree để mỗi dev có thể nghiệm thu độc lập.
+export function writeFakeTaskChecks(repo) {
+  fs.mkdirSync(path.join(repo, 'test'), { recursive: true });
+  for (const { to, file, check } of childTasks) {
+    fs.writeFileSync(path.join(repo, check), `import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+test('${to} ghi ${file} kèm mã ticket', () => {
+  const output = readFileSync(new URL('../${file}', import.meta.url), 'utf8');
+  assert.match(output, /^${to} T-\\d+\\n$/);
+});
+`);
+  }
+}
+
 const argv = process.argv.slice(2);
-const fixtureFile = fs.realpathSync(fileURLToPath(import.meta.url));
+const fixtureFile = fs.realpathSync.native(fileURLToPath(import.meta.url));
 const kind = argv[0] === 'exec' ? 'codex' : argv.includes('--input-format') ? 'agy' : 'claude';
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const hqScript = fileURLToPath(new URL('../bin/hq.mjs', import.meta.url));
@@ -57,21 +79,22 @@ const hq = (...a) => execFileSync(process.execPath, [hqScript, ...a], {
 
 function isEntryPoint() {
   if (!process.argv[1]) return false;
-  try { return fs.realpathSync(process.argv[1]) === fixtureFile; }
+  try { return path.relative(fixtureFile, fs.realpathSync.native(process.argv[1])) === ''; }
   catch { return false; }
 }
 
 let input = '';
 // Node có thể tự phát hiện tệp này khi chạy node --test không truyền danh sách.
 if (argv.includes('--fixture-agent') && argv[0] !== 'models' && isEntryPoint()) {
-  const cwd = fs.realpathSync('.');
+  const cwd = fs.realpathSync.native('.');
   const root = process.env.FAKE_HQ_ROOT;
-  const relative = root && path.relative(fs.realpathSync(root), cwd);
-  if (cwd === path.dirname(path.dirname(fixtureFile)) ||
+  const relative = root && path.relative(fs.realpathSync.native(root), cwd);
+  if (path.relative(path.dirname(path.dirname(fixtureFile)), cwd) === '' ||
       !relative || relative.split(path.sep)[0] === '..' || path.isAbsolute(relative) ||
       !/^T-\d+$/.test(process.env.HQ_TICKET || '')) {
     throw new Error('Fake-agent cần cwd trong fixture và mã ticket giả hợp lệ');
   }
+  process.stdin.setEncoding('utf8');
   process.stdin.on('data', (c) => {
     input += c;
     if (kind === 'agy' && input.includes('\n')) run(JSON.parse(input.split('\n')[0]).message.content);
@@ -112,9 +135,10 @@ function run(prompt) {
     } else if (/Tiêu đề: LỆNH TỔNG/.test(prompt) && !prompt.includes('Các ticket con bạn đã chia ra')) {
       tool('Bash', { command: 'hq team' });
       hq('plan', 'save', 'Mục tiêu: tạo và kiểm tra hai tệp.\nGiao Codex a.txt và Antigravity b.txt.\nDuyệt từng thay đổi rồi kiểm tra nhánh tích hợp.');
-      const a = hq('task', 'create', '--to', 'codex', '--title', 'Tạo a.txt', '--body', 'ghi a');
-      const b = hq('task', 'create', '--to', 'antigravity', '--title', 'Tạo b.txt', '--body', 'ghi b');
-      hq('msg', 'send', '--to', 'commander', '--body', `Đã chia: ${a} / ${b}`);
+      const created = childTasks.map(({ to, file, check }) => hq('task', 'create',
+        '--to', to, '--title', `Tạo ${file}`, '--body', `Ghi tên agent và mã ticket vào ${file}`,
+        '--scope', JSON.stringify([file]), '--accept', `node --test ${check}`));
+      hq('msg', 'send', '--to', 'commander', '--act', 'inform', '--body', `Đã chia: ${created.join(' / ')}`);
       hq('memory', 'add', 'Dự án dùng file txt để thử');
       hq('done', 'Kế hoạch: chia 2 việc');
     } else if (prompt.includes('Các ticket con bạn đã chia ra')) {

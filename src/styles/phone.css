@@ -10,6 +10,8 @@
 
 /* the top bar: the mark, the plan and the Mac at a glance, settings; the rest lives in the tab bar */
 .is-phone .topbar { padding: 0 10px; gap: 8px; }
+/* Raise the header's stacking context while a phone sheet inside it is open. */
+.is-phone .topbar:has(#pop-plan:not([hidden]), #pop-look:not([hidden])) { z-index: 33; }
 .is-phone .tb-brand { gap: 6px; font-size: 1rem; }
 .is-phone .tb-brand > span:not(.logo):not(.demo-chip), .is-phone .demo-more, .is-phone .replay-chip { display: none; }
 .is-phone .tb-brand .demo-chip { padding: 3px 7px; font-size: .62rem; }

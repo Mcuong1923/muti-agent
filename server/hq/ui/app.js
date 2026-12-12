@@ -10,6 +10,8 @@ import { setupShell, resetShell, refreshShell, connection } from './shell.js';
 import { lookupPage } from './lookups.js';
 import { BRAND_SRC, roleMark, teamMark } from './marks.js';
 import { usageText, usageGroups } from './ui.js';
+import { bindMetrics, ciOptions } from './metrics-ui.js';
+import { mountAccounts } from './accounts.js';
 
 let tab = '', openTicket = null, ticketRequest = 0, returnToDesk = '';
 
@@ -512,8 +514,10 @@ const projects = {
 
 // ================= Lượt chạy =================
 const runs = {
-  build() { return `<h1>Lượt chạy</h1><p class="sub">Theo dõi tiến độ và xem nhật ký các lượt làm việc hoặc review. I: đầu vào gồm cache; C: đọc cache; W: ghi cache; U: đầu vào chưa cache; O: đầu ra. Không cộng I với C hoặc W. Chỉ hiển thị các lượt còn lưu.</p><div id="usage-summary"></div><div class="table-wrap"><table class="runs-table"><thead><tr><th>Lượt</th><th>Agent</th><th>Ticket</th><th>Vai trò / mục đích</th><th>Token</th><th>Trạng thái</th><th>Bắt đầu</th><th>Tóm tắt</th><th></th></tr></thead><tbody id="r-list"></tbody></table></div><div id="r-log"></div>`; },
-  bind() {},
+  build() { return `<h1>Lượt chạy</h1><section class="card" aria-labelledby="metrics-title"><h2 id="metrics-title">Hiệu suất đội</h2><div class="grid2"><div><label for="metrics-project">Dự án</label><select id="metrics-project"><option value="">Tất cả dự án</option>${S.projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div><div><label for="metrics-parent">Ticket cha</label><select id="metrics-parent"><option value="">Tất cả đợt</option>${S.tickets.map((t) => `<option value="${esc(t.id)}">${esc(t.id)} · ${esc(t.title)}</option>`).join('')}</select></div><div><label for="metrics-from">Từ giờ</label><input id="metrics-from" type="datetime-local"></div><div><label for="metrics-to">Đến giờ</label><input id="metrics-to" type="datetime-local"></div></div><button type="button" id="metrics-load">Xem hiệu suất</button><div id="metrics-result" aria-live="polite"></div><p class="faint">Review và tỉ lệ trả lại tính theo ticket được tạo trong khoảng; lượt chạy và cổng tính theo phần thời gian nằm trong khoảng.</p></section><p class="sub">Theo dõi tiến độ và xem nhật ký các lượt làm việc hoặc review. I: đầu vào gồm cache; C: đọc cache; W: ghi cache; U: đầu vào chưa cache; O: đầu ra. Không cộng I với C hoặc W. Chỉ hiển thị các lượt còn lưu.</p><div id="usage-summary"></div><div class="table-wrap"><table class="runs-table"><thead><tr><th>Lượt</th><th>Agent</th><th>Ticket</th><th>Vai trò / mục đích</th><th>Token</th><th>Trạng thái</th><th>Bắt đầu</th><th>Tóm tắt</th><th></th></tr></thead><tbody id="r-list"></tbody></table></div><div id="r-log"></div>`; },
+  bind() {
+    bindMetrics();
+  },
   update() {
     $('#usage-summary').innerHTML = ['ticketId', 'agentId', 'kind'].map((key) => {
       const label = { ticketId: 'Ticket', agentId: 'Agent', kind: 'CLI' }[key];
@@ -530,13 +534,15 @@ const runs = {
 };
 
 // ================= Cài đặt =================
+let unmountAccounts = () => {};
 const settings = {
   build() {
     const s = S.settings;
-    return `<h1>Cài đặt</h1><p class="sub">Thiết lập quy trình làm việc của đội agent.</p><div class="card settings"><h2>Điều phối</h2>
+    return `<h1>Cài đặt</h1><p class="sub">Thiết lập quy trình làm việc của đội agent.</p><section class="card accounts-card" id="accounts-settings"></section><div class="card settings"><h2>Điều phối</h2>
     <label class="inline"><input type="checkbox" id="s-auto" ${s.autoRun ? 'checked' : ''}> Tự chạy ticket (tắt để tạm dừng cả đội)</label><br>
     <label class="inline"><input type="checkbox" id="s-review" ${s.requireReview !== false ? 'checked' : ''}> Yêu cầu reviewer hoặc trưởng nhóm duyệt ticket có thay đổi code</label><br>
     <label class="inline"><input type="checkbox" id="s-merge" ${s.autoMerge !== false ? 'checked' : ''}> Tự gộp ticket đã duyệt vào ${esc(S.integration)}</label>
+    <label for="s-ci">Tự đẩy CI</label><select id="s-ci">${ciOptions(s.ciAutoPush)}</select>
     <div class="grid2"><div><label for="s-max">Số agent tối đa chạy cùng lúc</label><input id="s-max" type="number" min="1" max="12" value="${s.maxConcurrent}"></div>
     <div><label for="s-timeout">Thời gian chờ phản hồi (phút)</label><input id="s-timeout" type="number" min="5" max="240" value="${s.runTimeoutMin || 45}"></div></div>
     <h2>Đường dẫn CLI</h2>
@@ -561,11 +567,12 @@ const settings = {
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="primary" id="s-save">Lưu cài đặt</button></div></div>`;
   },
   bind() {
+    unmountAccounts = mountAccounts($('#accounts-settings'));
     $('#s-save').onclick = act(async () => {
       const bins = {}; for (const i of document.querySelectorAll('[data-bin]')) if (i.value.trim()) bins[i.dataset.bin] = i.value.trim();
       const gemini = { apiKey: $('#g-key').value, mode: $('#g-mode').value, textModel: $('#g-text').value, imageModel: $('#g-image').value };
       const driveBridge = { enabled: $('#drive-enabled').checked, path: $('#drive-path').value.trim() };
-      await api('/hq/api/settings', { autoRun: $('#s-auto').checked, requireReview: $('#s-review').checked, autoMerge: $('#s-merge').checked, maxConcurrent: Number($('#s-max').value), runTimeoutMin: Number($('#s-timeout').value), bins, gemini, driveBridge });
+      await api('/hq/api/settings', { autoRun: $('#s-auto').checked, requireReview: $('#s-review').checked, autoMerge: $('#s-merge').checked, ciAutoPush: $('#s-ci').value === 'auto' ? null : $('#s-ci').value === 'on', maxConcurrent: Number($('#s-max').value), runTimeoutMin: Number($('#s-timeout').value), bins, gemini, driveBridge });
       toast('Đã lưu'); await update();
       if (tab === 'settings') show(tab, true);
     });
@@ -584,6 +591,7 @@ const settings = {
     });
   },
   update() {},
+  leave() { unmountAccounts(); },
 };
 
 const lookups = lookupPage(update);

@@ -1,11 +1,36 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { existingRealPath } from './git.mjs';
 
 const fold = (s) => s.normalize('NFKC').toUpperCase().normalize('NFC');
 
-export function relatedRoots(a, b) {
-  const x = fold(path.resolve(a)), y = fold(path.resolve(b));
-  return x === y || x.startsWith(y + '/') || y.startsWith(x + '/') || x === '/' || y === '/';
+function normalizeRoot(value, platform) {
+  const raw = String(value);
+  if (platform === 'win32') {
+    const cleaned = raw
+      .replace(/^\\\\\?\\UNC\\/i, '\\\\')
+      .replace(/^\\\\\?\\(?=[A-Za-z]:[\\/])/, '');
+    return fold(path.win32.resolve(cleaned));
+  }
+  return fold(path.posix.resolve(raw));
+}
+
+function relatedPathNames(a, b, platform) {
+  const sep = platform === 'win32' ? '\\' : '/';
+  const x = normalizeRoot(a, platform), y = normalizeRoot(b, platform);
+  const withSep = (p) => (p.endsWith(sep) ? p : p + sep);
+  return x === y || x.startsWith(withSep(y)) || y.startsWith(withSep(x));
+}
+
+export function relatedRoots(a, b, platform = process.platform, fsImpl = fs) {
+  if (relatedPathNames(a, b, platform)) return true;
+  // Gốc đã lưu của dự án hoặc khóa recovery có thể là junction hay tên 8.3.
+  try {
+    return relatedPathNames(existingRealPath(a, platform, fsImpl), existingRealPath(b, platform, fsImpl), platform);
+  } catch (err) {
+    // Gốc chưa tồn tại chỉ so theo tên. Nếu mất quyền đọc, giữ khóa đang có.
+    return err.code !== 'ENOENT' && err.code !== 'ENOTDIR';
+  }
 }
 
 export function normalizeScope(root, value = []) {

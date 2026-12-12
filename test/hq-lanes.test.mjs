@@ -62,7 +62,7 @@ test('worktree mới và dùng lại nạp được dependency, git giữ cây s
   await ensureIntegration(repo, 'main');
   for (const reused of [false, true]) {
     assert.equal((await ensureWorktree(repo, wt, 'hq/t-34')).reused, reused);
-    assert.equal(fs.realpathSync(path.join(wt, 'node_modules')), fs.realpathSync(path.dirname(pkg)));
+    assert.equal(fs.realpathSync.native(path.join(wt, 'node_modules')), fs.realpathSync.native(path.dirname(pkg)));
     assert.equal(execFileSync(process.execPath, ['-p', 'require("dep")'], { cwd: wt, encoding: 'utf8' }).trim(), '34');
     assert.equal((await git(wt, ['status', '--porcelain'])).out, '');
   }
@@ -88,7 +88,7 @@ test('làn direct giữ scope từ starting tới khi nhóm thoát, reader chạ
     fs.renameSync('orphan.tmp', 'orphan.pid');
     setTimeout(() => process.exit(0), 30_000);
   `);
-  const checkCwd = `if (cwd !== fs.realpathSync(${JSON.stringify(repo)})) throw new Error('Sai thư mục dự án');`;
+  const checkCwd = `if (fs.realpathSync.native(cwd) !== fs.realpathSync.native(${JSON.stringify(repo)})) throw new Error('Sai thư mục dự án');`;
   const fake = writeAgent(dir, 'fake', `
     ${checkCwd}
     await readPrompt();
@@ -360,19 +360,26 @@ test('API chặn gốc lồng, CLI giữ nguyên JSON scope và cờ một thàn
   const { engine, store } = hq;
   store.db.settings.autoRun = false;
   const url = 'http://127.0.0.1:' + port;
-  const post = async (route, payload) => (await fetch(url + '/hq/api/' + route, {
-    method: 'POST', headers: { 'x-hq': '1', 'content-type': 'application/json' }, body: JSON.stringify(payload),
-  })).json();
+  const post = async (route, payload, expectedStatus) => {
+    const response = await fetch(url + '/hq/api/' + route, {
+      method: 'POST', headers: { 'x-hq': '1', 'content-type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    const result = await response.json();
+    if (expectedStatus !== undefined) assert.equal(response.status, expectedStatus, JSON.stringify(result));
+    return result;
+  };
   try {
     const team = store.db.teams.find((x) => x.positions.some((p) => p.role === 'dev' && p.agentId));
     team.positions.find((p) => p.role === 'lead').agentId = '';
     const dev = team.positions.find((p) => p.role === 'dev').agentId;
     const project = (await post('projects', { repoPath: repo, workMode: 'direct', teamId: team.id })).project;
     assert.match((await post('projects', { repoPath: path.join(repo, 'sub'), workMode: 'direct' })).error, /lồng/);
-    const alias = path.join(dir, 'alias');
+    const alias = path.join(dir, 'RUNNER~1');
     linkDirectory(repo, alias);
+    assert.match((await post('projects', { repoPath: path.join(alias, 'sub'), workMode: 'direct' })).error, /lồng/);
     store.project(project.id).repoPath = alias;
     assert.match((await post('projects', { repoPath: path.join(repo, 'sub'), workMode: 'direct' })).error, /lồng/);
+    assert.equal(store.db.projects.length, 1);
     const command = { projectId: project.id, title: 'Lệnh thử' };
     assert.match((await post('command', command)).error, /Tech Lead/);
     assert.match((await post('command', { ...command, directToMember: true, to: dev })).error, /CTO/);
@@ -380,6 +387,25 @@ test('API chặn gốc lồng, CLI giữ nguyên JSON scope và cờ một thàn
     const { ticket } = await post('command', { ...command, directToMember: true, scope: ['src/'] });
     assert.equal(ticket.id, 'T-1');
     assert.equal(ticket.singleMember, true);
+    await t.test('ticket mở cho phép đổi tên qua alias cũ và chặn chuyển gốc', async () => {
+      const other = path.join(dir, 'repo khác');
+      fs.mkdirSync(other);
+      for (const repoPath of [other, path.join(alias, 'sub')]) {
+        const move = await post('projects', { id: project.id, repoPath }, 400);
+        assert.match(move.error, /ticket mở/);
+        assert.equal(store.project(project.id).repoPath, alias);
+      }
+      const rename = await post('projects', { id: project.id, name: 'Tên mới', repoPath: alias }, 200);
+      assert.equal(rename.project.name, 'Tên mới');
+      assert.equal(rename.project.repoPath, fs.realpathSync.native(repo));
+      assert.equal(rename.project.id, project.id);
+    });
+    await t.test('chặn đăng ký lại gốc direct cũ ở chế độ git dù thư mục chưa có Git', async () => {
+      store.project(project.id).repoPath = alias;
+      const duplicate = await post('projects', { name: 'Dự án khác', repoPath: alias, workMode: 'git' }, 400);
+      assert.match(duplicate.error, /đã được đăng ký/);
+      assert.equal(store.db.projects.length, 1);
+    });
     const agent = { ...store.agent(ticket.assignee), teamId: team.id };
     engine.live.set('fixture', { run: { pass: 'fixture' }, agent, ticket: store.ticket(ticket.id), mode: 'work' });
     const cli = async (...args) => (await promisify(execFile)(process.execPath, [hqScript, ...args], {

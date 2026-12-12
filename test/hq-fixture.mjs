@@ -1,29 +1,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { before } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isolateHqTests } from './fake-agent.mjs';
 
 export const hqScript = fileURLToPath(new URL('../bin/hq.mjs', import.meta.url));
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
-export function isolateHqFixtures() {
-  isolateHqTests();
-  before(() => {
-    process.env.TEMP = process.env.FAKE_HQ_ROOT;
-    process.env.TMP = process.env.FAKE_HQ_ROOT;
-  });
+export { isolateHqTests as isolateHqFixtures };
+
+export async function waitForFixture(check, message = 'Hết thời gian chờ fixture') {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const value = check();
+    if (value) return value;
+    await delay(20);
+  }
+  throw new Error(message);
 }
 
 const fixtureGuard = `
 const fs = require('node:fs');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
-const cwd = fs.realpathSync('.');
+const cwd = fs.realpathSync.native('.');
 const root = process.env.FAKE_HQ_ROOT;
-const relative = root && path.relative(fs.realpathSync(root), cwd);
+const relative = root && path.relative(fs.realpathSync.native(root), cwd);
 if (!relative || relative.split(path.sep)[0] === '..' || path.isAbsolute(relative) ||
-    cwd === fs.realpathSync(${JSON.stringify(repoRoot)})) {
+    path.relative(fs.realpathSync.native(${JSON.stringify(repoRoot)}), cwd) === '') {
   throw new Error('Fixture cần cwd bên trong thư mục thử nghiệm');
 }
 async function waitForFile(name) {
@@ -42,7 +46,9 @@ function writeScript(file, source) {
 
 // W1 mở .cjs bằng Node trên Windows, còn POSIX chạy bằng shebang.
 export function writeAgent(dir, name, source) {
-  return writeScript(path.resolve(dir, `${name}.cjs`), `${fixtureGuard}
+  return writeScript(path.resolve(dir, `${name}.cjs`), `
+if (process.argv[2] === 'models') process.exit(0);
+${fixtureGuard}
 const { execFileSync, spawn } = require('node:child_process');
 const ticket = process.env.HQ_TICKET;
 if (!/^T-\\d+$/.test(ticket || '')) throw new Error('Fixture cần mã ticket giả');

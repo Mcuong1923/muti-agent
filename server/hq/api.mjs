@@ -14,6 +14,7 @@ import { modelCatalog, recommendations } from './catalog.mjs';
 import { driveSettings } from './drive.mjs';
 import { deskSettings } from './desk.mjs';
 import { createChat } from './chat.mjs';
+import { computeMetrics } from './metrics.mjs';
 import { ensureStandby, kindOrder, KIND_ORDER } from './budget.mjs';
 import * as G from './git.mjs';
 import {
@@ -177,6 +178,17 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
 
   const localPath = (value) => path.resolve(String(value).replace(/^~(?=\/|$)/, os.homedir()));
 
+  function registeredPath(value) {
+    if (!value) return '';
+    try {
+      return G.existingRealPath(value);
+    } catch (err) {
+      // Dự án cũ có thể đã bị dời hoặc xóa khỏi đĩa.
+      if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return value;
+      throw err;
+    }
+  }
+
   async function folders(b) {
     const current = await fs.promises.realpath(localPath(b.path || os.homedir()));
     const entries = await fs.promises.readdir(current, { withFileTypes: true });
@@ -204,25 +216,26 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
     }
     if (!fs.statSync(repoPath).isDirectory()) throw new Error('Đường dẫn cần là thư mục');
     const isRepo = await G.isRepo(repoPath);
-    const root = await fs.promises.realpath(isRepo ? await G.topLevel(repoPath) : repoPath);
+    const root = G.existingRealPath(isRepo ? await G.topLevel(repoPath) : repoPath);
     const commonGitDir = (dir) => G.git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { allowFail: true })
-      .then((r) => r.code === 0 ? r.out : '');
+      .then((r) => r.code === 0 ? G.existingRealPath(r.out) : '');
     const gitDir = isRepo ? await commonGitDir(root) : '';
     let branch = String(b.baseBranch || '').trim() || (isRepo ? await G.currentBranch(root) : 'main');
     if (branch === 'HEAD') branch = 'main';
-    const aliases = gitDir ? await Promise.all(s.projects.map(async (p) => [p.id, await commonGitDir(p.repoPath).catch(() => '')])) : [];
+    const aliases = new Map(gitDir ? await Promise.all(s.projects.map(async (p) => [p.id, await commonGitDir(p.repoPath).catch(() => '')])) : []);
     if (existing && store.project(existing.id) !== existing) throw new Error('Dự án đã được xóa');
-    if (workMode === 'direct' && s.projects.some((p) => {
-      if (p === existing || p.workMode !== 'direct') return false;
-      if (relatedRoots(p.repoPath, root)) return true;
-      return fs.existsSync(p.repoPath) && relatedRoots(fs.realpathSync(p.repoPath), root);
-    })) throw new Error('Thư mục direct trùng hoặc lồng với dự án đã đăng ký');
-    const duplicate = s.projects.find((p) => p !== existing && (p.repoPath === root || (gitDir && (p.gitCommonDir === gitDir || aliases.some(([id, dir]) => id === p.id && dir === gitDir)))));
+    if (workMode === 'direct' && s.projects.some((p) =>
+      p !== existing && p.workMode === 'direct' && relatedRoots(p.repoPath, root)
+    )) throw new Error('Thư mục direct trùng hoặc lồng với dự án đã đăng ký');
+    const sameRoot = (p) => G.sameGitPath(registeredPath(p.repoPath), root);
+    const duplicate = s.projects.find((p) => p !== existing && (
+      sameRoot(p) || (gitDir && (G.sameGitPath(aliases.get(p.id), gitDir) || G.sameGitPath(registeredPath(p.gitCommonDir), gitDir)))
+    ));
     if (duplicate) throw new Error(`Thư mục đã được đăng ký cho dự án "${duplicate.name}"`);
     const name = String(b.name || '').trim().slice(0, 60) || path.basename(root).slice(0, 60);
     const id = existing?.id || slug(name) || `du-an-${s.projects.length + 1}`;
     if (!existing && store.project(id)) throw new Error('Đã có dự án trùng tên');
-    if (existing && existing.repoPath !== root && openTickets(s, id).length) throw new Error('Dự án đang có ticket mở');
+    if (existing && openTickets(s, id).length && !sameRoot(existing)) throw new Error('Dự án đang có ticket mở');
     const project = existing || { id, memory: [], createdAt: Date.now() };
     setProjectTeam(s, project, String(b.teamId ?? project.teamId ?? ''));
     if (existing && existing.workMode !== workMode && openTickets(s, id).length) throw new Error('Hoàn tất hoặc hủy ticket đang mở trước khi đổi cách làm việc của dự án');
@@ -238,6 +251,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
     if (req.method === 'GET') {
       if (p === '/hq/api/drive/status') return json(res, 200, engine.drive.status());
       if (p === '/hq/api/state') return json(res, 200, await state());
+      if (p === '/hq/api/metrics') return json(res, 200, computeMetrics({ tickets: db().tickets, runs: db().runs, projectId: url.searchParams.get('projectId'), parentId: url.searchParams.get('parentId'), from: url.searchParams.get('from'), to: url.searchParams.get('to') }));
       if (p === '/hq/api/chat/feed') return json(res, 200, { ok: true, items: chat.feed(url.searchParams.get('channel') || 'company') });
       let m;
       if ((m = p.match(/^\/hq\/api\/tickets\/(T-\d+)$/))) {
@@ -364,11 +378,16 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
       }
       case '/hq/api/runs/stop': return json(res, 200, { ok: engine.stopRun(b.id) });
       case '/hq/api/settings': {
+        if (Object.hasOwn(b, 'ciAutoPush') && b.ciAutoPush !== null && typeof b.ciAutoPush !== 'boolean') throw new Error('Cài đặt CI không hợp lệ');
         const s = db().settings;
         if (Object.hasOwn(b, 'driveBridge')) s.driveBridge = driveSettings(b.driveBridge);
         if (b.maxConcurrent != null) s.maxConcurrent = Math.max(1, Math.min(12, Number(b.maxConcurrent) || 3));
         if (b.autoRun != null) s.autoRun = !!b.autoRun;
         if (b.autoMerge != null) s.autoMerge = !!b.autoMerge;
+        if (Object.hasOwn(b, 'ciAutoPush')) {
+          if (b.ciAutoPush === null) delete s.ciAutoPush;
+          else s.ciAutoPush = b.ciAutoPush;
+        }
         if (b.requireReview != null) s.requireReview = !!b.requireReview;
         if (b.runTimeoutMin != null) s.runTimeoutMin = Math.max(5, Math.min(240, Number(b.runTimeoutMin) || 45));
         if (b.bins) { s.bins = Object.fromEntries(Object.entries(b.bins).filter(([k, v]) => KINDS[k] && v).map(([k, v]) => [k, String(v).trim()])); clearBinCache(); }

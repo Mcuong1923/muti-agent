@@ -11,8 +11,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import http from 'node:http';
 import { createHq } from '../server/hq/api.mjs';
-import { isolateHqTests, writeFakeAgent } from './fake-agent.mjs';
+import * as agentFixtures from './fake-agent.mjs';
 
+const { isolateHqTests, writeFakeAgent, writeFakeTaskChecks } = agentFixtures;
 isolateHqTests();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -23,7 +24,7 @@ const apiAt = (base) => async (p, body) => {
 
 test('fake-agent chỉ chạy trong fixture với ticket hợp lệ', () => {
   assert.deepEqual(Object.keys(process.env).filter((key) => key.startsWith('HQ_')), []);
-  const tmp = process.cwd();
+  const tmp = fs.realpathSync.native(process.cwd());
   for (const key of ['TMPDIR', 'TEMP', 'TMP', 'FAKE_HQ_ROOT', 'GIT_CEILING_DIRECTORIES']) assert.equal(process.env[key], tmp);
   const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
   const scripts = path.join(repo, 'test');
@@ -56,6 +57,22 @@ test('luồng trưởng nhóm → 2 dev song song → review → gộp', { timeo
   const data = path.join(tmp, 'data'), repo = path.join(tmp, 'repo');
   fs.mkdirSync(repo);
   fs.writeFileSync(path.join(repo, 'README.md'), '# thử\n');
+  fs.mkdirSync(path.join(repo, 'scripts'));
+  fs.writeFileSync(path.join(repo, 'scripts', 'module-map.mjs'), `
+    if (process.argv[2] !== '--check') throw new Error('Thiếu --check');
+  `);
+  fs.mkdirSync(path.join(repo, 'test'));
+  fs.writeFileSync(path.join(repo, 'test', 'hq-example.test.mjs'), String.raw`
+    import assert from 'node:assert/strict';
+    import fs from 'node:fs';
+    import { test } from 'node:test';
+    test('agent giả ghi đầu ra trong worktree', () => {
+      const files = ['a.txt', 'b.txt'].filter(file => fs.existsSync(file));
+      assert.ok(files.length);
+      for (const file of files) assert.match(fs.readFileSync(file, 'utf8'), /^\w+ T-\d+\s*$/m);
+    });
+  `);
+  writeFakeTaskChecks?.(repo);
   const g = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
   g('init', '-b', 'main'); g('add', '-A'); g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-m', 'init');
   // agent giả cho cả 3 loại CLI
@@ -93,7 +110,7 @@ test('luồng trưởng nhóm → 2 dev song song → review → gộp', { timeo
     assert.match(root.plan?.text || '', /Duyệt từng thay đổi/);
     const kids = st.tickets.filter((t) => t.parentId === ticket.id);
     assert.equal(kids.length, 2);
-    for (const k of kids) { assert.equal(k.status, 'done', dump()); assert.ok(k.merged); assert.ok(k.notes.some((n) => n.kind === 'approve'), 'phải qua review'); }
+    for (const k of kids) { assert.equal(k.status, 'done', dump()); assert.ok(k.merged); assert.ok(k.notes.some((n) => n.kind === 'approve'), 'phải được duyệt'); }
     assert.deepEqual(kids.map((k) => k.assignee).sort(), ['antigravity', 'codex']);
     // 2 việc con chạy song song (khoảng thời gian chạy chồng lên nhau)
     const kr = st.runs.filter((r) => kids.some((k) => k.id === r.ticketId) && r.mode === 'work');
@@ -116,10 +133,8 @@ test('luồng trưởng nhóm → 2 dev song song → review → gộp', { timeo
     const t2 = (await api('/hq/api/command', { projectId: project.id, to: 'codex', title: 'Thử quyền', body: 'x' })).ticket;
     assert.ok(t2.id);
   } finally {
-    hq.store.db.settings.autoRun = false;
-    for (const id of hq.engine.live.keys()) hq.engine.stopRun(id);
-    await new Promise((resolve) => srv.close(resolve));
-    hq.store.flush();
+    try { await hq.engine.shutdown(); }
+    finally { await new Promise(resolve => srv.close(resolve)); }
   }
 });
 
@@ -147,7 +162,7 @@ test('B3 rút hộp thư và ticket, tra đủ theo ID đúng dự án và ngư�
   const ticket = { id: 'T-99', assignee: agent.id, projectId: project.id, notes: [], body: 'a'.repeat(500) + 'CUỐI' };
   store.db.tickets.push(ticket);
   engine.live.set('fixture', { run: { pass: 'fixture' }, agent, ticket, mode: 'work' });
-  t.after(() => { engine.live.clear(); store.flush(); });
+  t.after(() => engine.shutdown());
   const op = (name, args) => engine.agentOp('fixture', name, args);
   const msg = { projectId: project.id, from: 'commander', to: agent.id, body: ticket.body };
   for (let i = 1; i <= 7; i++) store.db.messages.push({ ...msg, id: 'M-' + i });
