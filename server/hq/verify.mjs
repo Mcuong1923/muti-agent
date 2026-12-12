@@ -1,0 +1,67 @@
+// Chạy trong sandbox của CLI đã được engine cấp quyền, giữ cùng nhóm tiến trình của lượt.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import net from 'node:net';
+
+async function probePort(port) {
+  const socket = net.createServer();
+  await new Promise((resolve, reject) => socket.once('error', reject).listen(port, '127.0.0.1', resolve));
+  const selected = socket.address().port;
+  await new Promise((resolve) => socket.close(resolve));
+  return selected;
+}
+
+// Các fixture E2E dùng cổng riêng tính từ cổng chính, kể cả tunnel (+7).
+export async function freePort() {
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const base = await probePort(0);
+    if (base > 65535 - 48) continue;
+    try {
+      for (const offset of [7, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]) {
+        await probePort(base + offset);
+      }
+      return base;
+    } catch (err) { if (err.code !== 'EADDRINUSE') throw err; }
+  }
+  throw new Error('Chưa tìm được nhóm cổng E2E trống');
+}
+
+// mkdir giữ khóa nguyên tử giữa các server. Khi server mất đột ngột, giữ khóa để kiểm tra.
+const lock = path.join(os.tmpdir(), 'hypexus-verify.lock');
+export function reserveVerify(run, cwd) {
+  try { fs.mkdirSync(lock, { mode: 0o700 }); }
+  catch (err) {
+    if (err.code === 'EEXIST') throw new Error('Khóa verify đang bận. Thử lại sau. Nếu lượt cũ bị ngắt, kiểm tra nhóm tiến trình trước khi dọn ' + lock);
+    throw err;
+  }
+  fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ serverPid: process.pid, groupPid: run.child.pid, ticket: run.ticket.id, cwd }));
+}
+
+export function releaseVerify() {
+  fs.unlinkSync(path.join(lock, 'owner.json'));
+  fs.rmdirSync(lock);
+}
+
+export async function verify(kind, { cwd, ticket }) {
+  if (!['build', 'test', 'e2e'].includes(kind) || !/^T-\d+$/.test(ticket)) throw new Error('Yêu cầu xác minh không hợp lệ');
+  const env = { ...process.env, OFFICE_DIST_DIR: '.next-verify-' + ticket.toLowerCase(), E2E_OUT: 'test-results-' + ticket.toLowerCase() };
+  delete env.TURBOPACK;
+  const run = (cmd, args) => new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd, env, stdio: 'inherit' });
+    child.once('error', reject);
+    child.once('close', (code) => code === 0 ? resolve() : reject(new Error('Xác minh lỗi: ' + cmd + ' (' + code + ')')));
+  });
+  if (kind === 'test') {
+    const files = ['test', 'tests/unit'].flatMap((dir) => fs.readdirSync(path.join(cwd, dir))
+      .filter((name) => name.endsWith('.test.mjs')).map((name) => path.join(dir, name)));
+    await run(process.execPath, ['--test', ...files]);
+  } else {
+    await run('npm', ['run', 'build', '--', '--webpack']);
+    if (kind === 'e2e') {
+      env.E2E_PORT = String(await freePort());
+      await run('npm', ['run', 'test:e2e']);
+    }
+  }
+}

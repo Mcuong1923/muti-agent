@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hypexus · Điều phối nội bộ</title>
+  <script>
+    // Áp dụng trước khi vẽ trang để không nháy nền trắng lúc mở chế độ tối.
+    document.documentElement.dataset.theme = localStorage.getItem('hq-theme') === 'dark' ? 'dark' : 'light';
+  </script>
+  <link rel="icon" href="/hq/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/hq/style.css">
+</head>
+<body>
+  <aside class="side" id="side" aria-label="Điều hướng">
+    <div class="brand">
+      <a href="#command" aria-label="Hypexus"><span class="brand-mark"></span><span>Hypexus</span></a>
+      <button id="collapse" class="icon-btn bare" aria-label="Thu gọn thanh bên" title="Thu gọn thanh bên"><svg class="i"><use href="#panel"/></svg></button>
+    </div>
+    <nav id="nav">
+      <a href="#command" data-tab="command" title="Bảng lệnh"><svg class="i"><use href="#terminal"/></svg><span>Bảng lệnh</span></a>
+      <a href="#tickets" data-tab="tickets" title="Ticket"><svg class="i"><use href="#ticket"/></svg><span>Ticket</span><small id="nav-tickets" hidden></small></a>
+      <a href="#messages" data-tab="messages" title="Tin nhắn"><svg class="i"><use href="#mail"/></svg><span>Tin nhắn</span><small id="nav-messages" hidden></small></a>
+      <a href="#lookups" data-tab="lookups" title="Tra cứu"><svg class="i"><use href="#search"/></svg><span>Tra cứu</span><small id="nav-lookups" hidden></small></a>
+      <div class="group-name">Quản lý</div>
+      <a href="#teams" data-tab="teams" title="Phòng ban IT"><svg class="i"><use href="#branch"/></svg><span>Phòng ban IT</span></a>
+      <a href="#agents" data-tab="agents" title="Agent &amp; vai trò"><svg class="i"><use href="#users"/></svg><span>Agent &amp; vai trò</span></a>
+      <a href="#projects" data-tab="projects" title="Dự án"><svg class="i"><use href="#folder"/></svg><span>Dự án</span></a>
+      <a href="#runs" data-tab="runs" title="Lượt chạy"><svg class="i"><use href="#pulse"/></svg><span>Lượt chạy</span><small id="nav-runs" hidden></small></a>
+      <a href="#settings" data-tab="settings" title="Cài đặt"><svg class="i"><use href="#settings"/></svg><span>Cài đặt</span></a>
+    </nav>
+    <div class="side-end">
+      <div class="office-art" aria-hidden="true"></div>
+      <a class="office primary" href="/" target="_blank" rel="noopener" title="Mở văn phòng 3D"><svg class="i"><use href="#box"/></svg><span>Văn phòng 3D</span><svg class="i"><use href="#external"/></svg></a>
+    </div>
+  </aside>
+  <header id="top">
+    <button class="icon-btn bare" id="menu" aria-controls="side" aria-expanded="false" aria-label="Mở menu"><svg class="i"><use href="#menu"/></svg></button>
+    <button id="search" class="search-button" aria-haspopup="dialog"><svg class="i"><use href="#search"/></svg><span>Tìm kiếm…</span><kbd id="shortcut">⌘ K</kbd></button>
+    <span class="grow"></span>
+    <span class="connection" id="connection"><span class="dot"></span>Đang kết nối</span>
+    <button class="icon-btn" id="theme" aria-label="Chế độ tối" title="Chế độ tối"><svg class="i"><use href="#moon"/></svg></button>
+    <button class="icon-btn" id="bell" title="Thông báo" aria-label="Thông báo" aria-controls="alerts" aria-expanded="false"><svg class="i"><use href="#bell"/></svg><small hidden></small></button>
+    <button class="profile" id="profile" aria-label="Menu chỉ huy" aria-controls="account" aria-expanded="false"><span class="avatar">C</span><span>CEO</span><svg class="i"><use href="#down"/></svg></button>
+    <section class="popover" id="alerts" hidden></section>
+    <section class="popover" id="account" hidden>
+      <strong>Bạn · CEO</strong>
+      <p class="muted">Bạn quản lý dự án, giao lệnh và duyệt ticket.</p>
+      <a href="#agents"><svg class="i"><use href="#users"/></svg>Agent &amp; vai trò</a>
+      <a href="#settings"><svg class="i"><use href="#settings"/></svg>Cài đặt</a>
+    </section>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <button id="shade" tabindex="-1" aria-label="Đóng bảng bên" hidden></button>
+  <dialog id="finder" aria-label="Tìm kiếm">
+    <div class="find-field"><svg class="i"><use href="#search"/></svg><input id="query" placeholder="Tìm ticket, dự án, agent…" aria-label="Tìm kiếm" autocomplete="off"><button class="icon-btn bare" aria-label="Đóng tìm kiếm"><svg class="i"><use href="#close"/></svg></button></div>
+    <div id="matches"></div>
+  </dialog>
+  <dialog id="drawer" class="drawer" aria-label="Chi tiết ticket"></dialog>
+  <div id="toast" class="toast" role="status" popover="manual" hidden></div>
+  <script src="/hq/app.js" type="module"></script>
+</body>
+</html>

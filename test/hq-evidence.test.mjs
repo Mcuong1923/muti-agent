@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { isolateHqTests } from './fake-agent.mjs';
+
+isolateHqTests();
+
+test('done qua CLI lưu manifest đúng lượt và đúng dự án, giữ CLI cũ', { timeout: 20000 }, async () => {
+  const { createHq } = await import('../server/hq/api.mjs');
+  const server = http.createServer((req, res) => hq.handle(req, res, new URL(req.url, 'http://localhost')));
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const hq = createHq({ dataDir: path.resolve('data'), port: server.address().port, isLoopback: () => true });
+  const { store, engine } = hq;
+  const manifest = { files: ['src/a.js'], hooks: ['render'], impact: 'Trang chính', path: 'qa.txt', sha256: createHash('sha256').update('smoke OK').digest('hex') };
+  const agentBin = path.resolve('agent');
+  fs.writeFileSync(agentBin, `#!/bin/sh
+set -eu
+cat >/dev/null
+touch ready
+while [ ! -f release ]; do sleep .05; done
+hq done 'Đã kiểm tra' --evidence '${JSON.stringify(manifest)}'
+`, { mode: 0o700 });
+  const waitFor = async condition => {
+    for (let i = 0; i < 250 && !condition(); i++) await delay(20);
+    assert.ok(condition());
+  };
+  try {
+    const repoPath = path.resolve('fixture');
+    fs.mkdirSync(repoPath);
+    fs.writeFileSync(path.join(repoPath, manifest.path), 'smoke OK');
+    store.db.projects.push({ id: 'project', name: 'Thử', repoPath, workMode: 'direct' });
+    Object.assign(store.db.settings, { bins: { codex: agentBin }, autoRun: false });
+    const ticket = engine.createTicket({ projectId: 'project', assignee: 'codex', title: 'Bàn giao' });
+    store.db.settings.autoRun = true;
+    engine.kick();
+    await waitFor(() => fs.existsSync(path.join(repoPath, 'ready')));
+    const live = engine.live.get(ticket.lock);
+    const pass = live.run.pass;
+    await assert.rejects(engine.agentOp('sai', 'done', { evidence: manifest }), /Phiên hq/);
+    store.db.tickets.push({ id: 'T-other', projectId: 'other', evidence: manifest });
+    await assert.rejects(engine.agentOp(pass, 'task-show', { id: 'T-other' }), /Không có ticket/);
+    await engine.agentOp(pass, 'done', { text: 'CLI cũ' });
+    for (const invalid of [{ path: '../data/db.json' }, { sha256: 'bad' }, { hooks: 'bad' }]) {
+      await assert.rejects(engine.agentOp(pass, 'done', { evidence: { ...manifest, ...invalid } }), /Manifest/);
+    }
+    assert.equal(live.decision.summary, 'CLI cũ');
+    fs.writeFileSync(path.join(repoPath, 'release'), '');
+    await waitFor(() => ticket.merged && !ticket.lock);
+    assert.equal(ticket.result, 'Đã kiểm tra');
+    assert.deepEqual(ticket.evidence, { ...manifest, by: 'codex', runId: live.run.id });
+    await assert.rejects(engine.agentOp(pass, 'done', { evidence: manifest }), /Phiên hq/);
+  } finally {
+    store.db.settings.autoRun = false;
+    for (const id of engine.live.keys()) engine.stopRun(id);
+    await waitFor(() => !engine.live.size);
+    store.flush();
+    await new Promise(resolve => server.close(resolve));
+  }
+});

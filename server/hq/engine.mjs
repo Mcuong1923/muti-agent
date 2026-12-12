@@ -1,0 +1,1095 @@
+// Bộ máy điều phối: nhận ticket, khóa (atomic checkout kiểu Paperclip), tạo worktree (kiểu Cezar), chạy agent,
+// chuyển trạng thái (làm → review → gộp → xong), đánh thức người giao việc khi việc con xong, và chuyển tin nhắn
+// giữa các agent (hộp thư kiểu Munder Difflin, có giới hạn số lần qua lại để không bị vòng lặp).
+//
+// Trạng thái ticket: todo → doing → (waiting: chờ việc con) → review → done   ·   blocked: cần commander   ·   cancelled
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createParser, buildCommand, resolveBin, runUsage, validSessionId } from './adapters.mjs';
+import { buildPrompt, INBOX_BATCH, inboxPreview, oneLine } from './prompt.mjs';
+import { ROLES, DEPARTMENTS, KINDS, resolveEffort, canAssign, defaultPerms } from './roles.mjs';
+import { LIBRARIAN_POSITION, canDelegate, companyCto, ticketPlans, effectiveTicket, pureGreeting, implementationRequest, deskOf, teamOf, projectRoster, standardPositions } from './organization.mjs';
+import { MODEL_ALIASES } from './catalog.mjs';
+import { createDriveBridge } from './drive.mjs';
+import { createDesk } from './desk.mjs';
+import { normalizeUsage, isOut, pickBackup, budgetBrief, projectKinds } from './budget.mjs';
+import { reserveVerify, releaseVerify } from './verify.mjs';
+import { normalizeScope, reservationScope, scopesOverlap, relatedRoots } from './lanes.mjs';
+import * as git from './git.mjs';
+
+const OPEN = new Set(['todo', 'doing', 'waiting', 'review', 'blocked']);
+// lỗi hết hạn mức của Claude Code / Codex / Antigravity (5 giờ, theo tuần, 429)
+const QUOTA = /(hit your [\w\s-]*limit|usage[_ ]limit|rate[_ ]limit|RESOURCE_EXHAUSTED|quota|resets? (at |in )?\d)/i;
+const CONFIG_ERROR = /invalid model selection|(?:unknown|unsupported|invalid|unrecognized|unexpected) (?:option|argument|flag|model|effort)\b|--(?:model|effort)\b.*conflicts with/i;
+const RESOLVED = new Set(['done', 'cancelled']);
+const MAX_HOPS = 6;
+
+// Manifest do agent khai báo. QA đối chiếu hash trước khi kế thừa kết quả.
+function parseEvidence(value) {
+  const shortText = (s, limit) => typeof s === 'string' && s.trim().length > 0 && s.length <= limit && !/[\x00-\x1f\x7f]/u.test(s);
+  const localPath = s => shortText(s, 256) && !s.includes('\\') && !s.includes(':') && s.split('/').every(part => part && part !== '.' && part !== '..');
+  const list = (items, check) => Array.isArray(items) && items.length <= 32 && items.every(check);
+  if (!value || !list(value.files, localPath) || !list(value.hooks, hook => shortText(hook, 128))
+    || !(value.files.length || value.hooks.length) || !shortText(value.impact, 512)
+    || !localPath(value.path) || typeof value.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(value.sha256)) {
+    throw new Error('Manifest cần files, hooks, impact, đường dẫn bằng chứng tương đối và SHA-256 hợp lệ');
+  }
+  return { files: [...value.files], hooks: [...value.hooks], impact: value.impact, path: value.path, sha256: value.sha256.toLowerCase() };
+}
+
+function runIntent(ticket, role, mode) {
+  if (mode === 'review') return 'review';
+  if (ticket.intent) return ticket.intent;
+  if (ticket.kind === 'msg') return 'message';
+  if (['cto', 'lead', 'pm'].includes(role)) return 'coordination';
+  if (role === 'tester') return 'qa';
+  if (role === 'security') return 'review';
+  if (['dev', 'frontend', 'backend'].includes(role)) return 'code';
+  return role || 'task';
+}
+
+function groupExists(pid) {
+  if (!pid) return false;
+  try { process.kill(-pid, 0); return true; }
+  catch (err) { return err.code !== 'ESRCH'; }
+}
+
+async function drainGroup(pid) {
+  if (!groupExists(pid)) return;
+  for (const signal of ['SIGTERM', 'SIGKILL']) {
+    if (!groupExists(pid)) return;
+    try { process.kill(-pid, signal); } catch { /* nhóm đã thoát */ }
+    for (let i = 0; i < 50 && groupExists(pid); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  while (groupExists(pid)) await new Promise((resolve) => setTimeout(resolve, 500));
+}
+
+export function createEngine({ store, dataDir, port, emitHook = () => {}, log = console, usage = () => null, gitOps: G = git }) {
+  // hạn mức của 3 tài khoản CLI (văn phòng đọc), và các CLI vừa báo hết hạn mức: kind -> đến khi nào
+  const outMarks = {};
+  const budget = () => normalizeUsage(usage());
+  const db = () => store.db;
+  const live = new Map(); // runId -> { child, run, ticket, agent, mode, decision, lastText }
+  const starting = new Map(); // Giữ chỗ trong lúc Git chuẩn bị worktree, trước khi có tiến trình CLI.
+  const runsDir = path.join(dataDir, 'runs');
+  const wtRoot = path.join(dataDir, 'worktrees');
+  const binDir = path.join(dataDir, 'bin');
+  fs.mkdirSync(runsDir, { recursive: true });
+
+  // lệnh `hq` cho agent: một shim gọi node + bin/hq.mjs
+  const hqScript = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../bin/hq.mjs');
+  const hqBin = path.join(binDir, 'hq');
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(hqBin, `#!/bin/sh\nexec "${process.execPath}" "${hqScript}" "$@"\n`, { mode: 0o755 });
+
+  const now = () => Date.now();
+  const note = (t, by, text, kind = 'info') => { (t.notes ||= []).push({ at: now(), by, text: String(text).slice(0, 4000), kind }); t.updatedAt = now(); };
+
+  // ---------- khởi động lại: dọn các lượt chạy dở ----------
+  for (const r of db().runs) if (r.status === 'running') { r.status = 'lost'; r.endedAt = now(); }
+  for (const t of db().tickets) {
+    if (t.lock && store.project(t.projectId)?.workMode === 'direct' && (!t.groupPid || groupExists(t.groupPid))) {
+      t.recoveryHold = true;
+      t.status = 'blocked';
+      note(t, 'hệ thống', 'Lượt cũ chưa xác minh đã thoát. Kiểm tra toàn nhóm tiến trình rồi Chạy lại với ghi chú “đã kiểm tra tiến trình”.', 'error');
+    }
+    if (t.recoveryHold && !t.directRoot) {
+      // Dữ liệu cũ có thể đăng ký gốc qua symlink; so cùng hệ đường dẫn với live.
+      try { t.directRoot = fs.realpathSync(store.project(t.projectId).repoPath); }
+      catch { /* Chưa biết gốc thật: chờ xác minh trước khi cấp làn direct. */ }
+    }
+    if (t.lock) { t.lock = null; if (t.status === 'doing') t.status = 'todo'; }
+  }
+  migrateTeam();
+  if (!db().agents.length) seedTeam();
+  migrateOrganization();
+  migrateCatalog();
+  for (const t of db().tickets) {
+    if (t.status === 'review' && !t.reviewer && store.project(t.projectId)) requestCommanderReview(t);
+  }
+  store.save();
+
+  // Bản 4: đổi bí danh model cũ của Claude (opus, sonnet…) sang tên đầy đủ trong danh mục
+  // và thêm bàn Tra cứu & Tạo ảnh cho các phòng ban đã có.
+  function migrateCatalog() {
+    if (db().version >= 4) return;
+    for (const agent of db().agents) {
+      const next = MODEL_ALIASES[agent.kind]?.[agent.model];
+      if (next) agent.model = next;
+    }
+    for (const team of db().teams) {
+      if (!team.positions.some((p) => ROLES[p.role]?.desk)) {
+        const id = team.positions.some((p) => p.id === LIBRARIAN_POSITION.id) ? crypto.randomUUID() : LIBRARIAN_POSITION.id;
+        team.positions.push({ ...LIBRARIAN_POSITION, id, agentId: '', effort: '' });
+      }
+    }
+    db().version = 4;
+  }
+
+  function migrateTeam() {
+    if (db().version >= 2) return;
+    const team = db().agents;
+    const lead = team.find((a) => a.id === 'truong-nhom' && a.name === 'Trưởng nhóm' && a.role === 'lead' && a.kind === 'claude');
+    const p = lead?.perms;
+    // Giữ ID đang dùng trong ticket và sơ đồ đội. Nhóm đã tùy biến quyền tiếp tục dùng vai trò cũ.
+    if (p?.createTicket && p.review && p.merge && p.message !== false && p.assign?.length === 1 && p.assign[0] === '*' &&
+        !team.some((a) => a.role === 'cto' || a.perms?.assign?.includes('role:lead'))) {
+      lead.name = 'CTO';
+      lead.role = 'cto';
+    }
+    for (const agent of team) {
+      agent.perms ||= {};
+      agent.perms.plan ??= defaultPerms(agent.role).plan;
+    }
+    db().version = 2;
+  }
+
+  function newAgent(id, name, kind, role, extra = {}) {
+    return { id, name, kind, role, model: '', effort: '', reportsTo: '', projects: ['*'], maxParallel: 1, autonomy: 'edits', enabled: true, instructions: '', perms: defaultPerms(role), createdAt: now(), ...extra };
+  }
+
+  function seedTeam() {
+    db().agents.push(
+      newAgent('truong-nhom', 'CTO', 'claude', 'cto'),
+      newAgent('codex', 'Codex', 'codex', 'dev', { reportsTo: 'truong-nhom' }),
+      newAgent('antigravity', 'Antigravity', 'agy', 'dev', { reportsTo: 'truong-nhom' }),
+    );
+  }
+
+  function migrateOrganization() {
+    if (db().version >= 3) return;
+    const cto = store.agent('truong-nhom');
+    if (cto?.name === 'CTO' && cto.role === 'cto' && cto.kind === 'claude' && !cto.model && !cto.effort) {
+      Object.assign(cto, { kind: 'codex', model: 'gpt-6.3-astra', effort: 'medium' });
+    }
+    const manager = companyCto(db());
+    if (manager) db().settings.ctoAgentId = manager.id;
+    if (!db().teams.length) {
+      const addPreset = (id, name, kind, role, model, reportsTo) => {
+        const existing = db().agents.find((a) => a.kind === kind && a.role === role && a.model === model && a.enabled !== false);
+        if (existing) return existing.id;
+        let uniqueId = id;
+        for (let n = 2; store.agent(uniqueId); n++) uniqueId = `${id}-${n}`;
+        db().agents.push(newAgent(uniqueId, name, kind, role, { model, reportsTo, teamOnly: true }));
+        return uniqueId;
+      };
+      const lead = addPreset('sol-lead', 'Sol', 'codex', 'lead', 'gpt-6.2-sol', manager?.id || '');
+      const dev = addPreset('opus-dev', 'Opus', 'claude', 'dev', 'claude-opus-5-5', lead);
+      db().teams.push(
+        { id: 'phong-ban-1', name: 'Phòng ban 1', description: '', positions: standardPositions().map((p) => ({
+          ...p, agentId: p.role === 'lead' ? lead : p.role === 'dev' ? dev : '',
+        })) },
+        { id: 'phong-ban-2', name: 'Phòng ban 2', description: '', positions: standardPositions() },
+      );
+    }
+    db().version = 3;
+  }
+
+  function rosterFor(projectId) {
+    const project = store.project(projectId);
+    if (!project) return [];
+    const kinds = projectKinds(project, teamOf(db(), project));
+    return projectRoster(db(), project).filter(a => kinds.includes(a.kind));
+  }
+  // Dự án "làm trực tiếp": agent sửa thẳng thư mục dự án, không worktree, không commit, không gộp nhánh.
+  const isDirect = (projectOrId) => (typeof projectOrId === 'string' ? store.project(projectOrId) : projectOrId)?.workMode === 'direct';
+  function conflicts(lane, other) {
+    if (!other || !relatedRoots(lane.root, other.root) || lane.reader || other.reader) return false;
+    return lane.projectId !== other.projectId || scopesOverlap(lane.scope, other.scope);
+  }
+  const memberFor = (projectId, agentId) => rosterFor(projectId).find((a) => a.id === agentId);
+
+  // ---------- ticket ----------
+  function assigneeInProject(id, projectId) {
+    const agent = store.agent(id);
+    if (!agent) throw new Error(`Không có agent "${id}"`);
+    if (agent.enabled === false) throw new Error(`${agent.name} đang tắt`);
+    const member = memberFor(projectId, id);
+    if (!member) throw new Error(`${agent.name} không có quyền làm dự án này`);
+    return member;
+  }
+
+  function createTicket({ projectId, title, body = '', assignee, createdBy = 'commander', parentId = null, dependsOn = [], priority, kind = 'task', hops = 0, scope, singleMember = false, delegatedBy = '', replaces = '' }) {
+    if (!store.project(projectId)) throw new Error('Không có dự án này');
+    assigneeInProject(assignee, projectId);
+    if (!Array.isArray(dependsOn)) throw new Error('Danh sách phụ thuộc không hợp lệ');
+    const previous = replaces && store.ticket(replaces);
+    if (replaces) {
+      if (!previous || previous.projectId !== projectId || previous.parentId !== parentId || previous.status !== 'cancelled' || previous.replacedBy || previous.lock) throw new Error('Chọn ticket đã hủy cùng cấp chưa có vé thay thế và đã dừng lượt');
+      if (dependsOn.length) throw new Error('Vé thay thế kế thừa phụ thuộc của vé đã hủy');
+      dependsOn = previous.dependsOn || [];
+    }
+    scope = normalizeScope(store.project(projectId).repoPath, scope === undefined ? previous?.scope : scope);
+    dependsOn = [...new Set(dependsOn)];
+    const ancestors = new Set();
+    for (let parent = store.ticket(parentId); parent && !ancestors.has(parent.id); parent = store.ticket(parent.parentId)) {
+      ancestors.add(parent.id);
+    }
+    for (const id of dependsOn) {
+      if (store.ticket(id)?.projectId !== projectId) throw new Error(`Không có ticket ${id} trong dự án này`);
+      if (ancestors.has(id)) throw new Error(`Ticket con không thể chờ ticket cấp trên ${id}`);
+    }
+    const t = {
+      id: `T-${store.next('ticket')}`, projectId, title: String(title).slice(0, 200), body: String(body).slice(0, 20000), status: 'todo',
+      scope, singleMember, delegatedBy, assignee, reviewer: '', createdBy, parentId, dependsOn, priority: Number(priority ?? store.ticket(parentId)?.priority) || 0, kind, hops,
+      branch: '', worktree: '', lock: null, result: '', notes: [], files: [], attempts: 0, rejects: 0, wakes: 0, merged: false,
+      createdAt: now(), updatedAt: now(),
+    };
+    note(t, createdBy, `Tạo ticket, giao cho ${assignee}`);
+    if (previous) { previous.replacedBy = t.id; t.replaces = previous.id; }
+    db().tickets.push(t);
+    const parent = parentId && store.ticket(parentId);
+    if (parent) note(parent, createdBy, `Tạo ticket con ${t.id}: ${t.title} → ${assignee}`);
+    store.save();
+    kick();
+    return t;
+  }
+
+  // ---------- tin nhắn ----------
+  function sendMessage({ from, to, scope, subject = '', body = '', act = 'inform', ticketId = null, hops = 0, projectId = null }) {
+    if (projectId && !store.project(projectId)) throw new Error('Không có dự án này');
+    if (to !== 'commander' && to !== 'broadcast') {
+      if (!store.agent(to)) throw new Error(`Không có người nhận "${to}"`);
+      if (projectId && !memberFor(projectId, to)) throw new Error('Người nhận không thuộc phạm vi dự án');
+    }
+    if (hops > MAX_HOPS && to !== 'commander') {
+      // hai agent nhắn qua lại quá nhiều: chuyển cho commander thay vì để chúng lặp mãi
+      return sendMessage({ from, to: 'commander', subject: `[quá ${MAX_HOPS} lượt qua lại] ${subject}`, body: `${from} → ${to}: ${body}`, act, ticketId, hops: 0, projectId });
+    }
+    if (scope !== undefined) scope = normalizeScope(store.project(projectId)?.repoPath, scope);
+    const m = { scope, id: `M-${store.next('msg')}`, from, to, subject: String(subject).slice(0, 200), body: String(body).slice(0, 8000), act, ticketId, hops, projectId, at: now(), read: false };
+    db().messages.push(m);
+    store.save();
+    if ((from === 'commander' || ['request', 'query'].includes(act)) && pureGreeting(body || subject) && (!subject || pureGreeting(subject) || subject === 'CEO: ' + body)) {
+      const reply = sendMessage({ from: 'hypexus', to: from, body: 'Xin chào! Hypexus đã nhận lời chào.', projectId });
+      m.replyId = reply.id;
+      store.save();
+      return m;
+    }
+    if (to === 'broadcast') { for (const a of (projectId ? rosterFor(projectId) : db().agents)) if (a.id !== from) wakeFor(a, m); }
+    else if (to !== 'commander') wakeFor(store.agent(to), m);
+    return m;
+  }
+  // người nhận đang rảnh, không có việc gì chờ: tạo một ticket nhỏ để nó đọc và trả lời
+  function wakeFor(agent, m) {
+    if (!agent || agent.enabled === false) return;
+    if (!(m.act === 'request' || m.act === 'query' || m.from === 'commander')) return;
+    const projectId = m.projectId || store.ticket(m.ticketId)?.projectId || db().projects.find((p) => memberFor(p.id, agent.id))?.id;
+    const recipient = memberFor(projectId, agent.id);
+    if (!recipient) return;
+    const sender = memberFor(projectId, m.from);
+    const peerQuestion = m.act === 'query' && sender?.teamId && !ROLES[sender.role]?.readOnly;
+    if (m.from !== 'commander' && !canDelegate(sender, recipient) && !peerQuestion) return;
+    if (m.from === 'commander' && m.to !== 'broadcast' && m.act === 'request' && (m.scope?.length || implementationRequest(m.body) || implementationRequest(m.subject))) {
+      const task = createTicket({ projectId, title: m.subject || m.body, body: m.body, scope: m.scope, assignee: agent.id, createdBy: m.from, hops: m.hops });
+      if (!task.scope.length) task.body += '\nXác định phạm vi và đầu ra, ghi hq checkpoint rồi tạo ticket con có --scope trước khi sửa.';
+      m.task = true;
+      m.ticketId = task.id;
+      markRead(m, agent.id);
+      store.save();
+      return;
+    }
+    if (db().tickets.some((t) => t.projectId === projectId &&
+      ((t.assignee === agent.id && ['todo', 'doing'].includes(t.status)) || (t.reviewer === agent.id && t.status === 'review')))) return;
+    createTicket({ projectId, title: `Tin nhắn từ ${m.from}: ${m.subject || m.body.slice(0, 60)}`, body: `${m.body}\n\n(Trả lời bằng: hq msg send --to ${m.from} ...)`, assignee: agent.id, createdBy: m.from, kind: 'msg', hops: m.hops });
+    markRead(m, agent.id);
+    store.save();
+  }
+  function markRead(m, agentId) {
+    if (m.to === 'broadcast') (m.readBy ||= []).push(agentId);
+    else m.read = true;
+  }
+  function visibleMessage(m, agentId, projectId) {
+    return (!m.projectId || m.projectId === projectId) &&
+      (m.to === agentId || (m.to === 'broadcast' && m.from !== agentId));
+  }
+  function takeInbox(agentId, projectId) {
+    const list = db().messages.filter(m => visibleMessage(m, agentId, projectId) &&
+      (m.to === 'broadcast' ? !(m.readBy || []).includes(agentId) : !m.read)).slice(0, INBOX_BATCH);
+    for (const m of list) markRead(m, agentId);
+    return list;
+  }
+
+  // ---------- chọn việc và chạy ----------
+  let ticking = false, pending = false;
+  function kick() { setTimeout(tick, 50); }
+  const runningFor = (agentId) => [...starting.values(), ...live.values()].filter((l) => l.agent.id === agentId).length;
+  function fulfilled(ticket) {
+    ticket = effectiveTicket(store, ticket);
+    return ticket?.status === 'done' && ticket.merged;
+  }
+  const depsDone = t => (t.dependsOn || []).every(id => fulfilled(store.ticket(id)));
+  const childrenOf = t => db().tickets.filter(k => k.parentId === t.id);
+  function childResults(kids) {
+    return kids.map(k => ({ id: k.id, assignee: k.assignee, status: k.status, merged: k.merged, result: k.result,
+      evidence: k.evidence || null, replacedBy: k.replacedBy || null }));
+  }
+  function canAcceptChildren(parent, agent) {
+    const kids = childrenOf(parent);
+    return agent.perms?.review && ['lead', 'cto'].includes(agent.role) && kids.length > 0 &&
+      kids.every(k => fulfilled(k) && (k.status === 'cancelled' || (k.assignee !== agent.id && k.evidence)));
+  }
+  const missingReplacement = k => k.status === 'cancelled' && !k.replacedBy;
+  const canReview = (a, t) => a && a.enabled !== false && a.id !== t.assignee && a.perms?.review &&
+    !ROLES[a.role]?.readOnly;
+  function pickReviewer(t) {
+    const cands = rosterFor(t.projectId).filter((a) => canReview(a, t) && !isOut(budget(), outMarks, a.kind) && resolveBin(a.kind, db().settings));
+    const parentLead = t.parentId && store.ticket(t.parentId)?.assignee;
+    const assignee = memberFor(t.projectId, t.assignee);
+    return cands.find((a) => a.role === 'reviewer') || cands.find((a) => a.id === parentLead) ||
+      (assignee?.teamId && cands.find((a) => a.id === assignee.reportsTo)) || cands.find((a) => a.role === 'cto') || cands.find((a) => a.role === 'lead') || cands[0] || null;
+  }
+
+  async function tick() {
+    if (ticking) { pending = true; return; }
+    ticking = true;
+    try {
+      const s = db().settings;
+      if (!s.autoRun) return;
+      const queue = db().tickets
+        .filter((t) => !t.lock && ((t.status === 'todo' && depsDone(t)) || (t.status === 'review' && t.reviewer)))
+        .sort((a, b) => (b.priority - a.priority) || (a.createdAt - b.createdAt));
+      const waitingWriters = [];
+      for (const t of queue) {
+        if (starting.size + live.size >= (s.maxConcurrent || 3)) break;
+        const mode = t.status === 'review' ? 'review' : 'work';
+        const agent = structuredClone(memberFor(t.projectId, mode === 'review' ? t.reviewer : t.assignee));
+        if (mode === 'review' && (!canReview(agent, t) || isOut(budget(), outMarks, agent.kind) || !resolveBin(agent.kind, s))) {
+          t.reviewer = pickReviewer(t)?.id || '';
+          if (!t.reviewer) requestCommanderReview(t);
+          store.save();
+          continue;
+        }
+        if (mode === 'work' && !agent) {
+          t.status = 'blocked';
+          note(t, 'hệ thống', 'Hãy giao lại cho một agent đang bật và có quyền làm dự án này.', 'error');
+          store.save();
+          continue;
+        }
+        if (mode === 'work' && isOut(budget(), outMarks, agent.kind)) {
+          if (!reroute(t, agent, 'trước khi bắt đầu')) blockQuota(t, agent, 'trước khi bắt đầu');
+          continue;
+        }
+        if (!resolveBin(agent.kind, s)) continue;
+        if (runningFor(agent.id) >= (agent.maxParallel || 1)) continue;
+        const reader = Boolean(ROLES[agent.role]?.readOnly || (isDirect(t.projectId) && mode === 'review'));
+        if (reader && agent.kind === 'agy') {
+          t.status = 'blocked';
+          const reason = 'Antigravity headless chưa xác minh được quyền đọc tệp và giới hạn ghi. Hãy giao cho reader Codex.';
+          note(t, 'hệ thống', reason, 'error');
+          notifyCommander(t, reason);
+          store.save();
+          continue;
+        }
+        let lane = null;
+        if (isDirect(t.projectId)) {
+          const root = store.project(t.projectId).repoPath;
+          try {
+            if (process.platform === 'win32') throw new Error('Làn direct cần nhóm tiến trình POSIX');
+            lane = { root: fs.realpathSync(root), projectId: t.projectId, reader, scope: reader ? [] : reservationScope(root, normalizeScope(root, t.scope)) };
+          } catch (err) {
+            t.status = 'blocked'; note(t, 'hệ thống', err.message, 'error'); store.save(); continue;
+          }
+          if (db().tickets.some((k) => k.recoveryHold && (!k.directRoot || relatedRoots(lane.root, k.directRoot)))) continue;
+          if ([...starting.values(), ...live.values()].some((l) => conflicts(lane, l.lane)) ||
+              waitingWriters.some((other) => conflicts(lane, other))) {
+            if (!reader && !lane.scope.length) waitingWriters.push(lane);
+            continue;
+          }
+        }
+        // nhận việc ngay (đồng bộ, trước mọi await): không ai khác lấy được ticket này nữa
+        const runId = `R-${store.next('run')}`;
+        delete t.commanderReviewRequested;
+        t.lock = runId;
+        starting.set(runId, { agent, ticket: t, lane });
+        if (mode === 'work') t.status = 'doing';
+        store.save();
+        start(runId, t, agent, mode, lane).catch((err) => {
+          log.error('[hq] start', err);
+          note(t, 'hệ thống', `Không chạy được: ${err.message}`, 'error');
+          t.lock = null; t.status = 'blocked';
+          const r = store.run(runId); if (r) { r.status = 'error'; r.endedAt = now(); r.summary = err.message; }
+          live.delete(runId);
+          store.save();
+        }).finally(() => {
+          if (starting.delete(runId)) kick();
+        });
+      }
+    } finally {
+      ticking = false;
+      if (pending) { pending = false; kick(); }
+    }
+  }
+  setInterval(tick, 4000).unref();
+
+  async function prepare(t) {
+    const project = store.project(t.projectId);
+    if (isDirect(project)) {
+      if (!fs.existsSync(project.repoPath)) throw new Error(`Không còn thư mục ${project.repoPath}`);
+      t.worktree = project.repoPath; t.branch = '';
+      return project;
+    }
+    if (!(await G.isRepo(project.repoPath))) throw new Error(`${project.repoPath} chưa phải repo git (bấm "Khởi tạo git" ở trang Dự án)`);
+    await G.ensureIntegration(project.repoPath, project.baseBranch);
+    if (!t.branch) t.branch = `hq/${t.id.toLowerCase()}`;
+    // .../worktrees/<ticket>/<tên thư mục dự án>: văn phòng 3D lấy tên thư mục làm tên đội, nên mọi ticket của
+    // một dự án ngồi chung một cụm bàn
+    const dir = t.worktree || path.join(wtRoot, t.id.toLowerCase(), path.basename(project.repoPath));
+    const { reused } = await G.ensureWorktree(project.repoPath, dir, t.branch);
+    if (reused && t.wakes > 0 && !(await G.git(dir, ['status', '--porcelain'])).out) {
+      // CTO trở lại sau các việc con và thấy các commit đã tích hợp nếu nhánh có thể tiến thẳng tới đó.
+      await G.git(dir, ['merge', '--ff-only', G.INTEGRATION], { allowFail: true });
+    }
+    t.worktree = dir;
+    return project;
+  }
+
+  function overlapsFor(t) {
+    if (isDirect(t.projectId)) return [...starting.values(), ...live.values()]
+      .filter((l) => l.ticket !== t && l.ticket.projectId === t.projectId && l.lane && !l.lane.reader)
+      .map((l) => ({ id: l.ticket.id, who: l.agent.name, files: l.lane.scope.length ? l.lane.scope : ['Toàn dự án'] }));
+    return db().tickets
+      .filter((o) => o.id !== t.id && o.projectId === t.projectId && OPEN.has(o.status) && o.files?.length)
+      .map((o) => ({ id: o.id, who: store.agent(o.assignee)?.name || o.assignee, files: o.files }));
+  }
+
+  function resumeContext(t, project, agent, bin, readOnly) {
+    const cwd = fs.realpathSync(t.worktree);
+    const folder = fs.statSync(cwd);
+    const exe = fs.statSync(bin);
+    const args = buildCommand(agent, { prompt: '', cwd, sessionId: 'session', readOnly }).args;
+    const fingerprint = [cwd, folder.dev, folder.ino, fs.realpathSync(bin), exe.ino, exe.mtimeMs, args,
+      process.env.CODEX_HOME, process.env.CLAUDE_CONFIG_DIR, process.env.HOME, budget()[agent.kind]?.account,
+      agent, project, teamOf(db(), project), rosterFor(project.id), t.id, t.assignee, t.title, t.body,
+      t.kind, t.scope, t.branch, t.parentId, t.dependsOn, t.singleMember, t.delegatedBy,
+      ticketPlans(store, t).map(k => k.plan.text)];
+    return crypto.createHash('sha256').update(JSON.stringify(fingerprint)).digest('hex');
+  }
+
+  function reviewSession(t, run) {
+    const source = store.run(t.fixAfterReview);
+    delete t.fixAfterReview;
+    let reason;
+    if (!source || source.status !== 'ok' || source.mode !== 'work') reason = 'thiếu lượt làm việc đã hoàn tất trước review';
+    else if (source.ticketId !== t.id || source.agentId !== run.agentId || source.projectId !== run.projectId ||
+      source.kind !== run.kind) reason = 'ticket, dự án, agent hoặc CLI đã đổi';
+    else if (!source.resumeContext || source.resumeContext !== run.resumeContext) reason = 'ngữ cảnh hoặc quyền của lượt làm việc đã đổi';
+    else if (!validSessionId(source.cliSession)) reason = 'thiếu mã phiên CLI hợp lệ';
+    else if (db().runs.some(r => r.kind === source.kind && r.cliSession === source.cliSession &&
+      (r.ticketId !== t.id || r.agentId !== run.agentId || r.resumeContext !== run.resumeContext || r.mode !== 'work'))) {
+      reason = 'mã phiên đã xuất hiện trong ngữ cảnh khác';
+    }
+    if (reason) {
+      note(t, 'hệ thống', 'Mở phiên mới sau review vì ' + reason);
+      return;
+    }
+    run.resumedFrom = source.id;
+    note(t, 'hệ thống', 'Tiếp tục phiên của ' + source.id + ' để sửa sau review');
+    return source.cliSession;
+  }
+
+  async function start(runId, t, agent, mode, lane) {
+    const project = await prepare(t);
+    const gitDir = isDirect(project) ? '' : await G.gitDirOf(t.worktree);
+    if (JSON.stringify(memberFor(project.id, agent.id)) !== JSON.stringify(agent)) {
+      throw new Error('Cấu hình hoặc quyền của agent đã đổi trong lúc chuẩn bị lượt chạy');
+    }
+    const bin = resolveBin(agent.kind, db().settings);
+    const sessionId = crypto.randomUUID();
+    const pass = crypto.randomBytes(18).toString('hex');
+    const run = { id: runId, agentId: agent.id, ticketId: t.id, projectId: project.id, kind: agent.kind, model: agent.model || '', effort: resolveEffort(agent), role: agent.role, teamId: agent.teamId || '', mode, sessionId, pass, status: 'running', startedAt: now(), endedAt: 0, summary: '', tail: [], tools: 0, cost: 0 };
+    let resumeId;
+    if (mode === 'work') {
+      run.resumeContext = resumeContext(t, project, agent, bin, lane?.reader);
+      if (Object.hasOwn(t, 'fixAfterReview')) resumeId = reviewSession(t, run);
+    }
+    run.intent = runIntent(t, run.role, mode);
+    run.usage = runUsage(run.kind);
+    db().runs.push(run);
+    note(t, agent.id, mode === 'review' ? `Bắt đầu review (${runId})` : `Bắt đầu làm (${runId})`);
+
+    // agent tìm lại "mình là ai" qua biến môi trường; Codex lọc biến có chữ TOKEN/KEY nên dùng tên HQ_RUN_PASS,
+    // và để thêm một bản trong thư mục git riêng của worktree (không lọt vào commit)
+    if (gitDir) fs.writeFileSync(path.join(gitDir, 'hq-run.json'), JSON.stringify({ url: `http://127.0.0.1:${port}`, pass, run: runId }));
+    const inbox = takeInbox(agent.id, project.id);
+    const prompt = buildPrompt({ store, agent, ticket: t, project, mode, cwd: t.worktree, branch: t.branch, inbox, hqBin, overlaps: overlapsFor(t), budget: mode === 'work' && ROLES[agent.role]?.commandPriority ? budgetBrief(budget(), outMarks, db().settings, now(), projectKinds(project, teamOf(db(), project))) : '' });
+    const { args, stdin, endStdin } = buildCommand(agent, { prompt, cwd: t.worktree, sessionId, resumeId, readOnly: lane?.reader });
+    const env = { ...process.env, HQ_URL: `http://127.0.0.1:${port}`, HQ_RUN_PASS: pass, HQ_RUN: runId, HQ_AGENT: agent.id, HQ_TICKET: t.id, OFFICE_DIST_DIR: '.next-verify-' + t.id.toLowerCase(), E2E_OUT: 'test-results-' + t.id.toLowerCase(), PATH: `${binDir}:${process.env.PATH || ''}` };
+    delete env.CLAUDECODE; delete env.CLAUDE_CODE_ENTRYPOINT; delete env.CLAUDE_CODE_SSE_PORT;
+
+    const logFile = fs.createWriteStream(path.join(runsDir, `${runId}.log`), { flags: 'a' });
+    logFile.write(`### ${new Date().toISOString()} ${agent.kind} ${bin} ${args.filter((a) => a !== prompt).join(' ')}\n### PROMPT\n${prompt}\n### OUTPUT\n`);
+    if (lane) { t.directRoot = lane.root; delete t.groupPid; store.flush(); } // Ghi ý định trước spawn, kể cả khi server mất điện.
+    const child = spawn(bin, args, { cwd: t.worktree, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+    if (lane && child.pid) t.groupPid = child.pid;
+    const L = { lane, child, run, ticket: t, agent, mode, decision: null, lastText: '', result: null, logFile, lastTool: '' };
+    starting.delete(runId);
+    live.set(runId, L);
+
+    // văn phòng 3D: lượt chạy hiện thành một nhân viên ngồi ở bàn của dự án
+    const hook = (ev, extra = {}) => { try { emitHook({ hook_event_name: ev, session_id: sessionId, cwd: t.worktree, permission_mode: 'bypassPermissions', hq_name: `${agent.name} · ${t.id}`, hq_agent: agent.id, hq_kind: agent.kind, ...extra }); } catch (err) { log.error('[hq] 3d', err.message); } };
+    hook('SessionStart', { source: 'startup' });
+    hook('UserPromptSubmit', { prompt: `${mode === 'review' ? 'Review ' : ''}${t.id}: ${t.title}` });
+
+    const parse = createParser(agent.kind);
+    let buf = '';
+    let idle = setTimeout(() => {}, 0);
+    const limit = (db().settings.runTimeoutMin || 45) * 60_000;
+    const touch = () => { clearTimeout(idle); idle = setTimeout(() => { note(t, 'hệ thống', `Không có phản hồi ${limit / 60000} phút — dừng lượt chạy`, 'error'); stopRun(runId); }, limit); };
+    touch();
+    const tail = (line) => { run.tail.push(line.slice(0, 300)); if (run.tail.length > 40) run.tail.shift(); };
+    const onEvent = (e) => {
+      if (e.t === 'text') { L.lastText = e.text; tail(`💬 ${e.text.replace(/\s+/g, ' ').slice(0, 280)}`); }
+      if (e.t === 'tool') { run.tools++; L.lastTool = e.name; tail(`🔧 ${e.name} ${JSON.stringify(e.input || {}).slice(0, 200)}`); hook('PreToolUse', { tool_name: e.name, tool_input: e.input || {} }); }
+      if (e.t === 'toolDone' && L.lastTool) hook('PostToolUse', { tool_name: L.lastTool, tool_input: {}, tool_response: {} });
+      if (e.t === 'quota') {
+        const until = e.resetsAt || now() + 60 * 60e3;
+        outMarks[agent.kind] = Math.max(outMarks[agent.kind] || 0, until);
+        if (e.rejected) L.quotaRejected = true;
+      }
+      if (e.t === 'result') {
+        if (!L.result || L.result.ok) L.result = e;
+        if (e.denied) L.denied = e.text;
+        if (e.cost) run.cost = e.cost; if (e.text) L.lastText = e.text;
+        if (!endStdin) try { child.stdin.end(); } catch { /* đã đóng */ }
+      }
+      if (e.t === 'usage') run.usage = e.usage;
+      if (e.t === 'session') run.cliSession = e.id;
+      store.save();
+    };
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      touch();
+      logFile.write(chunk);
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (line) for (const e of parse(line)) onEvent(e);
+      }
+    });
+    child.stderr.on('data', (chunk) => { touch(); logFile.write(chunk); const s = chunk.toString('utf8').trim(); if (s) tail(`⚠️ ${s.slice(0, 280)}`); });
+    child.stdin.on('error', () => {});
+    child.stdin.write(stdin);
+    if (endStdin) child.stdin.end();
+
+    child.on('error', (err) => { L.spawnError = err.message; });
+    child.on('close', async (code) => {
+      clearTimeout(idle);
+      if (buf.trim()) for (const e of parse(buf.trim())) onEvent(e);
+      L.finishing = true;
+      if (process.platform !== 'win32') await (L.drain ||= drainGroup(child.pid));
+      if (L.verifyOwner) {
+        try { releaseVerify(); } catch (err) { log.error('[hq] Nhả khóa verify', err); }
+      }
+      logFile.end(`\n### EXIT ${code}\n`);
+      hook('Stop');
+      setTimeout(() => hook('SessionEnd', { reason: 'exit' }), 5000);
+      finish(L, code).catch((err) => { log.error('[hq] finish', err); note(t, 'hệ thống', `Lỗi khi kết thúc: ${err.message}`, 'error'); t.status = 'blocked'; })
+        .finally(() => { t.lock = null; delete t.groupPid; delete t.directRoot; live.delete(runId); store.save(); kick(); });
+    });
+    if (lane) {
+      try { store.flush(); }
+      catch (err) { log.error('[hq] Ghi nhóm tiến trình', err); stopRun(runId); }
+    } else store.save();
+  }
+
+  async function finish(L, code) {
+    const { run, ticket: t, agent, mode } = L;
+    const project = store.project(t.projectId);
+    const hasReport = L.lastText.trim() || L.decision?.summary?.trim() || (L.decision && L.decision.type !== 'done');
+    const empty = !L.quotaRejected && !hasReport && !L.spawnError && code === 0 && L.result?.ok !== false;
+    const ok = !L.quotaRejected && !empty && !L.denied && !L.spawnError && code === 0 && L.result?.ok !== false && !L.stopped;
+    run.status = L.stopped ? 'stopped' : ok ? 'ok' : 'error';
+    run.endedAt = now();
+    run.exitCode = code;
+    // Ngưỡng vận hành trên input mở rộng của một lượt, gồm cả cache đọc.
+    const limit = run.intent === 'message' ? 100_000 : run.intent === 'coordination' ? 250_000 : 2_000_000;
+    if (run.usage.I >= limit) {
+      note(t, 'hệ thống', `Lượt ${run.id} dùng ${run.usage.I} token đầu vào (gồm cache), đạt ngưỡng ${limit}.`, 'warning');
+    }
+    let d = L.decision;
+    if (!d && L.lane?.reader && mode === 'review' && ok) {
+      const verdict = /^(DUYỆT|TRẢ LẠI):[ \t]*(.+)$/u.exec(L.lastText.trim());
+      if (verdict) d = { type: verdict[1] === 'DUYỆT' ? 'approve' : 'reject', note: verdict[2].slice(0, 4000) };
+    }
+    run.summary = d?.summary || d?.note || d?.reason || (L.spawnError ? `Không chạy được: ${L.spawnError}` : '') || L.lastText.slice(0, 2000);
+
+    if (L.cancelled) {
+      if (t.worktree && !isDirect(project)) await G.removeWorktree(project.repoPath, t.worktree);
+      t.worktree = '';
+      await onResolved(t);
+      return;
+    }
+
+    if (L.denied || empty) {
+      t.status = 'blocked';
+      run.summary = L.denied || 'CLI kết thúc nhưng không có báo cáo bằng văn bản hoặc qua HQ.';
+      note(t, 'hệ thống', run.summary, 'error');
+      notifyCommander(t, run.summary);
+      return;
+    }
+
+    // Chỉ server commit. Lượt rà soát bảo mật chỉ bàn giao phát hiện, không đưa thay đổi vào hàng gộp.
+    // (Dự án làm trực tiếp: không commit; vai trò chỉ đọc đã chạy ở chế độ chỉ đọc của CLI.)
+    if (isDirect(project)) { /* không dùng git */ } else if (ROLES[agent.role]?.readOnly) {
+      const changes = await G.git(t.worktree, ['status', '--porcelain']);
+      if (changes.out || await G.aheadCount(project.repoPath, t.branch)) {
+        t.status = 'blocked';
+        t.reportOnlyViolation = true;
+        run.status = 'error';
+        run.summary = 'Vai trò rà soát đã tạo thay đổi trong worktree. Cần kiểm tra thủ công.';
+        note(t, 'hệ thống', run.summary, 'error');
+        return;
+      }
+    } else {
+      try {
+        await G.commitAll(t.worktree, `${t.id}: ${t.title}\n\n${agent.name} (${agent.kind})${mode === 'review' ? ' — review' : ''}`);
+        if (mode === 'work' && ok) delete t.reportOnlyViolation;
+      }
+      catch (err) {
+        t.status = 'blocked';
+        run.status = 'error';
+        run.summary = `Commit lỗi: ${err.message}`;
+        note(t, 'hệ thống', run.summary, 'error');
+        notifyCommander(t, run.summary);
+        return;
+      }
+    }
+    t.files = isDirect(project) ? [] : await G.changedFiles(project.repoPath, t.branch);
+
+    const diagnostics = [L.result?.ok === false && L.result.text, L.spawnError,
+      ...run.tail.filter((line) => line.startsWith('⚠️')).map((line) => line.slice(3))].filter(Boolean);
+    const quotaReason = diagnostics.find((line) => QUOTA.test(line));
+    if (!ok && !L.stopped && (L.quotaRejected || quotaReason)) {
+      if (!L.quotaRejected) outMarks[agent.kind] = Math.max(outMarks[agent.kind] || 0, budget()[agent.kind]?.until || now() + 60 * 60e3);
+      if (mode === 'work') {
+        if (!reroute(t, agent, 'giữa chừng')) blockQuota(t, agent, quotaReason || 'CLI báo hết hạn mức giữa lượt');
+        return;
+      }
+    }
+
+    if (mode === 'review') {
+      if (d?.type === 'reject' && ok) {
+        t.rejects++;
+        note(t, agent.id, `Trả lại: ${d.note}`, 'reject');
+        if (t.rejects >= 3) { t.status = 'blocked'; note(t, 'hệ thống', 'Bị trả lại 3 lần — cần commander xem', 'error'); notifyCommander(t, `${t.id} bị trả lại 3 lần, cần bạn xem`); }
+        else { t.fixAfterReview = t.reviewSource || null; t.status = 'todo'; }
+      } else if (d?.type === 'approve' && ok) {
+        note(t, agent.id, `Duyệt${d?.note ? `: ${d.note}` : ' (không ghi nhận xét)'}`, 'approve');
+        await complete(t, true);
+      } else {
+        // reviewer lỗi: để commander tự duyệt
+        t.reviewer = '';
+        requestCommanderReview(t);
+        note(t, 'hệ thống', `Review không chạy xong (${run.status}) — chờ commander duyệt`, 'error');
+      }
+      store.save();
+      return;
+    }
+
+    if (L.stopped) { t.status = 'blocked'; note(t, 'commander', 'Đã dừng lượt chạy', 'error'); store.save(); return; }
+    if (d?.type === 'block') {
+      t.status = 'blocked';
+      note(t, agent.id, `Cần commander: ${d.reason}`, 'block');
+      notifyCommander(t, `${agent.name} cần bạn quyết định ở ${t.id}: ${d.reason}`, agent.id);
+      store.save();
+      return;
+    }
+    const configError = diagnostics.find((line) => CONFIG_ERROR.test(line));
+    if (!ok && configError) {
+      t.status = 'blocked';
+      run.summary = `Lỗi cấu hình CLI: ${configError.slice(0, 400)}`;
+      note(t, 'hệ thống', run.summary, 'error');
+      notifyCommander(t, run.summary);
+      store.save();
+      return;
+    }
+    if (!ok) {
+      t.attempts++;
+      note(t, 'hệ thống', `Lượt chạy lỗi (mã ${code})${run.summary ? `: ${run.summary.slice(0, 400)}` : ''}`, 'error');
+      t.status = t.attempts >= 2 ? 'blocked' : 'todo';
+      if (t.status === 'blocked') notifyCommander(t, `${t.id} lỗi 2 lần liên tiếp, cần bạn xem`);
+      store.save();
+      return;
+    }
+    t.result = run.summary;
+    if (d?.evidence) t.evidence = { ...d.evidence, by: agent.id, runId: run.id };
+    else delete t.evidence;
+    note(t, agent.id, `Xong lượt: ${t.result.slice(0, 1500)}`, 'done');
+    const kids = childrenOf(t);
+    if (kids.length) t.childResults = childResults(kids);
+    t.acceptedChildren = d?.acceptChildren === true && canAcceptChildren(t, agent) && Boolean(d.evidence);
+    if (kids.some(missingReplacement)) {
+      t.status = 'blocked';
+      note(t, 'hệ thống', 'Cần tạo ticket thay thế bằng --replaces trước khi hoàn tất', 'block');
+      notifyCommander(t, 'Cần vé thay thế cho ticket con đã hủy');
+      store.save();
+      return;
+    }
+    const openKids = kids.filter(k => !fulfilled(k));
+    if (openKids.length) {
+      t.aggregate = d?.aggregate === true;
+      t.status = 'waiting';
+      note(t, 'hệ thống', `Chờ ${openKids.length} ticket con: ${openKids.map((k) => k.id).join(', ')}`);
+      store.save();
+      return;
+    }
+    // Làm trực tiếp: không có diff git để duyệt; Lead/CTO kiểm tra kết quả khi tổng hợp việc con
+    const ahead = isDirect(project) ? 0 : await G.aheadCount(project.repoPath, t.branch);
+    if (ahead > 0 && db().settings.requireReview !== false) {
+      const reviewer = pickReviewer(t);
+      t.reviewSource = run.id;
+      t.status = 'review'; t.reviewer = reviewer?.id || '';
+      if (!reviewer) requestCommanderReview(t);
+      note(t, 'hệ thống', reviewer ? `Chuyển review cho ${reviewer.name}` : 'Chờ bạn duyệt trong Bảng lệnh');
+    } else await complete(t);
+    store.save();
+  }
+
+  /** ticket được duyệt: gộp vào hq/integration (nếu bật tự gộp), đánh thức ticket cha, báo người giao */
+  async function complete(t, approved = false) {
+    if (t.reportOnlyViolation) throw new Error('Ticket rà soát có thay đổi chưa được xử lý. Giao lại cho Dev để kiểm tra.');
+    const project = store.project(t.projectId);
+    if (childrenOf(t).some(k => !fulfilled(k))) {
+      throw new Error('Hãy xử lý các ticket con đang mở trước khi hoàn tất ticket này');
+    }
+    const ahead = t.branch ? await G.aheadCount(project.repoPath, t.branch) : 0;
+    if (ahead > 0 && db().settings.autoMerge !== false) {
+      const r = await G.mergeInto(project.repoPath, t.branch, G.INTEGRATION, `Gộp ${t.id}: ${t.title}`);
+      if (!r.ok) {
+        t.attempts++;
+        t.status = t.attempts > 3 ? 'blocked' : 'todo';
+        note(t, 'hệ thống', `Xung đột khi gộp vào ${G.INTEGRATION}${r.conflicts?.length ? ` ở: ${r.conflicts.join(', ')}` : ''}. ${r.message || ''} Hãy chạy \`git merge ${G.INTEGRATION}\` trong worktree, sửa xung đột, kiểm tra lại rồi hq done.`, 'conflict');
+        return;
+      }
+      t.merged = true;
+      note(t, 'hệ thống', `Đã gộp vào ${G.INTEGRATION}`);
+    } else if (ahead === 0) t.merged = true;
+    if (t.merged && t.worktree) { if (!isDirect(project)) await G.removeWorktree(project.repoPath, t.worktree); t.worktree = ''; }
+    t.status = 'done';
+    t.reviewer = t.reviewer || '';
+    t.approved = approved;
+    t.doneAt = now();
+    await onResolved(t);
+  }
+
+  async function onResolved(t, report = true) {
+    if (report) reportResult(t);
+    const parent = t.parentId && store.ticket(t.parentId);
+    if (parent && parent.status === 'waiting') {
+      const kids = childrenOf(parent);
+      parent.childResults = childResults(kids);
+      const missing = kids.filter(missingReplacement);
+      if (missing.length || kids.every(fulfilled)) {
+        const accepted = kids.filter(k => k.status === 'done').every(k =>
+          k.evidence && (k.approved || k.acceptedChildren));
+        if (!missing.length && parent.aggregate && isDirect(parent.projectId) && accepted) {
+          parent.result = kids.filter(k => k.status === 'done').map(k => k.id + ': ' + k.result).join('\n');
+          note(parent, 'hệ thống', parent.result, 'done');
+          await complete(parent);
+        } else if (++parent.wakes > 5) {
+          parent.status = 'blocked'; note(parent, 'hệ thống', 'Đánh thức quá 5 lần — cần commander xem', 'error');
+        } else {
+          parent.status = 'todo';
+          note(parent, 'hệ thống', missing.length ? 'Cần --replaces ' + missing.map(k => k.id).join(', ') : 'Mọi ticket con đã xong — đánh thức để tổng hợp');
+        }
+      }
+    }
+    store.save();
+    kick();
+  }
+
+  function reportResult(t) {
+    const parent = t.parentId && store.ticket(t.parentId);
+    const reporter = memberFor(t.projectId, t.assignee);
+    if (t.status === 'done' && t.kind !== 'msg' && reporter?.teamId) {
+      const to = t.delegatedBy || reporter.reportsTo || companyCto(db())?.id || 'commander';
+      sendMessage({
+        from: t.assignee, to: to === reporter.id ? 'commander' : to, subject: `${t.id} · ${t.title}`,
+        body: t.result || t.title, act: 'report', ticketId: t.id, projectId: t.projectId,
+      });
+    } else if (!t.parentId && t.createdBy === 'commander' && t.status === 'done') notifyCommander(t, `${t.id} xong: ${t.title}\n\n${t.result || ''}`, t.assignee, 'done');
+    else if (t.status === 'done' && t.createdBy && t.createdBy !== 'commander' && t.createdBy !== parent?.assignee && memberFor(t.projectId, t.createdBy)) {
+      sendMessage({ from: t.assignee, to: t.createdBy, subject: `${t.id} đã xong`, body: t.result || t.title, act: 'inform', ticketId: t.id, projectId: t.projectId, hops: (t.hops || 0) + 1 });
+    }
+  }
+
+  function blockQuota(t, agent, reason) {
+    const text = `${agent.name} (${KINDS[agent.kind]?.label || agent.kind}) hết hạn mức: ${reason.slice(0, 300)}. Chờ hạn mức mở lại rồi bấm "Chạy lại", hoặc giao lại cho agent khác trong phòng ban.`;
+    t.status = 'blocked';
+    note(t, 'hệ thống', text, 'quota');
+    notifyCommander(t, `⏳ ${t.id}: ${text}`);
+    store.save();
+  }
+
+  /** Tài khoản CLI của người đang làm hết hạn mức: giao ticket cho người thay ở Nhóm dự phòng (CLI khác còn hạn mức) */
+  function reroute(t, member, when) {
+    const b = pickBackup(db(), member, budget(), outMarks, now(), (a) => memberFor(t.projectId, a.id) && resolveBin(a.kind, db().settings));
+    if (!b) return false;
+    const text = `⏳ ${member.name} (${KINDS[member.kind]?.label || member.kind}) hết hạn mức ${when} → chuyển ${t.id} cho ${b.agent.name} (${KINDS[b.agent.kind]?.label || b.agent.kind}, Nhóm dự phòng)`;
+    note(t, 'hệ thống', text, 'reroute');
+    t.assignee = b.agent.id; t.status = 'todo'; t.attempts = 0;
+    notifyCommander(t, text);
+    store.save();
+    kick();
+    return true;
+  }
+
+  function requestCommanderReview(t) {
+    if (t.commanderReviewRequested) return;
+    notifyCommander(t, 'Thiếu người review hoặc chưa có quyết định hợp lệ. CEO vui lòng duyệt ticket.');
+    t.commanderReviewRequested = true;
+  }
+
+  function notifyCommander(t, text, from = 'hệ thống', act = 'inform') {
+    sendMessage({ from, to: 'commander', subject: t ? `${t.id} · ${t.title}` : '', body: text, act, ticketId: t?.id || null, projectId: t?.projectId || null });
+  }
+
+  function stopRun(runId) {
+    const L = live.get(runId);
+    if (!L) return false;
+    L.stopped = true;
+    if (process.platform !== 'win32') { L.drain ||= drainGroup(L.child.pid); return true; }
+    try { L.child.kill('SIGTERM'); } catch { /* đã thoát */ }
+    setTimeout(() => { try { L.child.kill('SIGKILL'); } catch { /* đã thoát */ } }, 5000).unref();
+    return true;
+  }
+
+  // ---------- thao tác của commander ----------
+  async function commanderAction(id, op, { note: text = '', to } = {}) {
+    const t = store.ticket(id);
+    if (!t) throw new Error('Không có ticket');
+    if (t.recoveryHold) {
+      if (op !== 'retry' || groupExists(t.groupPid) || text.trim() !== 'đã kiểm tra tiến trình') throw new Error('Cần xác minh nhóm tiến trình cũ trước khi chạy lại');
+      delete t.recoveryHold; delete t.groupPid; delete t.directRoot;
+    }
+    if (starting.has(t.lock)) throw new Error('Ticket đang chuẩn bị worktree. Hãy thử lại khi lượt chạy xuất hiện.');
+    const busy = Boolean(t.lock && live.has(t.lock));
+    if (t.replacedBy && op !== 'cancel') throw new Error('Ticket đã có vé thay thế');
+    switch (op) {
+      case 'approve':
+        if (t.status !== 'review' && t.status !== 'blocked' && t.status !== 'waiting') throw new Error('Ticket không ở trạng thái chờ duyệt');
+        if (busy) throw new Error('Đang có lượt chạy');
+        note(t, 'commander', `Commander duyệt${text ? `: ${text}` : ''}`, 'approve');
+        await complete(t, true);
+        break;
+      case 'reject':
+        if (busy) throw new Error('Đang có lượt chạy');
+        if (t.status === 'review') t.fixAfterReview = t.reviewSource || null;
+        else delete t.fixAfterReview;
+        note(t, 'commander', text || 'Cần làm lại', 'commander');
+        t.status = 'todo'; t.reviewer = '';
+        break;
+      case 'retry':
+      case 'unblock':
+        if (busy) throw new Error('Đang có lượt chạy');
+        delete t.fixAfterReview;
+        if (text) note(t, 'commander', text, 'commander');
+        t.status = 'todo'; t.attempts = 0;
+        break;
+      case 'cancel':
+        if (busy && live.get(t.lock).finishing) throw new Error('Lượt chạy đang kết thúc');
+        t.status = 'cancelled'; note(t, 'commander', text || 'Đã hủy');
+        if (busy) {
+          live.get(t.lock).cancelled = true;
+          stopRun(t.lock);
+          break;
+        }
+        { const p = store.project(t.projectId); if (t.worktree && p && !isDirect(p)) await G.removeWorktree(p.repoPath, t.worktree); t.worktree = ''; }
+        await onResolved(t);
+        break;
+      case 'reassign':
+        if (busy) throw new Error('Đang có lượt chạy');
+        assigneeInProject(to, t.projectId);
+        note(t, 'commander', `Giao lại cho ${to}`); t.assignee = to; if (t.status === 'blocked') t.status = 'todo';
+        break;
+      case 'merge': {
+        if (isDirect(t.projectId)) throw new Error('Dự án làm trực tiếp trong thư mục, không có nhánh để gộp');
+        if (t.reportOnlyViolation) throw new Error('Ticket rà soát cần Dev kiểm tra thay đổi trước khi gộp');
+        const p = store.project(t.projectId);
+        const r = await G.mergeInto(p.repoPath, t.branch, G.INTEGRATION, `Gộp ${t.id}: ${t.title}`);
+        if (!r.ok) throw new Error(`${r.message}${r.conflicts?.length ? `: ${r.conflicts.join(', ')}` : ''}`);
+        t.merged = true; note(t, 'commander', `Đã gộp vào ${G.INTEGRATION}`);
+        if (t.status === 'done' && store.ticket(t.parentId)?.status === 'waiting') await onResolved(t, false);
+        break;
+      }
+      case 'stop':
+        if (!busy) throw new Error('Không có lượt chạy');
+        stopRun(t.lock);
+        break;
+      default: throw new Error('Thao tác không hợp lệ');
+    }
+    store.save();
+    kick();
+    return t;
+  }
+
+  const desk = createDesk({ store, dir: dataDir, sendMessage, note, kick });
+
+  // ---------- API cho agent (lệnh hq) ----------
+  function runByPass(pass) {
+    for (const L of live.values()) if (L.run.pass === pass) return L;
+    return null;
+  }
+  async function agentOp(pass, op, a = {}) {
+    const L = runByPass(pass);
+    if (!L || L.stopped || L.cancelled || L.finishing) throw new Error('Phiên hq không hợp lệ hoặc đã kết thúc');
+    const { agent, ticket: t, mode } = L;
+    const role = ROLES[agent.role];
+    const readOnly = L.lane?.reader ?? role?.readOnly;
+    const p = agent.perms || {};
+    const project = store.project(t.projectId);
+    switch (op) {
+      case 'verify':
+        if (readOnly) throw new Error('Chỉ lượt ghi đang chạy được xác minh');
+        if (!['test', 'build', 'e2e'].includes(a.kind)) throw new Error('Chọn test, build hoặc e2e');
+        if (L.lane && t.scope?.length && a.kind !== 'test') throw new Error('Build Next có thể cập nhật cấu hình chung. Giao ticket xác minh toàn dự án sau các việc ghi.');
+        if (process.platform === 'win32') throw new Error('Xác minh cần nhóm tiến trình POSIX');
+        if (L.verifying) throw new Error('Lượt này đang xác minh');
+        if (!L.verifyOwner) reserveVerify(L, t.worktree);
+        L.verifyOwner = true;
+        L.verifying = true;
+        return { cwd: t.worktree, ticket: t.id };
+      case 'verify-end':
+        L.verifying = false;
+        return 'Đã kết thúc lệnh xác minh';
+      case 'whoami': return `${agent.id} (${agent.name}) · ${role?.label || agent.role} · ticket ${t.id} · ${mode}`;
+      case 'team': {
+        const u = mode === 'work' && role?.commandPriority ? budget() : null;
+        const members = rosterFor(project.id).filter(x => !a.id || x.id === a.id);
+        return members.map((x) => {
+          const n = runningFor(x.id);
+          const quota = !u ? '' : isOut(u, outMarks, x.kind) ? 'HẾT hạn mức' : u[x.kind]?.pct != null ? `hạn mức đã dùng ${u[x.kind].pct}%` : 'hạn mức chưa rõ';
+          const q = db().tickets.filter((k) => k.projectId === project.id && k.assignee === x.id && ['todo', 'doing'].includes(k.status)).length;
+          const info = ROLES[x.role];
+          const department = DEPARTMENTS[info?.department]?.label || '—';
+          const availability = n ? 'đang chạy' : resolveBin(x.kind, db().settings) ? 'rảnh' : 'chưa có CLI';
+          return `${x.id}\t${x.name}\t${x.positionTitle || info?.label || x.role}${x.standby ? ' (dự phòng)' : ''}\t${department}\t${x.kind}${quota ? '\t' + quota : ''}\t${availability}\t${q} việc chờ${x.id !== agent.id && canDelegate(agent, x) ? '\t(bạn giao được)' : ''}`;
+        }).join('\n');
+      }
+      case 'task-list': {
+        const list = db().tickets.filter((k) => k.projectId === project.id && (a.all || !RESOLVED.has(k.status)));
+        return list.map((k) => `${k.id}\t${k.status}\t${k.assignee}\t${k.title}${k.parentId ? `\t(con của ${k.parentId})` : ''}`).join('\n') || '(không có ticket)';
+      }
+      case 'task-show': {
+        const k = store.ticket(a.id);
+        if (!k || k.projectId !== project.id) throw new Error('Không có ticket');
+        if (!a.full) {
+          const last = k.notes?.at(-1);
+          return [`${k.id} [${k.status}] ${k.title} → ${k.assignee}`,
+            `Phạm vi: ${k.scope?.join(', ') || 'Toàn dự án'}`, oneLine(k.body, 180),
+            k.result && `Kết quả: ${oneLine(k.result, 180)}`, last && `Gần nhất: ${oneLine(last.text, 140)}`,
+            `Chi tiết: hq task show ${k.id} --full`].filter(Boolean).join('\n');
+        }
+        const log = (k.notes || []).map(n => `- ${new Date(n.at).toLocaleTimeString('vi-VN')} ${n.by} [${n.kind || 'info'}] ${n.text}`).join('\n');
+        return `${k.id} [${k.status}] ${k.title}\nGiao cho: ${k.assignee}\nPhạm vi: ${k.scope?.join(', ') || 'Toàn dự án'}\n${k.body}${k.plan ? `\n\nKế hoạch:\n${k.plan.text}` : ''}\n\nKết quả: ${k.result || '—'}\nFile: ${(k.files || []).join(', ')}${k.evidence ? `\nBằng chứng: ${JSON.stringify(k.evidence)}` : ''}\n${k.childResults ? `\nTổng hợp con: ${JSON.stringify(k.childResults)}` : ''}${k.checkpoint ? `\nCheckpoint: ${k.checkpoint}` : ''}\nNhật ký gần nhất:\n${log || '—'}`;
+      }
+      case 'plan-show': {
+        return ticketPlans(store, t).map(k => `Kế hoạch ${k.id}:\n${k.plan.text}`).join('\n') || 'Chưa có kế hoạch';
+      }
+      case 'plan-save': {
+        if (!p.plan || mode !== 'work' || t.kind === 'msg') throw new Error('Bạn không có quyền lập kế hoạch cho ticket này');
+        const text = typeof a.text === 'string' ? a.text.trim() : '';
+        if (!text || text.length > 8000) throw new Error('Kế hoạch cần từ 1 đến 8.000 ký tự');
+        const hadPlan = Boolean(t.plan);
+        t.plan = { text, by: agent.id, updatedAt: now() };
+        note(t, agent.id, hadPlan ? 'Đã cập nhật kế hoạch' : 'Đã lập kế hoạch', 'plan');
+        store.save();
+        return `Đã lưu kế hoạch cho ${t.id}`;
+      }
+      case 'task-create': {
+        if (!p.createTicket || readOnly || mode === 'review' || (agent.teamId && t.kind === 'msg')) {
+          throw new Error('Bạn không có quyền tạo ticket trong lượt này');
+        }
+        const to = assigneeInProject(a.to || agent.id, project.id);
+        const shortcut = a.directToMember === true;
+        const children = childrenOf(t).filter(k => !(k.status === 'cancelled' && (k.replacedBy || k.id === a.replaces)));
+        if (children.some(k => k.delegatedBy) || (!shortcut && (t.singleMember || childrenOf(t).some(k => k.delegatedBy)))) throw new Error('Ticket dành cho một thành viên trực tiếp');
+        if (shortcut && (agent.role !== 'cto' || !agent.teamId || agent.teamId !== to.teamId || to.standby ||
+            to.id === agent.id || to.role === 'lead' || !canAssign(agent, to) || !t.plan || children.length)) {
+          throw new Error('Đường tắt cần CTO có kế hoạch, một thành viên trong phòng ban và chưa giao việc con');
+        }
+        if (!shortcut && !canDelegate(agent, to)) throw new Error(`Bạn không được giao việc cho ${to.id}. Hãy nhắn người có quyền hoặc CEO`);
+        if ((agent.role === 'cto' || (agent.teamId && agent.role === 'lead')) && p.plan && t.kind !== 'msg' && to.id !== agent.id && !(agent.role === 'lead' ? ticketPlans(store, t).length : t.plan)) {
+          throw new Error('Lưu kế hoạch bằng hq plan save trước khi giao việc');
+        }
+        if (typeof a.title !== 'string' || !a.title.trim()) throw new Error('Thiếu --title');
+        const deps = String(a.depends || '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+        const k = createTicket({ projectId: project.id, title: a.title, scope: a.scope, replaces: a.replaces, delegatedBy: shortcut ? agent.id : '', body: a.body || '', assignee: to.id, createdBy: agent.id, parentId: t.id, dependsOn: deps, priority: a.priority ?? t.priority, hops: (t.hops || 0) });   // (việc con của việc khẩn cấp cũng khẩn cấp)
+        return `Đã tạo ${k.id} → ${to.id}`;
+      }
+      case 'msg-send': {
+        if (p.message === false) throw new Error('Bạn không có quyền nhắn tin');
+        if (!a.to) throw new Error('Thiếu --to');
+        const act = !readOnly && ['request', 'query'].includes(a.act) ? a.act : 'inform';
+        if (act === 'request' && (a.scope?.length || implementationRequest(a.body) || implementationRequest(a.subject))) {
+          if (!Array.isArray(a.scope) || !a.scope.length) throw new Error('Giao triển khai bằng hq task create với --scope và đầu ra');
+          return agentOp(pass, 'task-create', { to: a.to, title: a.subject || a.body, body: a.body, scope: a.scope });
+        }
+        const m = sendMessage({ from: agent.id, to: a.to, scope: a.scope, subject: a.subject || '', body: a.body || '', act, ticketId: t.id, projectId: project.id, hops: (t.hops || 0) + 1 });
+        return `Đã gửi ${m.id} tới ${m.to}`;
+      }
+      case 'inbox': {
+        if (a.id) {
+          const m = db().messages.find(m => m.id === a.id && visibleMessage(m, agent.id, project.id));
+          if (!m) throw new Error('Không có tin nhắn');
+          return `[${m.id}] từ ${m.from} (${m.act || 'inform'}): ${m.subject || ''}\n${m.body}`;
+        }
+        const list = takeInbox(agent.id, project.id);
+        store.save();
+        return list.length ? [...list.map(inboxPreview), 'hq inbox <M-id> đọc đủ; hq inbox lấy tiếp.'].join('\n') : '(không có tin mới)';
+      }
+      case 'memory-show': return (project.memory || []).map(m => `(${m.by}) ${m.text}`).join('\n') || '(chưa có ghi chú)';
+      case 'memory-add': {
+        if (!a.text) throw new Error('Thiếu nội dung');
+        (project.memory ||= []).push({ at: now(), by: agent.id, text: String(a.text).slice(0, 1000) });
+        if (project.memory.length > 100) project.memory.shift();
+        store.save();
+        return 'Đã ghi vào bộ nhớ chung';
+      }
+      case 'checkpoint': {
+        if (mode !== 'work' || t.kind === 'msg' || !a.text?.trim()) throw new Error('Checkpoint cần ticket triển khai và nội dung bàn giao');
+        t.checkpoint = String(a.text).trim().slice(0, 2000);
+        note(t, agent.id, t.checkpoint, 'checkpoint');
+        store.save();
+        return 'Đã ghi checkpoint';
+      }
+      case 'done':
+        if (mode === 'review') throw new Error('Đang review: dùng hq review approve|reject');
+        if (a.acceptChildren === true && (!a.evidence || !canAcceptChildren(t, agent))) {
+          throw new Error('Nghiệm thu cần Lead/CTO có quyền duyệt, bằng chứng và việc con của người khác đã hoàn tất có bằng chứng');
+        }
+        L.decision = { type: 'done', acceptChildren: a.acceptChildren === true, aggregate: a.aggregate === true, summary: String(a.text || '').slice(0, 4000), evidence: a.evidence === undefined ? undefined : parseEvidence(a.evidence) };
+        return 'Đã ghi nhận. Bạn có thể kết thúc lượt.';
+      case 'block':
+        L.decision = { type: 'block', reason: String(a.text || 'cần commander').slice(0, 2000) };
+        return 'Đã báo commander. Hãy kết thúc lượt.';
+      case 'review':
+        if (mode !== 'review') throw new Error('Bạn không đang review ticket nào');
+        if (!['approve', 'reject'].includes(a.verdict)) throw new Error('Dùng: hq review approve|reject "nhận xét"');
+        L.decision = { type: a.verdict, note: String(a.text || '').slice(0, 4000) };
+        return a.verdict === 'approve' ? 'Đã duyệt.' : 'Đã trả lại.';
+      case 'ask':
+      case 'image': {
+        if (op === 'image' && readOnly) throw new Error('Lượt chỉ đọc không được ghi ảnh');
+        if (!deskOf(db(), project)) throw new Error('Phòng ban của dự án chưa có vị trí Tra cứu & Tạo ảnh. Nhắn CEO nếu cần thêm.');
+        return desk.ask({ type: op === 'image' ? 'image' : 'research', question: a.text, out: a.out, agent, ticket: t, project });
+      }
+      case 'merge': {
+        if (!p.merge || readOnly) throw new Error('Bạn không có quyền gộp code');
+        const k = store.ticket(String(a.id || '').toUpperCase());
+        if (!k || k.projectId !== project.id) throw new Error('Không có ticket');
+        if (k.status !== 'done') throw new Error('Chỉ gộp ticket đã xong');
+        await commanderAction(k.id, 'merge');
+        return `Đã gộp ${k.id}`;
+      }
+      default: throw new Error(`Lệnh không hỗ trợ: ${op}`);
+    }
+  }
+
+  const drive = createDriveBridge({ store, desk, createTicket });
+  return { drive, rosterFor, createTicket, sendMessage, commanderAction, agentOp, stopRun, kick, live, hqBin, runsDir, desk, agentBusy: (id) => runningFor(id) > 0, quota: () => ({ usage: budget(), outMarks: { ...outMarks } }) };
+}

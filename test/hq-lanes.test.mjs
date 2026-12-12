@@ -1,0 +1,474 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import http from 'node:http';
+import { promisify } from 'node:util';
+import path from 'node:path';
+import { execFile, execFileSync } from 'node:child_process';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createHq } from '../server/hq/api.mjs';
+import { normalizeScope, relatedRoots, scopesOverlap, reservationScope } from '../server/hq/lanes.mjs';
+import { initRepo, ensureIntegration, ensureWorktree, git } from '../server/hq/git.mjs';
+import { isolateHqTests } from './fake-agent.mjs';
+
+isolateHqTests();
+
+function temporary(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-lanes-'));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  return root;
+}
+
+test('scope bao cả file tương lai, tiền tố và glob nhiều cấp', () => {
+  for (const [a, b, overlap] of [
+    ['src/a*.js', 'src/*b.js', true], ['src/a?.js', 'src/a.js', false],
+    ['src/**/x', 'src/x', true], ['src/**/x', 'src/a/b/x/new', true],
+    ['src/**/a*.js', 'src/future/ab.js', true], ['café/', 'cafe\u0301/a', true],
+    ['one/', 'one/two', true], ['test/', 'tests/', false], ['a', 'a/b', true],
+    ['src/a*.js', 'src/b*.js', false], ['Đội/', 'đội/test', true], ['a?.js', 'aß.js', true],
+  ]) {
+    assert.equal(scopesOverlap([a], [b]), overlap, a + ' / ' + b);
+    assert.equal(scopesOverlap([b], [a]), overlap);
+  }
+  assert.ok(scopesOverlap([], ['x']));
+  assert.ok(relatedRoots('/repo', '/repo/sub'));
+  assert.equal(relatedRoots('/repo', '/repo2'), false);
+});
+
+test('scope từ chối đầu vào sai và alias, giữ khóa rộng khi glob có alias', (t) => {
+  const root = temporary(t);
+  fs.symlinkSync(os.tmpdir(), path.join(root, 'alias'));
+  for (const bad of [null, 'src', [''], ['/tmp'], ['a/../x'], ['src/[abc]'], ['a/**x'], ['alias/file']]) {
+    assert.throws(() => normalizeScope(root, bad));
+  }
+  fs.writeFileSync(path.join(root, 'original'), '');
+  fs.linkSync(path.join(root, 'original'), path.join(root, 'duplicate'));
+  assert.throws(() => normalizeScope(root, ['duplicate']), /liên kết/);
+  assert.deepEqual(normalizeScope(root, ['src/a', 'src/a']), ['src/a']);
+  assert.deepEqual(reservationScope(root, ['*/a']), []);
+});
+
+test('worktree mới và dùng lại nạp được dependency, git giữ cây sạch', async (t) => {
+  const root = temporary(t), repo = path.join(root, 'repo'), wt = path.join(root, 'ticket');
+  const pkg = path.join(repo, 'node_modules', 'dep');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'index.js'), 'module.exports = 34;');
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n');
+  await initRepo(repo);
+  await ensureIntegration(repo, 'main');
+  for (const reused of [false, true]) {
+    assert.equal((await ensureWorktree(repo, wt, 'hq/t-34')).reused, reused);
+    assert.equal(fs.realpathSync(path.join(wt, 'node_modules')), fs.realpathSync(path.dirname(pkg)));
+    assert.equal(execFileSync(process.execPath, ['-p', 'require("dep")'], { cwd: wt, encoding: 'utf8' }).trim(), '34');
+    assert.equal((await git(wt, ['status', '--porcelain'])).out, '');
+  }
+});
+
+async function until(check) {
+  for (let i = 0; i < 600; i++) {
+    const result = check();
+    if (result) return result;
+    await delay(20);
+  }
+  assert.fail('Làn chưa đến trạng thái mong đợi');
+}
+
+test('làn direct giữ scope từ starting tới khi nhóm thoát, reader chạy cạnh writer', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-live-'));
+  const repo = path.join(dir, 'repo'), fake = path.join(dir, 'fake');
+  fs.mkdirSync(repo);
+  fs.writeFileSync(path.join(dir, 'helper.cjs'), `
+    process.on('SIGTERM', () => {});
+    const fs = require('node:fs');
+    fs.writeFileSync('orphan.tmp', String(process.pid));
+    fs.renameSync('orphan.tmp', 'orphan.pid');
+    setInterval(() => {}, 1000);
+  `);
+  fs.writeFileSync(fake, `#!/bin/sh
+[ "$PWD" = "${repo}" ] && [ -n "$HQ_TICKET" ] || exit 1
+cat >/dev/null
+if [ -f orphan-test ]; then
+  "${process.execPath}" "${path.join(dir, 'helper.cjs')}" </dev/null >/dev/null 2>&1 &
+fi
+while [ ! -e "$HQ_TICKET.release" ]; do sleep .05; done
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"Đã hoàn tất lượt trong làn."}}'
+`, { mode: 0o755 });
+  const agy = path.join(dir, 'fake-agy');
+  fs.writeFileSync(agy, `#!/bin/sh
+[ "$PWD" = "${repo}" ] && [ -n "$HQ_TICKET" ] || exit 1
+read -r input || exit 1
+touch "$HQ_TICKET.started"
+while [ ! -f "$HQ_TICKET.release" ]; do sleep .05; done
+echo '{"event":"result","result":{"status":"SUCCESS","response":"Đã kiểm tra"}}'
+`, { mode: 0o700 });
+  const { engine, store } = createHq({ dataDir: dir, port: 0, isLoopback: () => true });
+  Object.assign(store.db.settings, { autoRun: false, bins: { codex: fake, agy }, maxConcurrent: 5 });
+  store.db.projects.push({ id: 'p', name: 'Fixture', repoPath: repo, workMode: 'direct' });
+  store.agent('codex').maxParallel = 5;
+  store.db.agents.push({ ...store.agent('codex'), id: 'audit', role: 'security' });
+  const add = (scope, assignee = 'codex') => engine.createTicket({ projectId: 'p', assignee, title: 'Thử', scope });
+  const live = (t) => [...engine.live.values()].find((l) => l.ticket === t);
+  const release = (t) => fs.writeFileSync(path.join(repo, t.id + '.release'), '');
+  try {
+    const a = add(['a']), b = add(['b']), same = add(['a']), full = add([]), late = add(['c']);
+    delete full.scope; // Vé cũ nạp từ trước T-34.
+    const depends = engine.createTicket({ projectId: 'p', assignee: 'codex', title: 'Đọc kết quả', scope: ['d'], dependsOn: [late.id] });
+    store.db.settings.autoRun = true; engine.kick();
+    await until(() => live(a) && live(b));
+    assert.equal(same.status, 'todo');
+    assert.equal(late.status, 'todo');
+    await engine.agentOp(live(a).run.pass, 'done', { text: 'xong' });
+    assert.equal(same.status, 'todo');
+    release(a); release(b);
+    await until(() => live(same)); release(same);
+    await until(() => live(full));
+    const reader = add([], 'audit');
+    await until(() => live(reader));
+    await assert.rejects(engine.agentOp(live(reader).run.pass, 'image', { text: 'x' }), /chỉ đọc/);
+    await assert.rejects(engine.agentOp(live(reader).run.pass, 'verify', { kind: 'build' }), /lượt ghi/);
+    assert.equal(late.status, 'todo');
+    release(full); release(reader);
+    await until(() => live(late));
+    await engine.agentOp(live(late).run.pass, 'done', { text: 'bàn giao' });
+    assert.equal(depends.status, 'todo');
+    release(late);
+    await until(() => live(depends));
+    assert.equal(late.status, 'done');
+    assert.equal(late.merged, true);
+    release(depends);
+    await until(() => !engine.live.size && depends.status === 'done');
+
+    for (const [firstScope, secondScope, overlap] of [
+      ['future/a*.js', 'future/*b.js', true],
+      ['future/**/x', 'future/next/x', true],
+      ['src/', 'src/new/file', true],
+      ['test/', 'tests/', false],
+    ]) {
+      const writer = add([firstScope]), second = add([secondScope], 'antigravity');
+      await until(() => live(writer));
+      if (overlap) assert.equal(second.status, 'todo');
+      else await until(() => fs.existsSync(path.join(repo, second.id + '.started')));
+      release(writer);
+      await until(() => fs.existsSync(path.join(repo, second.id + '.started')));
+      if (overlap) assert.equal(writer.merged, true);
+      release(second);
+      await until(() => writer.merged && second.merged && !engine.live.size);
+    }
+
+    // Hủy leader trước khi tiến trình con (bỏ qua TERM) dừng.
+    fs.writeFileSync(path.join(repo, 'orphan-test'), '');
+    const cancelled = add(['z']), next = add(['z']);
+    await until(() => live(cancelled) && fs.existsSync(path.join(repo, 'orphan.pid')));
+    fs.unlinkSync(path.join(repo, 'orphan-test'));
+    const pid = Number(fs.readFileSync(path.join(repo, 'orphan.pid'), 'utf8'));
+    await engine.commanderAction(cancelled.id, 'cancel');
+    await delay(100);
+    assert.equal(next.status, 'todo');
+    await assert.rejects(engine.commanderAction(cancelled.id, 'retry'), /Đang có lượt chạy/);
+    process.kill(pid, 0);
+    await until(() => live(next));
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    release(next);
+    await until(() => !engine.live.size && next.status === 'done');
+
+    const downstream = engine.createTicket({ projectId: 'p', assignee: 'codex', title: 'Chờ thay thế', dependsOn: [cancelled.id] });
+    const replacement = engine.createTicket({ projectId: 'p', assignee: 'codex', title: 'Thay thế', replaces: cancelled.id });
+    await until(() => live(replacement));
+    assert.equal(downstream.status, 'todo');
+    release(replacement);
+    await until(() => live(downstream));
+    assert.ok(replacement.merged);
+    release(downstream);
+    await until(() => downstream.merged);
+
+    store.db.settings.runTimeoutMin = 0.01;
+    const timed = add(['future/*.js']), afterTimeout = add(['future/new.js']);
+    await until(() => live(timed));
+    assert.equal(afterTimeout.status, 'todo');
+    store.db.settings.runTimeoutMin = 5;
+    await until(() => live(afterTimeout));
+    assert.equal(timed.status, 'blocked');
+    assert.ok(timed.notes.some((n) => n.text.includes('Không có phản hồi')));
+    release(afterTimeout);
+    await engine.commanderAction(timed.id, 'retry');
+    await until(() => live(timed));
+    release(timed);
+    await until(() => timed.merged && !engine.live.size);
+  } finally {
+    store.db.settings.autoRun = false;
+    for (const id of engine.live.keys()) engine.stopRun(id);
+    await until(() => !engine.live.size);
+    store.flush();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CTO giao một thành viên, chờ con và nhận báo cáo theo ticket', async (t) => {
+  const dir = temporary(t);
+  const { engine, store } = createHq({ dataDir: dir, port: 0, isLoopback: () => true });
+  store.db.settings.autoRun = false;
+  const team = store.db.teams.find((x) => x.positions.some((p) => p.role === 'dev' && p.agentId));
+  const dev = team.positions.find((p) => p.role === 'dev').agentId;
+  const cto = store.agent(store.db.settings.ctoAgentId);
+  store.db.projects.push({ id: 'p', name: 'Fixture', teamId: team.id, repoPath: dir, workMode: 'direct' });
+  const parent = engine.createTicket({ projectId: 'p', assignee: cto.id, title: 'Việc nhỏ' });
+  engine.live.set('fixture', { run: { pass: 'pass' }, ticket: parent, mode: 'work', agent: { ...cto, teamId: team.id } });
+  const args = { to: dev, title: 'Sửa một file', scope: ['x.js'] };
+  const op = (cmd, data) => engine.agentOp('pass', cmd, data);
+  try {
+    await assert.rejects(op('task-create', { ...args, directToMember: true }), /kế hoạch/);
+    await op('plan-save', { text: 'Sửa x.js rồi thử lại' });
+    await assert.rejects(op('task-create', args), /không được giao/);
+    const rosterCto = engine.live.get('fixture').agent;
+    rosterCto.role = 'dev';
+    await assert.rejects(op('task-create', { ...args, directToMember: true }), /Đường tắt/);
+    rosterCto.role = 'cto';
+    rosterCto.teamId = 'phong-khac';
+    await assert.rejects(op('task-create', { ...args, directToMember: true }), /phòng ban/);
+    rosterCto.teamId = team.id;
+    const perms = rosterCto.perms;
+    rosterCto.perms = { ...perms, createTicket: false };
+    await assert.rejects(op('task-create', { ...args, directToMember: true }), /không có quyền tạo ticket/);
+    rosterCto.perms = { ...perms, assign: ['self'] };
+    await assert.rejects(op('task-create', { ...args, directToMember: true }), /Đường tắt/);
+    rosterCto.perms = perms;
+    store.agent(dev).enabled = false;
+    await assert.rejects(op('task-create', { ...args, directToMember: true }), /đang tắt/);
+    store.agent(dev).enabled = true;
+    await op('task-create', { ...args, directToMember: true });
+    await assert.rejects(op('task-create', { ...args, directToMember: true }), /một thành viên/);
+    const child = store.db.tickets.at(-1);
+    assert.equal(child.delegatedBy, cto.id);
+    assert.equal(child.parentId, parent.id);
+    parent.status = 'waiting';
+    await engine.commanderAction(child.id, 'cancel');
+    assert.equal(parent.status, 'todo');
+    parent.status = 'waiting';
+    await assert.rejects(engine.commanderAction(parent.id, 'approve'), /ticket con/);
+    await assert.rejects(op('task-create', { ...args, directToMember: true }), /một thành viên/);
+    await op('task-create', { ...args, directToMember: true, replaces: child.id });
+    const replacement = store.db.tickets.at(-1);
+    assert.equal(child.replacedBy, replacement.id);
+    assert.equal(replacement.replaces, child.id);
+    await assert.rejects(engine.commanderAction(child.id, 'retry'), /thay thế/);
+    assert.deepEqual(child.scope, args.scope);
+    parent.status = 'waiting'; replacement.status = 'review';
+    await engine.commanderAction(replacement.id, 'approve');
+    assert.equal(parent.status, 'todo');
+    assert.equal(store.db.messages.at(-1).to, cto.id);
+  } finally { engine.live.delete('fixture'); store.flush(); }
+});
+
+test('lượt mất dấu PID giữ khóa qua nhiều lần khởi động lại', async (t) => {
+  const dir = temporary(t);
+  const mk = () => createHq({ dataDir: dir, port: 0, isLoopback: () => true });
+  const a = mk();
+  a.store.db.settings.autoRun = false;
+  a.store.db.projects.push({ id: 'p', name: 'Fixture', repoPath: dir, workMode: 'direct' });
+  const ticket = a.engine.createTicket({ projectId: 'p', assignee: 'codex', title: 'Việc' });
+  Object.assign(ticket, { status: 'doing', lock: 'R-99' });
+  a.store.flush();
+  const b = mk(); b.store.flush();
+  const c = mk();
+  assert.equal(c.store.ticket(ticket.id).status, 'blocked');
+  await assert.rejects(c.engine.commanderAction(ticket.id, 'retry'), /xác minh/);
+  await c.engine.commanderAction(ticket.id, 'retry', { note: 'đã kiểm tra tiến trình' });
+  assert.equal(c.store.ticket(ticket.id).status, 'todo');
+  c.store.flush();
+});
+
+test('verify khóa giữa dự án và dùng cùng dist cho build và E2E', (t) => {
+  const dir = temporary(t);
+  const npm = path.join(dir, 'npm');
+  fs.writeFileSync(npm, '#!/bin/sh\necho "$* $OFFICE_DIST_DIR $E2E_OUT $E2E_PORT" >> commands\n', { mode: 0o755 });
+  const verifyModule = new URL('../server/hq/verify.mjs', import.meta.url).href;
+  const script = `
+    import assert from 'node:assert/strict';
+    import { reserveVerify, releaseVerify, verify } from ${JSON.stringify(verifyModule)};
+    const run = { ticket: { id: 'T-2' }, child: { pid: process.pid } };
+    reserveVerify(run, process.cwd());
+    try {
+      assert.throws(() => reserveVerify({ ...run, ticket: { id: 'T-3' } }, '/p2'), /đang bận/);
+      await verify('e2e', { ticket: run.ticket.id, cwd: process.cwd() });
+    } finally { releaseVerify(); }
+    reserveVerify(run, process.cwd()); releaseVerify();
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    cwd: dir, env: { ...process.env, TMPDIR: dir, PATH: dir + path.delimiter + process.env.PATH },
+  });
+  const [build, e2e] = fs.readFileSync(path.join(dir, 'commands'), 'utf8').trim().split('\n');
+  assert.match(build, /^run build -- --webpack .next-verify-t-2 test-results-t-2/);
+  assert.match(e2e, /^run test:e2e .next-verify-t-2 test-results-t-2 [1-9]\d+$/);
+});
+
+test('desk direct từ chối --out cũ và mới, lưu ảnh thủ công ngoài repo', async (t) => {
+  const root = temporary(t);
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(repo);
+  const { engine, store } = createHq({ dataDir: root, port: 0, isLoopback: () => true });
+  store.db.settings.autoRun = false;
+  const team = store.db.teams.find((x) => x.positions.some((p) => p.role === 'dev' && p.agentId));
+  const assignee = team.positions.find((p) => p.role === 'dev').agentId;
+  store.db.projects.push({ id: 'p', teamId: team.id, repoPath: repo, workMode: 'direct' });
+  const ticket = engine.createTicket({ projectId: 'p', title: 'Ảnh', assignee });
+  engine.live.set('fixture', { run: { pass: 'fixture' }, agent: store.agent(assignee), ticket, mode: 'work' });
+  try {
+    const ask = (out) => engine.agentOp('fixture', 'image', { text: 'Ảnh thử', out });
+    await assert.rejects(ask('asset.png'), /Bỏ --out/);
+    store.db.settings.gemini = { mode: 'manual' };
+    await ask();
+    const lookup = store.db.lookups.at(-1);
+    const answer = { id: lookup.id, image: 'data:image/png;base64,AA==' };
+    lookup.out = 'old.png'; delete lookup.direct;
+    assert.throws(() => engine.desk.answer(answer), /Bỏ --out/);
+    assert.equal(lookup.status, 'pending');
+    lookup.out = '';
+    const saved = engine.desk.answer(answer).image;
+    assert.ok(path.relative(repo, saved).startsWith('..' + path.sep));
+    assert.deepEqual(fs.readFileSync(saved), Buffer.from([0]));
+  } finally { engine.live.delete('fixture'); store.flush(); }
+});
+
+test('API chặn gốc lồng, CLI giữ nguyên JSON scope và cờ một thành viên khi phòng thiếu Lead', async (t) => {
+  const dir = temporary(t);
+  const repo = path.join(dir, 'repo');
+  fs.mkdirSync(path.join(repo, 'sub'), { recursive: true });
+  const server = http.createServer((req, res) => hq.handle(req, res, new URL(req.url, 'http://localhost')));
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const hq = createHq({ dataDir: dir, port, isLoopback: () => true });
+  const { engine, store } = hq;
+  store.db.settings.autoRun = false;
+  const url = 'http://127.0.0.1:' + port;
+  const post = async (route, payload) => (await fetch(url + '/hq/api/' + route, {
+    method: 'POST', headers: { 'x-hq': '1', 'content-type': 'application/json' }, body: JSON.stringify(payload),
+  })).json();
+  try {
+    const team = store.db.teams.find((x) => x.positions.some((p) => p.role === 'dev' && p.agentId));
+    team.positions.find((p) => p.role === 'lead').agentId = '';
+    const dev = team.positions.find((p) => p.role === 'dev').agentId;
+    const project = (await post('projects', { repoPath: repo, workMode: 'direct', teamId: team.id })).project;
+    assert.match((await post('projects', { repoPath: path.join(repo, 'sub'), workMode: 'direct' })).error, /lồng/);
+    const alias = path.join(dir, 'alias');
+    fs.symlinkSync(repo, alias);
+    store.project(project.id).repoPath = alias;
+    assert.match((await post('projects', { repoPath: path.join(repo, 'sub'), workMode: 'direct' })).error, /lồng/);
+    const command = { projectId: project.id, title: 'Lệnh thử' };
+    assert.match((await post('command', command)).error, /Tech Lead/);
+    assert.match((await post('command', { ...command, directToMember: true, to: dev })).error, /CTO/);
+    assert.match((await post('command', { ...command, directToMember: true, scope: 'src' })).error, /mảng/);
+    const { ticket } = await post('command', { ...command, directToMember: true, scope: ['src/'] });
+    assert.equal(ticket.id, 'T-1');
+    assert.equal(ticket.singleMember, true);
+    const agent = { ...store.agent(ticket.assignee), teamId: team.id };
+    engine.live.set('fixture', { run: { pass: 'fixture' }, agent, ticket: store.ticket(ticket.id), mode: 'work' });
+    const cli = async (...args) => (await promisify(execFile)(engine.hqBin, args, {
+      cwd: repo, env: { ...process.env, HQ_URL: url, HQ_RUN_PASS: 'fixture' },
+    })).stdout;
+    await cli('plan', 'save', 'Sửa một file');
+    await cli('task', 'create', '--to', dev, '--title', 'Sửa', '--direct-to-member', '--scope=["src/a=b.js"]');
+    const child = store.db.tickets.at(-1);
+    assert.match(await cli('task', 'show', child.id), /Phạm vi: src\/a=b\.js/);
+    const detail = await (await fetch(url + '/hq/api/tickets/' + child.id)).json();
+    assert.deepEqual(detail.ticket.scope, ['src/a=b.js']);
+    await cli('checkpoint', 'Đã kiểm tra phạm vi');
+    assert.equal(store.ticket(ticket.id).checkpoint, 'Đã kiểm tra phạm vi');
+    await engine.commanderAction(child.id, 'cancel');
+    await cli('task', 'create', '--to', dev, '--title', 'Thử lại', '--replaces', child.id, '--direct-to-member');
+    assert.deepEqual(store.ticket(child.replacedBy).scope, child.scope);
+    await cli('done', 'Chờ nghiệm thu', '--aggregate');
+    assert.equal(engine.live.get('fixture').decision.aggregate, true);
+    store.flush();
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'hq', 'db.json'), 'utf8'));
+    assert.deepEqual(saved.tickets.find((k) => k.id === child.id).scope, child.scope);
+  } finally {
+    engine.live.delete('fixture');
+    store.flush();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('gốc direct cũ qua symlink giữ khóa recovery và tuần tự hóa với gốc con', async (t) => {
+  const dir = temporary(t);
+  const repo = path.join(dir, 'repo'), sub = path.join(repo, 'nested'), alias = path.join(dir, 'alias');
+  fs.mkdirSync(sub, { recursive: true });
+  fs.symlinkSync(repo, alias);
+  const fake = path.join(dir, 'agent');
+  fs.writeFileSync(fake, `#!/bin/sh
+set -eu
+case "$PWD" in "$FAKE_HQ_ROOT"/*) ;; *) exit 1 ;; esac
+cat >/dev/null
+touch "$HQ_TICKET.started"
+while [ ! -f release ]; do sleep .05; done
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"Hoàn tất"}}'
+`, { mode: 0o700 });
+  const mk = () => createHq({ dataDir: dir, port: 0, isLoopback: () => true });
+  const initial = mk();
+  const db = initial.store.db;
+  Object.assign(db.settings, { autoRun: false, bins: { codex: fake }, maxConcurrent: 3 });
+  initial.store.agent('codex').maxParallel = 3;
+  for (const [id, repoPath] of [['outer', alias], ['inner', sub]]) db.projects.push({ id, repoPath, workMode: 'direct', name: id });
+  const add = (projectId, scope) => initial.engine.createTicket({ projectId, scope, title: 'Làn', assignee: 'codex' });
+  const outer = add('outer', ['outside']), inner = add('inner', ['inside']);
+  Object.assign(outer, { lock: 'R-lost', status: 'doing' });
+  initial.store.flush();
+  const { engine, store } = mk();
+  const recovered = store.ticket(outer.id), queued = store.ticket(inner.id);
+  assert.deepEqual(queued.scope, ['inside']);
+  try {
+    store.db.settings.autoRun = true;
+    engine.kick();
+    await delay(100);
+    assert.equal(queued.status, 'todo');
+    assert.equal(store.db.runs.length, 0);
+    await engine.commanderAction(outer.id, 'retry', { note: 'đã kiểm tra tiến trình' });
+    await until(() => fs.existsSync(path.join(repo, outer.id + '.started')));
+    assert.equal(queued.status, 'todo');
+    fs.writeFileSync(path.join(repo, 'release'), '');
+    await until(() => fs.existsSync(path.join(sub, inner.id + '.started')));
+    assert.equal(recovered.merged, true);
+    fs.writeFileSync(path.join(sub, 'release'), '');
+    await until(() => queued.merged && !engine.live.size);
+  } finally {
+    store.db.settings.autoRun = false;
+    for (const id of engine.live.keys()) engine.stopRun(id);
+    await until(() => !engine.live.size);
+    store.flush();
+  }
+});
+
+test('lỗi trước spawn và lỗi khởi chạy CLI không kẹt scope khi thử lại', async (t) => {
+  const dir = temporary(t), repo = path.join(dir, 'repo'), fake = path.join(dir, 'fake');
+  fs.mkdirSync(repo);
+  fs.writeFileSync(fake, '#!/fixture-khong-co-trinh-thong-dich\n', { mode: 0o700 });
+  const { store, engine } = createHq({ dataDir: dir, port: 0, isLoopback: () => true });
+  Object.assign(store.db.settings, { autoRun: false, bins: { codex: fake } });
+  store.db.projects.push({ id: 'p', name: 'Fixture', repoPath: repo, workMode: 'direct' });
+  const ticket = engine.createTicket({ projectId: 'p', title: 'Thử', assignee: 'codex', scope: ['future.js'] });
+  try {
+    fs.symlinkSync(fake, path.join(repo, 'future.js'));
+    store.db.settings.autoRun = true;
+    engine.kick();
+    await until(() => ticket.status === 'blocked');
+    assert.equal(store.db.runs.length, 0);
+    assert.equal(ticket.lock, null);
+    fs.unlinkSync(path.join(repo, 'future.js'));
+    await engine.commanderAction(ticket.id, 'retry');
+    await until(() => ticket.status === 'blocked' && !ticket.lock);
+    assert.equal(ticket.attempts, 2);
+    assert.ok(store.db.runs.every((r) => r.status === 'error' && /ENOENT/.test(r.summary)));
+    fs.writeFileSync(fake, `#!/bin/sh
+cat >/dev/null
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"Đã thử lại"}}'
+`);
+    await engine.commanderAction(ticket.id, 'retry');
+    await until(() => ticket.merged && !ticket.lock);
+    assert.equal(ticket.result, 'Đã thử lại');
+  } finally {
+    store.db.settings.autoRun = false;
+    for (const id of engine.live.keys()) engine.stopRun(id);
+    await until(() => !engine.live.size);
+    store.flush();
+  }
+});

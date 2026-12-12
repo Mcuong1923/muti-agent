@@ -1,0 +1,76 @@
+{
+  "name": "hypexus",
+  "version": "0.1.0",
+  "description": "Hypexus: điều phối Claude Code, Codex và Antigravity như một công ty, kèm văn phòng 3D (dựa trên My Office, ý tưởng từ Paperclip, Cezar, Munder Difflin).",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "claude",
+    "anthropic",
+    "ai-agents",
+    "dashboard",
+    "office",
+    "3d",
+    "threejs",
+    "codex",
+    "developer-tools"
+  ],
+  "type": "module",
+  "files": [
+    "bin/",
+    "server/",
+    "hooks/",
+    "src/i18n/",
+    "src/shared/",
+    "menubar/",
+    "vscode-extension/",
+    "public/",
+    "next.config.mjs",
+    ".next/",
+    "!.next/cache/",
+    "!.next/dev/",
+    "!.next/trace",
+    "!.next/trace-build",
+    "!.next/diagnostics/",
+    "!.next/types/"
+  ],
+  "scripts": {
+    "dev": "OFFICE_PORT=${OFFICE_PORT:-4320} OFFICE_LANG=${OFFICE_LANG:-vi} node server/index.mjs --dev",
+    "build": "next build",
+    "start": "NODE_ENV=production OFFICE_PORT=${OFFICE_PORT:-4320} OFFICE_LANG=${OFFICE_LANG:-vi} node server/index.mjs",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs tests/unit/*.test.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test --grep @smoke",
+    "smoke": "node scripts/smoke.mjs",
+    "doctor": "node bin/cli.mjs doctor",
+    "prepack": "node scripts/prepack.mjs",
+    "hq:test": "node --test test/hq.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.9"
+  },
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@types/node": "22.18.12",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "eslint": "9.38.0",
+    "eslint-config-next": "16.4.6",
+    "gifenc": "1.0.3",
+    "pngjs": "7.0.0",
+    "typescript": "5.9.3"
+  },
+  "bin": {
+    "hypexus": "bin/cli.mjs",
+    "agent-hq": "bin/cli.mjs",
+    "hq": "bin/hq.mjs"
+  }
+}
