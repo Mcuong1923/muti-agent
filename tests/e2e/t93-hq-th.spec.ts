@@ -209,7 +209,12 @@ function setupFixtures() {
       id: 'T-1', projectId: 'hypexus', title: 'Kiểm tra T-77 trên build cô lập', body: 'Rà soát logo CLI, usage và nút Hypexus',
       assignee: 'astra-codex', createdBy: 'commander', status: 'doing', priority: 10, createdAt: now - 300e3, updatedAt: now - 60e3, notes: [],
     }],
-    messages: [],
+    messages: [
+      { id: 'M-1', at: now - 240e3, channel: 'p:hypexus', projectId: 'hypexus', from: 'astra-codex', to: 'commander', act: 'inform', body: 'Codex đã sẵn sàng rà soát logo CLI và các thẻ quota.' },
+      { id: 'M-2', at: now - 180e3, channel: 'p:hypexus', projectId: 'hypexus', from: 'claude-sonnet', to: 'commander', act: 'inform', body: 'Claude Sonnet đã kiểm tra thẻ Gói 5 giờ (24%) và Tuần (62%).' },
+      { id: 'M-3', at: now - 120e3, channel: 'p:hypexus', projectId: 'hypexus', from: 'hydrogen-agy', to: 'commander', act: 'inform', body: 'Antigravity QA đang chạy kiểm thử hồi quy T-109 trên .next-verify.' },
+      { id: 'M-4', at: now - 60e3, channel: 'p:hypexus', projectId: 'hypexus', from: 'neon-fallback', to: 'commander', act: 'inform', body: 'Kiểm fallback chữ cái đầu Unicode cho agent không thuộc 3 CLI.' },
+    ],
     runs: [],
     lookups: [],
   }, null, 2));
@@ -225,7 +230,11 @@ async function clipShot(page: Page, selector: string | null, dest: string) {
     if (!el) return null;
     el.scrollIntoView({ block: 'center', inline: 'nearest' });
     const r = el.getBoundingClientRect();
-    return r.width > 1 && r.height > 1 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+    const x = Math.max(0, r.x);
+    const y = Math.max(0, r.y);
+    const width = Math.min(window.innerWidth - x, r.right - x);
+    const height = Math.min(window.innerHeight - y, r.bottom - y);
+    return width > 1 && height > 1 ? { x, y, width, height } : null;
   }, selector);
   if (!box) throw new Error(`Missing box for ${selector}`);
   await page.screenshot({ path: dest, clip: box });
@@ -353,6 +362,145 @@ test('Văn phòng 3D #mac-body .meters tiếng Thái (th) đủ 3 CLI, không r�
     await clipShot(page, '#mac-body .meters', path.join(EVIDENCE_DIR, `office-mac-meters-${vp.width}-th.png`));
   }
 
+  expect(rateLimits).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('T-109 #1: Kênh chat & luồng tin nhắn tải đủ logo /hq-logos + fallback Unicode ở 1440 & 390 (vi/en/th)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  const rateLimits: string[] = [];
+  const brokenLogos: string[] = [];
+  const logoStatuses: Array<{ url: string; status: number }> = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('response', (r) => {
+    if (r.status() === 429) rateLimits.push(r.url());
+    if (r.url().includes('/hq-logos/')) {
+      logoStatuses.push({ url: new URL(r.url()).pathname, status: r.status() });
+      if (r.status() >= 400) brokenLogos.push(`${r.status()} ${r.url()}`);
+    }
+  });
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('office-tips', 'seen');
+      localStorage.setItem('office-lite', 'on');
+      localStorage.setItem('office-autocam', 'off');
+      localStorage.removeItem('office-hq-seen');
+    } catch {}
+  });
+
+  const assertImgsLoaded = async (scope: string) => {
+    await page.waitForFunction((sel) => {
+      const imgs = Array.from(document.querySelectorAll<HTMLImageElement>(`${sel} img`));
+      return imgs.length >= 3 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+    }, scope, { timeout: 20_000 });
+    const imgs = await page.evaluate((sel) => Array.from(document.querySelectorAll<HTMLImageElement>(`${sel} img`)).map((img) => ({
+      src: img.getAttribute('src') || '',
+      w: img.naturalWidth,
+      h: img.naturalHeight,
+    })), scope);
+    expect(imgs.length).toBeGreaterThanOrEqual(3);
+    for (const img of imgs) expect(img.w, `${scope} ${img.src}`).toBeGreaterThan(0);
+  };
+
+  for (const lang of ['vi', 'en', 'th'] as const) {
+    for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      await page.goto(`${BASE}/?lang=${lang}`, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      await expect(page.locator('#plan-mini')).toContainText('%', { timeout: 30_000 });
+
+      const chatBtn = page.locator(vp.width <= 720 ? '.ph-tab[data-tab="chat"]' : '#btn-chat');
+      await expect(chatBtn).toContainText('4', { timeout: 15_000 });
+      await chatBtn.click();
+      await page.waitForSelector('#zchat:not([hidden]) .zc-chats .zc-chat-row', { timeout: 30_000 });
+      await expect(page.locator('#zchat .zc-chats .zc-chat-row')).toHaveCount(4);
+      await assertImgsLoaded('#zchat .zc-chats');
+
+      const channelText = await page.locator('#zchat .zc-chats').innerText();
+      expect(channelText).toContain('Hypexus');
+      expect(channelText).toContain('bot_page');
+      // Kiểm avatar fallback Unicode hiển thị ký tự chữ cái đầu trong nhóm ghép
+      await expect(page.locator('#zchat .zc-chats .zc-av:not(.zc-cli-logo)').first()).toBeVisible();
+      await clipShot(page, '#zchat', path.join(EVIDENCE_DIR, `office-channels-${vp.width}-${lang}.png`));
+
+      if (lang === 'vi') {
+        await page.locator('#zchat .zc-chats .zc-chat-row', {
+          has: page.locator('.zc-chat-name', { hasText: /^Hypexus$/ }),
+        }).click();
+        await page.waitForSelector('#zchat .zc-hq-body .zc-hq-face', { timeout: 20_000 });
+        await assertImgsLoaded('#zchat');
+        await expect(page.locator('#zchat .zc-hq-body .zc-hq-face[data-kind="custom"] .zc-av').first()).toContainText('NH');
+        const feedText = await page.locator('#zchat .zc-hq-body').innerText();
+        expect(feedText).toContain('GPT-6.3 Astra');
+        expect(feedText).toContain('Claude Sonnet');
+        expect(feedText).toContain('Gemini 4 Hydrogen (High)');
+        expect(feedText).toContain('Neon (High)');
+        await clipShot(page, '#zchat', path.join(EVIDENCE_DIR, `office-chat-feed-${vp.width}-vi.png`));
+      }
+    }
+  }
+
+  expect(logoStatuses.length).toBeGreaterThan(0);
+  expect(brokenLogos).toEqual([]);
+  expect(rateLimits).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('T-109 #2: 2D 390px #pop-plan nổi trên #ph-home, bấm tab đủ 3 CLI và đóng được (vi)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors: string[] = [];
+  const rateLimits: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('response', (r) => { if (r.status() === 429) rateLimits.push(r.url()); });
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('office-tips', 'seen');
+      localStorage.setItem('office-lite', 'on');
+      localStorage.setItem('office-autocam', 'off');
+    } catch {}
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${BASE}/?view=2d&lang=vi&layout=cozy`, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+  await expect(page.locator('#ph-home')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#plan-mini')).toContainText('%', { timeout: 30_000 });
+
+  await page.locator('#btn-plan').click();
+  const pop = page.locator('#pop-plan');
+  await expect(pop).toBeVisible();
+
+  // Xác minh #pop-plan nằm trên #ph-home tại nút đóng và tab chuyển CLI (hit-testing thật)
+  const hitOk = await page.evaluate(() => {
+    const p = document.getElementById('pop-plan');
+    const close = p?.querySelector('.ph-close');
+    const tab = p?.querySelector('[data-tab="codex"]');
+    if (!p || !close || !tab) return { ok: false, reason: 'missing element' };
+    const hitOf = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return Boolean(hit && p.contains(hit));
+    };
+    return {
+      ok: hitOf(close) && hitOf(tab),
+      popZ: getComputedStyle(p).zIndex,
+      headerZ: getComputedStyle(document.querySelector('header.topbar')!).zIndex,
+      homeZ: getComputedStyle(document.getElementById('ph-home')!).zIndex,
+    };
+  });
+  expect(hitOk.ok, JSON.stringify(hitOk)).toBe(true);
+  await clipShot(page, null, path.join(EVIDENCE_DIR, 'office-pop-plan-2d-390-vi.png'));
+
+  for (const tab of ['claude', 'codex', 'ag'] as const) {
+    await pop.locator(`[data-tab="${tab}"]`).click();
+    await page.waitForTimeout(100);
+    await clipShot(page, '#pop-plan', path.join(EVIDENCE_DIR, `office-usage-390-vi-${tab}.png`));
+  }
+
+  await pop.locator('.ph-close').click();
+  await expect(pop).toBeHidden();
+  await expect(page.locator('#ph-home')).toBeVisible();
   expect(rateLimits).toEqual([]);
   expect(errors).toEqual([]);
 });
