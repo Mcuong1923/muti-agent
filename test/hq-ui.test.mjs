@@ -16,6 +16,41 @@ after(() => {
 });
 
 const ui = await import('../server/hq/ui/ui.js');
+const { bindMetrics, ciOptions } = await import('../server/hq/ui/metrics-ui.js');
+
+test('Cài đặt CI hiển thị ba chế độ tiếng Việt', () => {
+  for (const [value, selected] of [[undefined, 'auto'], [true, 'on'], [false, 'off']]) {
+    const html = ciOptions(value);
+    assert.match(html, new RegExp(`value="${selected}" selected`));
+    assert.match(html, /Tự động theo origin GitHub/);
+    assert.match(html, />Bật</);
+    assert.match(html, />Tắt</);
+  }
+});
+
+test('Bộ lọc hiệu suất bỏ qua kết quả và lỗi của yêu cầu cũ', async (t) => {
+  const elements = Object.fromEntries(['metrics-result', 'metrics-project', 'metrics-parent', 'metrics-from', 'metrics-to', 'metrics-load'].map((id) => [id, { value: '', isConnected: true, textContent: '', innerHTML: '' }]));
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { querySelector: (selector) => elements[selector.slice(1)] } });
+  t.after(() => { if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument); else delete globalThis.document; });
+  const pending = [];
+  t.mock.method(globalThis, 'fetch', (url) => new Promise((resolve, reject) => pending.push({ url, resolve, reject })));
+  const data = (seats) => Response.json({ averageBusySeats: seats, parallelism: seats, averageReviewWaitMs: 0, reviewCount: 0, rejectRate: 0, rejectedTickets: 0, ticketCount: 1, averageGateMs: 0, gateCount: 0, roleMs: {} });
+  bindMetrics();
+  elements['metrics-parent'].value = 'T-1';
+  const latest = elements['metrics-load'].onclick();
+  assert.match(pending[1].url, /parentId=T-1/);
+  pending[1].resolve(data(1)); await latest;
+  pending[0].resolve(data(7));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(elements['metrics-result'].innerHTML, /Ghế bận trung bình: <b>1<\/b>/);
+  const old = elements['metrics-load'].onclick();
+  const newer = elements['metrics-load'].onclick();
+  pending[3].resolve(data(2)); await newer;
+  pending[2].reject(new Error('lỗi cũ')); await old;
+  assert.doesNotMatch(elements['metrics-result'].textContent, /lỗi cũ/);
+  assert.match(elements['metrics-result'].innerHTML, /Ghế bận trung bình: <b>2<\/b>/);
+});
 
 test('Bảng ticket có nhãn cho từng cột trạng thái', () => {
   for (const status of [...ui.COLS, 'cancelled']) {
