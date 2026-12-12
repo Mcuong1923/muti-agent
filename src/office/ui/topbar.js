@@ -234,6 +234,24 @@ function phoneSide(body) {
   }
 }
 
+export function mountHqLink() {
+  const existing = document.getElementById('hq-link');
+  if (existing) return existing;
+  const a = el('a', 'tb-hq');
+  a.id = 'hq-link';
+  a.href = '/hq';
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.setAttribute('aria-label', 'Hypexus');
+  a.title = 'Hypexus';
+  const ico = el('span', 'hq-ico', '🎯');
+  ico.setAttribute('aria-hidden', 'true');
+  a.append(ico, el('span', 'hq-lbl', 'Hypexus'), el('span', 'hq-short', 'HQ'));
+  const host = document.querySelector('.topbar .tb-actions') || document.querySelector('.topbar') || document.body;
+  host.append(a);
+  return a;
+}
+
 export function setup() {
   /* ---------- phone modal, bell, night, closing ---------- */
   state.lanUrl = null; state.lanBase = null; state.phonePin = null;

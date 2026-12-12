@@ -25,3 +25,41 @@
 .mp-bar b { display: block; height: 100%; width: 0; background: var(--green); border-radius: 999px; transition: width .5s; }
 .mac-pill[data-level="warn"] .mp-bar b { background: var(--amber); }
 .mac-pill[data-level="critical"] .mp-bar b { background: var(--red); }
+
+/* Thu gọn thanh trên cùng theo bề rộng để nút Hypexus (#hq-link) và toàn bộ nav luôn nằm gọn, không chồng lấp hay tràn. */
+header.topbar { min-width: 0; }
+header.topbar .tb-brand { flex: 0 1 auto; min-width: 0; }
+header.topbar .tb-view { flex: none; }
+header.topbar .tb-actions { flex: 0 1 auto; min-width: 0; }
+header.topbar .tb-hq { flex: none; }
+
+@media (max-width: 1180px) {
+  header.topbar { gap: 8px; padding: 0 12px; }
+  header.topbar .tb-actions { gap: 6px; }
+  header.topbar .tb-btn { padding: 0 10px; }
+  header.topbar .tb-btn.tb-icon { padding: 0; }
+  header.topbar .mac-pill .mp-label { display: none; }
+  header.topbar .plan-pill .mp-bar, header.topbar .mac-pill .mp-bar { display: none; }
+  header.topbar .mac-pill .mp-val { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header.topbar .demo-more { display: none; }
+}
+
+@media (max-width: 900px) {
+  header.topbar { gap: 6px; padding: 0 10px; }
+  header.topbar .tb-brand { gap: 7px; font-size: 1rem; }
+  header.topbar .tb-clock { display: none; }
+  header.topbar .tb-actions { gap: 5px; }
+  header.topbar .tb-btn { height: 34px; padding: 0 8px; gap: 6px; font-size: .76rem; }
+  header.topbar .tb-btn.tb-icon { width: 34px; padding: 0; }
+  header.topbar .mac-pill .mp-val { max-width: 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header.topbar #hq-link { height: 34px; padding: 0 10px; font-size: .76rem; }
+}
+
+html.is-phone header.topbar { padding: 0 6px; gap: 4px; }
+html.is-phone header.topbar .tb-brand { gap: 4px; }
+html.is-phone header.topbar .tb-view button { padding: 3px 7px; font-size: .7rem; }
+html.is-phone header.topbar .tb-actions { gap: 4px; overflow: visible; }
+html.is-phone header.topbar .tb-btn { height: 34px; min-width: 32px; padding: 0 7px; }
+html.is-phone header.topbar .mac-pill { gap: 5px; }
+html.is-phone header.topbar .mac-pill .mp-val { max-width: 5.5ch; font-size: .74rem; }
+html.is-phone header.topbar #hq-link { height: 34px; padding: 0 8px; }

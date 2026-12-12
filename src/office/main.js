@@ -258,12 +258,8 @@ let started = false;
 export function startOffice() {
   if (started) return;
   started = true;
-  // Hypexus: nút sang trang điều phối (giao lệnh, ticket, vai trò agent)
-  if (!coreEnv.STATIC && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && !document.getElementById('hq-link')) {
-    const a = document.createElement('a');
-    a.id = 'hq-link'; a.href = '/hq'; a.target = '_blank'; a.textContent = '🎯 Hypexus';
-    document.body.append(a);
-  }
+  // Hypexus: nút sang trang điều phối (giao lệnh, ticket, vai trò agent), gắn vào thanh topbar theo layout
+  if (!coreEnv.STATIC && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) uiTopbar.mountHqLink();
   setWorldBuilder(buildWorld);
   if (!uiLite.listAtStart()) { buildWorld(); return; }
   for (const m of MODULES) if (LIST.has(m)) { m.setup(); done.add(m); }
