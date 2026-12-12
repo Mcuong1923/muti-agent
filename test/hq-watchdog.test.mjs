@@ -334,17 +334,34 @@ test('B0 · từ CLI qua server giả: ETA, nhiều accept, checkpoint, verify n
   t.after(async () => { await hq.engine.shutdown(); server.close(); });
   const repo = path.join(dir, 'repo');
   for (const name of ['test', 'tests/unit']) fs.mkdirSync(path.join(repo, name), { recursive: true });
-  fs.writeFileSync(path.join(repo, 'test', 'ok.test.mjs'), 'import {setTimeout} from "node:timers/promises"; await setTimeout(250);');
+  fs.writeFileSync(path.join(repo, 'test', 'ok.test.mjs'), `
+    import fs from 'node:fs';
+    import { setTimeout } from 'node:timers/promises';
+    while (!fs.existsSync('pending-status')) await setTimeout(25);
+    fs.writeFileSync('tested', 'ok');
+  `);
   const bin = writeAgent(dir, 'fake', `
     await readPrompt();
     if (ticket === 'T-1') {
       hq('task','create','--to','codex','--title','Con','--scope','["src/"]','--eta','8','--accept','node --version','--accept=npm test');
       hq('checkpoint','Đã tạo vé');
       fs.writeFileSync('response', hq('verify','test','--background'));
-      for (let i=0; i<50; i++) {
-        if (hq('verify','status').includes('đạt')) break;
-        await delay(50);
+      let status = hq('verify','status');
+      fs.writeFileSync('pending-status', status);
+      // Đọc API trong cùng tiến trình khi chờ PowerShell, kiểm trạng thái cuối bằng CLI.
+      const deadline = Date.now() + (process.platform === 'win32' ? 50_000 : 8_000);
+      while (status === 'hq verify test đang chạy ở nền' && Date.now() < deadline) {
+        await delay(100);
+        const response = await fetch(process.env.HQ_URL + '/hq/agent/verify-status', {
+          method: 'POST', headers: { 'X-HQ-Pass': process.env.HQ_RUN_PASS }, body: '{}',
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        status = result.out;
       }
+      status = hq('verify','status');
+      fs.writeFileSync('final-status', status);
+      if (status !== 'hq verify test đạt') throw new Error('B0 kết thúc chờ: ' + status);
     }
     hq('done','Xong');
   `);
@@ -357,11 +374,18 @@ test('B0 · từ CLI qua server giả: ETA, nhiều accept, checkpoint, verify n
   assert.equal((await (await settings({ dev: 33 })).json()).settings.timeBoxes.tester, 25);
   db.projects.push({ id: 'p', name: 'Fixture', repoPath: repo, workMode: 'direct' });
   const ticket = hq.engine.createTicket({ projectId: 'p', assignee: 'codex', title: 'Nền' });
+  const diagnostics = () => {
+    const run = db.runs[0];
+    const log = run && path.join(hq.engine.runsDir, run.id + '.log');
+    const output = log && fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('### OUTPUT\n')[1] : '';
+    return JSON.stringify({ status: ticket.status, lock: ticket.lock, verification: run?.verification,
+      stop: run?.stopReason, output: output?.slice(-4000) });
+  };
   db.settings.autoRun = true;
   hq.engine.kick();
   await until(() => !ticket.lock && (ticket.status === 'blocked' || ticket.status === 'waiting' || ticket.status === 'done'), {
     timeout: process.platform === 'win32' ? 60_000 : 10_000,
-    state: () => JSON.stringify({ status: ticket.status, lock: ticket.lock, runs: db.runs, checkpoint: ticket.checkpoint }),
+    state: diagnostics,
   });
   db.settings.autoRun = false;
   assert.equal(db.runs[0].timeBoxMin, 33);
@@ -369,7 +393,42 @@ test('B0 · từ CLI qua server giả: ETA, nhiều accept, checkpoint, verify n
   assert.deepEqual(db.tickets[1].accept, ['node --version', 'npm test']);
   assert.equal(ticket.checkpoint, 'Đã tạo vé');
   assert.match(fs.readFileSync(path.join(repo, 'response'), 'utf8'), /đang chạy ở nền/);
-  assert.equal(db.runs[0].verification, 'hq verify test đạt');
+  assert.equal(db.runs[0].verification, 'hq verify test đạt', diagnostics());
+  assert.equal(fs.readFileSync(path.join(repo, 'pending-status'), 'utf8'), 'hq verify test đang chạy ở nền');
+  assert.equal(fs.readFileSync(path.join(repo, 'tested'), 'utf8'), 'ok');
+  assert.equal(fs.readFileSync(path.join(repo, 'final-status'), 'utf8'), db.runs[0].verification);
+});
+
+for (const code of [0, 7]) test('B0 · agent thoát ' + code + ' khi worker còn chạy', async t => {
+  const f = fixture(t, `
+    while (!fs.existsSync('agent-exit')) await delay(25);
+    emit({type:'item.completed',item:{type:'agent_message',text:'Kết thúc'}});
+    process.exitCode = ${code};
+  `);
+  for (const name of ['test', 'tests/unit']) fs.mkdirSync(path.join(f.repo, name), { recursive: true });
+  fs.writeFileSync(path.join(f.repo, 'test', 'pending.test.mjs'), `
+    import fs from 'node:fs';
+    import { setTimeout } from 'node:timers/promises';
+    fs.writeFileSync('test-start', '');
+    while (!fs.existsSync('test-release')) await setTimeout(25);
+  `);
+  await until(() => f.engine.live.has(f.ticket.lock));
+  f.db.settings.autoRun = false;
+  const live = f.engine.live.get(f.ticket.lock);
+  const wait = { timeout: process.platform === 'win32' ? 60_000 : 10_000,
+    state: () => fs.readFileSync(path.join(f.engine.runsDir, live.run.id + '.log'), 'utf8').split('### OUTPUT\n')[1]?.slice(-4000) };
+  await f.engine.agentOp(live.run.pass, 'verify', { kind: 'test', background: true });
+  await until(() => fs.existsSync(path.join(f.repo, 'test-start')), wait);
+  fs.writeFileSync(path.join(f.repo, 'agent-exit'), '');
+  if (code === 0) {
+    await until(() => live.finishing, wait);
+    assert.equal(f.ticket.lock, live.run.id);
+    assert.equal(live.run.verification, 'hq verify test đang chạy ở nền');
+    fs.writeFileSync(path.join(f.repo, 'test-release'), '');
+  }
+  await until(() => !f.ticket.lock, wait);
+  if (code === 0) assert.equal(live.run.verification, 'hq verify test đạt', wait.state());
+  else assert.match(live.run.verification, /hq verify test lỗi \(.+, agent thoát 7\)/, wait.state());
 });
 
 test('QA báo lỗi mở ngay một vé sửa cho Lead trong khi QA còn chạy', async t => {

@@ -747,7 +747,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         diagnostic(stderr.trim());
         if (buf.trim()) for (const e of parse(buf.trim())) onEvent(e);
       } finally {
-        if (code !== 0) L.background?.stop();
+        if (code !== 0) L.background?.stop('agent thoát ' + (child.signalCode || code));
         await L.background?.done;
         await L.watch.close();
         if (tree) await tree.drain();
@@ -1220,7 +1220,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const L = live.get(runId);
     if (!L) return false;
     L.stopped = true;
-    L.background?.stop();
+    L.background?.stop(L.run.stopReason?.reason || 'dừng lượt ' + runId);
     if (L.tree) L.tree.stop();
     else L.drain ||= drainGroup(L.child.pid);
     return true;
@@ -1396,10 +1396,10 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
           L.background = worker;
           L.verifying = true;
           L.run.verification = label + ' đang chạy ở nền';
-          worker.done = worker.done.then(code => {
+          worker.done = worker.done.then(({ ok, detail }) => {
             L.verifying = false;
             L.background = null;
-            L.run.verification = label + (code === 0 ? ' đạt' : ' lỗi (' + code + ')');
+            L.run.verification = label + (ok ? ' đạt' : ' lỗi (' + detail + ')');
             note(t, 'hệ thống', L.run.verification, 'verify');
             store.save();
           });

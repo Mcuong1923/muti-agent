@@ -183,6 +183,16 @@ test('engine win32 giữ khóa direct và verify qua stop, kiểm tra Job cũ tr
   }
 });
 
+test('verify nền trả lỗi spawn khi cwd đã mất', async t => {
+  const { backgroundVerify } = await import('../server/hq/verify-background.mjs');
+  const cwd = path.join(fixture(t), 'đã gỡ');
+  const worker = backgroundVerify({ cwd, kind: 'test', ticket: 'T-1', runId: 'R-1',
+    drainGroup: assert.fail, write() {} });
+  const { ok, detail } = await worker.done;
+  assert.equal(ok, false);
+  assert.match(detail, /ENOENT|ENOTDIR/);
+});
+
 test('Windows native dọn tiến trình cháu giả sau khi CLI thoát và khi commander dừng', { skip: process.platform !== 'win32', timeout: 90000 }, async t => {
   const cwd = fixture(t);
   const file = path.join(cwd, 'giả.cjs');
