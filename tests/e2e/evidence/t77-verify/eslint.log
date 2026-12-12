@@ -3,7 +3,7 @@ Oops! Something went wrong! :(
 
 ESLint: 9.38.0
 
-Error: ENOENT: no such file or directory, open '/Users/mcuong1910/testcode/multi-agent/hq/data/hq/worktrees/t-94/hq/tests/e2e/evidence/t77-verify/tmp/hq shard 2dGxgc/app.mjs'
+Error: ENOENT: no such file or directory, open '<repo>/data/hq/worktrees/t-94/hq/tests/e2e/evidence/t77-verify/tmp/hq shard 2dGxgc/app.mjs'
     at async open (node:internal/fs/promises:1345:25)
     at async Object.readFile (node:internal/fs/promises:2003:14)
-    at async readAndVerifyFile (/Users/mcuong1910/testcode/multi-agent/hq/node_modules/eslint/lib/eslint/eslint-helpers.js:1306:16)
+    at async readAndVerifyFile (<repo>/node_modules/eslint/lib/eslint/eslint-helpers.js:1306:16)
