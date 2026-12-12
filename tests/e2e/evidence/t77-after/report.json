@@ -1,0 +1,97 @@
+{
+  "ticket": "T-93",
+  "parentTicket": "T-77",
+  "capturedAt": "2026-12-12T12:33:02Z",
+  "commit": "0f5a489",
+  "distDir": ".next-verify",
+  "nodeVersion": "v24.22.2",
+  "matrixScope": "Rút gọn theo chỉ đạo CEO: 1440x900 và 390x844; vi đầy đủ, en/th kênh chat + meter, bổ sung kiểm chứng 2 lỗi T-109 sau gộp",
+  "http429": [],
+  "pageErrors": [],
+  "brokenLogos": [],
+  "findings": {
+    "t109Fixed": [
+      {
+        "id": "T109-1",
+        "title": "Logo CLI /hq-logos/{claude,codex,agy}.svg 404 trong kênh chat",
+        "status": "fixed_verified",
+        "details": "Tất cả <img> /hq-logos/{claude,codex,agy}.svg đều trả HTTP 200 và naturalWidth > 0 ở danh sách kênh chat (1440/390 vi/en/th) và dòng tin nhắn kênh Hypexus (1440/390 vi); avatar fallback Unicode (.zc-av:not(.zc-cli-logo)) hiển thị chữ cái đầu (NH, BẠ, YO, คณ) không lỗi ảnh.",
+        "evidence": [
+          "office-channels-1440-vi.png",
+          "office-channels-1440-en.png",
+          "office-channels-1440-th.png",
+          "office-channels-390-vi.png",
+          "office-channels-390-en.png",
+          "office-channels-390-th.png",
+          "office-chat-feed-1440-vi.png",
+          "office-chat-feed-390-vi.png"
+        ]
+      },
+      {
+        "id": "T109-2",
+        "title": "Chế độ 2D 390px: #pop-plan bị #ph-home che và chặn click",
+        "status": "fixed_verified",
+        "details": "Ở /?view=2d&lang=vi&layout=cozy tại 390x844, mở #btn-plan cho thấy #pop-plan nổi trên #ph-home, elementFromPoint tại nút đóng .ph-close và tab Codex trúng #pop-plan, chuyển đủ 3 tab claude/codex/ag và đóng về #ph-home bình thường.",
+        "evidence": [
+          "office-pop-plan-2d-390-vi.png",
+          "office-usage-390-vi-claude.png",
+          "office-usage-390-vi-codex.png",
+          "office-usage-390-vi-ag.png"
+        ]
+      }
+    ],
+    "u1_u4_verified": {
+      "u1_chatLogosAndCompositeAvatars": "pass",
+      "u2_office3dMetersAndActiveAccount": "pass",
+      "u3_hqTeamsBudgetThreeClisAndReset": "pass",
+      "u4_hqLinkNavNoOverlap": "pass_reduced_matrix_note_swiftshader_vi_retry"
+    },
+    "knownNonBlockingIssues": [
+      {
+        "id": "U8-plan-mini-i18n",
+        "location": "src/office/ui/mac-drawer.js:358",
+        "description": "Nút #plan-mini trên topbar vẫn rò 'Tuần 62%' sang ?lang=en và ?lang=th (dùng window.label thô từ snapshot). CEO đã tách vé U8 cho Neon, không chặn T-93."
+      }
+    ]
+  },
+  "artifacts": {
+    "hq-budget-1440.png": "a99f868b04973fcb01540e4bcacfe04dd74ff99e96303e64d1d51bf9a9eea713",
+    "hq-budget-390.png": "934903c6c35848b78aa12b4327d42654a353080acf73cf38e03940b67572ae75",
+    "hq-teams-1440.png": "577170598dfd8ee1e87850509986e5feee2c94178dd8b58efdd9e237b3bcd32d",
+    "hq-teams-390.png": "837a35b4568006fa288915feb3ea01025b233b4bf68e5bd6a5723f84a77bdc85",
+    "office-channels-1440-en.png": "6ab6935e571920b337aa326c5fcbe5f02a8e240ef7b4451d34c196acee9366c0",
+    "office-channels-1440-th.png": "18fbb62c91ea82c7b638f1014ab7564cddf11e9d83279ccd8a9273fd31a523c0",
+    "office-channels-1440-vi.png": "0dc2ecf65f1a72a25fcb10b88f3f8725d419714cfefff70c9a898ea3e4632301",
+    "office-channels-390-en.png": "b12eb7797940a320be59f6d5a0275afc5a78530547c734c86057390d67892286",
+    "office-channels-390-th.png": "92d73e001ba00670889ad2d7eb3233a514035d241082f24dfa7c1cbf84947fd3",
+    "office-channels-390-vi.png": "c650722fc1cd93f968f55b84112aac11a48dc94e578f072b58f4b50b157890ff",
+    "office-chat-feed-1440-vi.png": "4232da4f767e5c5c9553c7828cc51bb7bd1ac2a6fa6cfe35260077bb54f4d1f6",
+    "office-chat-feed-390-vi.png": "9cee4ff7e43a018122de079f2728f382b6b506fe60114469ac7f4d0e05c6de56",
+    "office-mac-meters-1440-en.png": "c712e4368b4d917d25a6419674b5bbb31f436f284a96b52be56b4f2d83a8e508",
+    "office-mac-meters-1440-th.png": "236cf82088745a404abfec0d486d60f81f7d009ae13d1826db7c984eaec3cbb0",
+    "office-mac-meters-1440-vi.png": "8d44fc74a8f2631961f2e6c49a4ca0e0e381e477a590454c6fd386d7186e190b",
+    "office-mac-meters-390-en.png": "547f12c4d62281e6d7444c69df113377786ec480c5099c09486682cd105b2937",
+    "office-mac-meters-390-th.png": "9733766ed85b2cd7cb46d0af1eb88e940eb0faf911944467cde20594c4146fd4",
+    "office-mac-meters-390-vi.png": "c0774136c1368ddf500c82500408f315d4ad9e49b70eb979fe06c9114ec96b28",
+    "office-nav-1440-en.png": "20df69ce68ec5b99a8f57f7bd103d7d08f769d7009c1981f82788989c3f3b8ae",
+    "office-nav-1440-th.png": "9c43c7abe9884be7feebfd4adbabac16ba3eb6d167b613b75eea5bba1393ff35",
+    "office-nav-1440-vi.png": "ac2be20b4bfb83cdb7174e77cee2a88c6ebfb3cf0fdd8e4bf233a38e03914b3e",
+    "office-nav-390-en.png": "0a92f9d4c54d8551acd7b2b0d1b1456c4bd30bd86a211eebcc5954f8ba1cd8b6",
+    "office-nav-390-vi.png": "e8040838109a6a2b9041ea9d6e7a2f7a4e1955146a6d6d3f2a6074cb74581297",
+    "office-nav-expanded-1440-vi.png": "9d4ce88fab0f3bd02d70be28ea0aa688cdd761fcd11266a63935eda7946b2d73",
+    "office-nav-expanded-390-vi.png": "49263c6c28b4330614ca9643a4b66e27b437536a5a689e3035345ae29db9c983",
+    "office-pop-plan-2d-390-vi.png": "54f1677c81eeed9fae0c361a7a4877f03b2cf94e2e2f179e2f6364977b4c2d99",
+    "office-usage-1440-en-ag.png": "2acda442860613986ac5aa324a2ee4db8dd5cc6fcc53735c28ce3e022582f173",
+    "office-usage-1440-en-claude.png": "7d6dd0db4ad7d8d90e7ffe3263344e6dbb85eb8ac5a456f0ea37aff24f1cc42d",
+    "office-usage-1440-en-codex.png": "388728d931a3b7188edb6e5612124cdfe5cdcf21ba6ed4508c0a99c002f869b1",
+    "office-usage-1440-vi-ag.png": "771d936117fe152121b54fc86754d6d39dc1511d5b0a77f6accfb3126810b5ef",
+    "office-usage-1440-vi-claude.png": "9b5a68a9da6c1ab8c1cedbc26a471aca913b34f72fa3b6eecac14ae7903e81b8",
+    "office-usage-1440-vi-codex.png": "9e3f09be7ca8b7e37844618e326195be8aef2b58a16e10dba9698ef5f1027b1b",
+    "office-usage-390-en-ag.png": "5d9616935103cd44a8de790e9f7a4d860511adfb7a1fbb293c2d4d2907f997c5",
+    "office-usage-390-en-claude.png": "e504d693e8e1a90293afe43145941e58c5c30142305f2d72f81091ce4998224f",
+    "office-usage-390-en-codex.png": "517c3cc75d8361e29a79e97596f63bfcab69b31cf5197c329565a7e0d9ad3a88",
+    "office-usage-390-vi-ag.png": "363cee26d725379e8a57e7e41a4ba30898282835a437633561d516a248d8e3cc",
+    "office-usage-390-vi-claude.png": "75872480c1c05633e272e6de3c0b9bd3d0ed5d47fbb4c386c5ada0843f5bab81",
+    "office-usage-390-vi-codex.png": "4045a8fd22c3e2ed51668833c6cc6b25c7641e67ac4b03cb8422fdd215210fd6"
+  }
+}

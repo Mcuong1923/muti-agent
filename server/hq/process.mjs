@@ -12,7 +12,10 @@ export function writeHqShim(dir, { platform = process.platform, node = process.e
   const file = path.join(dir, windows ? 'hq.cmd' : 'hq');
   const sh = value => "'" + value.replaceAll("'", "'\\''") + "'";
   fs.mkdirSync(dir, { recursive: true });
-  if (windows) fs.writeFileSync(path.join(dir, 'hq.cjs'), 'import(' + JSON.stringify(pathToFileURL(script).href) + ');\n');
+  if (windows) {
+    const url = JSON.stringify(pathToFileURL(script).href);
+    fs.writeFileSync(path.join(dir, 'hq.cjs'), 'process.argv[1] = require("node:url").fileURLToPath(' + url + ');\nimport(' + url + ');\n');
+  }
   const body = windows ? hqBatch : '#!/bin/sh\nexec ' + sh(node) + ' ' + sh(script) + ' "$@"\n';
   fs.writeFileSync(file, body, { mode: 0o755 });
   return file;

@@ -15,16 +15,16 @@ async function probePort(port) {
 }
 
 // Các fixture E2E dùng cổng riêng tính từ cổng chính, kể cả tunnel (+7).
-export async function freePort() {
+export async function freePort(probe = probePort) {
   for (let attempt = 0; attempt < 32; attempt++) {
-    const base = await probePort(0);
-    if (base > 65535 - 48) continue;
     try {
+      const base = await probe(0);
+      if (base > 65535 - 48) continue;
       for (const offset of [7, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]) {
-        await probePort(base + offset);
+        await probe(base + offset);
       }
       return base;
-    } catch (err) { if (err.code !== 'EADDRINUSE') throw err; }
+    } catch (err) { if (!['EADDRINUSE', 'EACCES'].includes(err.code)) throw err; }
   }
   throw new Error('Chưa tìm được nhóm cổng E2E trống');
 }
@@ -45,9 +45,18 @@ export function releaseVerify() {
   fs.rmdirSync(lock);
 }
 
-export async function verify(kind, { cwd, ticket }) {
+export async function verify(kind, { cwd, ticket, shard, spec, queued } = {}) {
+  // Shard đã được server nhận: CLI không khởi chạy lại và không giữ lượt QA chờ.
+  if (queued) return;
   if (!['build', 'test', 'e2e'].includes(kind) || !/^T-\d+$/.test(ticket)) throw new Error('Yêu cầu xác minh không hợp lệ');
-  const env = { ...process.env, OFFICE_DIST_DIR: '.next-verify-' + ticket.toLowerCase(), E2E_OUT: 'test-results-' + ticket.toLowerCase() };
+  if (shard !== undefined || spec !== undefined) {
+    if (kind !== 'e2e') throw new Error('Chỉ E2E hỗ trợ shard');
+    const { queueShard } = await import('./shards.mjs');
+    return queueShard({ cwd, ticket, shard, spec });
+  }
+  const { fingerprint, buildDist, withBuild } = await import('./shards.mjs');
+  const srcHash = fingerprint(cwd);
+  const env = { ...process.env, OFFICE_DIST_DIR: buildDist(ticket, srcHash), E2E_OUT: 'test-results-' + ticket.toLowerCase() };
   delete env.TURBOPACK;
   const run = (cmd, args) => new Promise((resolve, reject) => {
     const command = prepareCommand(cmd, args, { cwd, env });
@@ -60,10 +69,11 @@ export async function verify(kind, { cwd, ticket }) {
       .filter((name) => name.endsWith('.test.mjs')).map((name) => path.join(dir, name)));
     await run(process.execPath, ['--test', ...files]);
   } else {
-    await run('npm', ['run', 'build', '--', '--webpack']);
-    if (kind === 'e2e') {
-      env.E2E_PORT = String(await freePort());
-      await run('npm', ['run', 'test:e2e']);
-    }
+    await withBuild({ cwd, ticket, srcHash, run: () => run('npm', ['run', 'build', '--', '--webpack']) }, async () => {
+      if (kind === 'e2e') {
+        env.E2E_PORT = String(await freePort());
+        await run('npm', ['run', 'test:e2e']);
+      }
+    });
   }
 }

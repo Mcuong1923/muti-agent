@@ -6,7 +6,9 @@
 // Bạn bấm "Gộp vào nhánh gốc" khi hài lòng. Chỉ server commit (agent không cần tự commit).
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { CommitGuardError, commitGit, guardCommitMessage, guardCommitStatus, guardStagedCommit } from './accounts-guard.mjs';
 
 export const INTEGRATION = 'hq/integration';
 const sharedDependencies = ['node_modules', 'vendor', '.venv', 'bower_components'];
@@ -69,11 +71,11 @@ function locked(repo, fn, platform = process.platform) {
 }
 const GIT_ID = ['-c', 'user.name=Hypexus', '-c', 'user.email=hypexus@localhost'];
 
-export function git(cwd, args, { allowFail = false, input } = {}) {
+export function git(cwd, args, { allowFail = false, input, encoding = 'utf8', env } = {}) {
   return new Promise((resolve, reject) => {
-    const child = execFile('git', args, { cwd, maxBuffer: 32 * 1024 * 1024, timeout: 120_000, windowsHide: true }, (err, stdout, stderr) => {
-      if (err && !allowFail) { err.message = `git ${args.join(' ')}: ${(stderr || err.message).trim()}`; reject(err); return; }
-      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: stripGitEol(stdout), err: stripGitEol(stderr) });
+    const child = execFile('git', args, { cwd, encoding, env, maxBuffer: 32 * 1024 * 1024, timeout: 120_000, windowsHide: true }, (err, stdout, stderr) => {
+      if (err && !allowFail) { err.message = `git ${args.join(' ')}: ${String(stderr || err.message).trim()}`; reject(err); return; }
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: encoding === 'buffer' ? stdout : stripGitEol(stdout), err: stripGitEol(stderr) });
     });
     if (input != null) child.stdin.end(input);
   });
@@ -209,13 +211,39 @@ export async function gitDirOf(dir, { platform = process.platform, runGit = git 
   return r.code === 0 ? normalizeGitPath(stripGitEol(r.out), platform) : '';
 }
 
-/** Commit mọi thay đổi trong worktree (nếu có). Trả về true nếu có commit mới */
-export async function commitAll(dir, message) {
-  const st = await git(dir, ['status', '--porcelain'], { allowFail: true });
-  if (!st.out) return false;
-  await git(dir, ['add', '-A']);
-  await git(dir, [...GIT_ID, 'commit', '--no-verify', '-m', message]);
-  return true;
+/** Commit mọi thay đổi hợp lệ trong worktree. Trả về true nếu có commit mới. */
+export function commitAll(dir, message, { scope, runGit = git } = {}) {
+  return locked(dir, async () => {
+    const run = (args, options) => commitGit(runGit, dir, args, options);
+    const status = await run([
+      'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=none',
+    ], { encoding: 'buffer' });
+    if (!guardCommitStatus(status, scope)) return false;
+    guardCommitMessage(message);
+
+    let tmp;
+    try {
+      await run(['add', '-A']);
+      const tree = await run(['write-tree']);
+      if (typeof tree !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(tree)) {
+        throw new CommitGuardError('Không thể xác minh snapshot của commit tự động.');
+      }
+      // Dùng cùng một snapshot để quét và commit, kể cả nếu index gốc đổi sau khi quét.
+      tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'hq-commit-'));
+      const env = { ...process.env, GIT_INDEX_FILE: path.join(tmp, 'index') };
+      const snapshotGit = (cwd, args, options) => runGit(cwd, args, { ...options, env });
+      await run(['read-tree', tree], { env });
+      if (!await guardStagedCommit(dir, { scope, runGit: snapshotGit })) return false;
+      await run([...GIT_ID, 'commit', '--no-verify', '-m', message], { env });
+      return true;
+    } catch (error) {
+      if (error instanceof CommitGuardError) throw error;
+      throw new CommitGuardError('Không thể xác minh snapshot của commit tự động.');
+    } finally {
+      // Index tạm không ảnh hưởng kết quả của commit nếu dọn dẹp thất bại.
+      if (tmp) await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {});
+    }
+  });
 }
 
 /** Nhánh ticket có commit nào chưa nằm trong nhánh đích không */

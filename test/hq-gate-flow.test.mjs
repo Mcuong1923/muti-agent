@@ -51,7 +51,8 @@ test('tiến trình chạy trong worktree, không nhận biến phiên hay khóa
 });
 
 test('tiến trình trả lỗi giữ phần cuối log trong giới hạn, che token và ngừng các bước sau', async t => {
-  const { cwd, run } = fixture(t, "console.log('dòng log '.repeat(7000)); console.error('token=fixture-secret'); process.exitCode = 7;");
+  // Giữ token ở cuối cùng một luồng, không phụ thuộc thứ tự đọc stdout và stderr.
+  const { cwd, run } = fixture(t, "console.error('dòng log '.repeat(7000) + 'token=fixture-secret'); process.exitCode = 7;");
   const result = await run();
   assert.equal(result.ok, false);
   assert.ok(result.log.length <= 16_384);
