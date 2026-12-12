@@ -90,6 +90,32 @@ test('glob accept mở rộng thành argv cả khi tên chứa khoảng trắng,
   assert.equal(calls.filter(c => c.argv[1] === '--test').length, 1);
 });
 
+test('accept kiểm tra nội dung tệp trực tiếp và giới hạn đường dẫn, kích thước, regex', async t => {
+  const { cwd, write, gate, calls } = fixture(t);
+  write('docs/tài liệu.md', 'Mở đầu\n## Đề xuất\n');
+  write('docs/rỗng.md');
+  write('docs/lớn.md', 'x'.repeat(2 * 1024 * 1024 + 1));
+  fs.symlinkSync(path.join(cwd, 'docs/tài liệu.md'), path.join(cwd, 'docs/link.md'));
+  const run = accept => gate({ ticket: { ...base, accept } });
+  for (const accept of ["test -s 'docs/tài liệu.md'", "grep -q '^## Đề xuất' 'docs/tài liệu.md'",
+    "grep -q 'xuất$|khác' 'docs/tài liệu.md'"]) {
+    validateTask({ ...base, accept });
+    const result = await run(accept);
+    assert.equal(result.ok, true, result.log);
+  }
+  assert.ok(calls.every(({ argv }) => argv[0] !== 'test' && argv[0] !== 'grep'));
+  for (const accept of ["test -s 'docs/rỗng.md'", "grep -q 'không khớp' 'docs/tài liệu.md'",
+    "test -s 'docs/lớn.md'", "grep -q x 'docs/lớn.md'", 'test -s docs/link.md',
+    'grep -q x docs/link.md', 'test -s docs/missing.md']) {
+    assert.equal((await run(accept)).ok, false, accept);
+  }
+  for (const accept of ['test -s ../secret', 'test -s /tmp/secret', 'grep -q x ../secret',
+    'grep -q x /tmp/secret', "grep -q '[' docs/a", `grep -q '${'x'.repeat(201)}' docs/a`]) {
+    assert.throws(() => validateTask({ ...base, accept }));
+    assert.equal((await run(accept)).ok, false, accept);
+  }
+});
+
 test('khi thiếu fs.globSync, glob ** và ? mở rộng đúng với test và ESLint', async t => {
   if (fs.globSync) {
     const nativeGlob = fs.globSync;

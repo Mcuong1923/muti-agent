@@ -28,7 +28,7 @@ function checkPath(file) {
 // Dấu nháy chỉ bao khoảng trắng trong một đối số. Trên Windows cũng không
 // giao chuỗi accept cho cmd.exe. npx eslint luôn dùng bản đã cài của dự án.
 function acceptance(line) {
-  if (typeof line !== 'string' || line.length > 2048 || /[\x00-\x1f;&|$<>\x60\\]/u.test(line)) {
+  if (typeof line !== 'string' || line.length > 2048 || /[\x00-\x1f\x7f]/u.test(line)) {
     throw new Error('--accept cần một lệnh xác minh, mỗi lệnh dùng một --accept');
   }
   const text = line.trim(), args = [];
@@ -39,6 +39,20 @@ function acceptance(line) {
     args.push(match[1] ?? match[2] ?? match[3]);
   }
   const [bin, cmd, ...rest] = args;
+  if (bin === 'test' && cmd === '-s' && rest.length === 1 ||
+      bin === 'grep' && cmd === '-q' && rest.length === 2) {
+    const file = rest.at(-1);
+    checkPath(file);
+    if (bin === 'grep') {
+      if (rest[0].length > 200) throw new Error('Mẫu grep tối đa 200 ký tự');
+      try { new RegExp(rest[0], 'mu'); }
+      catch { throw new Error('Mẫu grep không hợp lệ'); }
+    }
+    return args;
+  }
+  if (/[;&|$<>\x60\\]/u.test(line)) {
+    throw new Error('--accept cần một lệnh xác minh, mỗi lệnh dùng một --accept');
+  }
   if (bin === 'node' && cmd === '--test' && rest.length) {
     for (const file of rest) {
       checkPath(file);
@@ -65,7 +79,7 @@ function acceptance(line) {
       (rest.length === 1 || rest.join(' ') === 'build -- --webpack'))) {
     return [bin, cmd, ...rest];
   }
-  throw new Error('--accept hỗ trợ node --test, node --version, module-map --check, npx eslint và npm test/run xác minh');
+  throw new Error('--accept hỗ trợ test -s <path>, grep -q <mẫu> <path>, node --test, node --version, module-map --check, npx eslint và npm test/run xác minh');
 }
 
 function acceptList(value) {
@@ -149,6 +163,16 @@ function worktreeCommand(line, cwd) {
   if (argv[1] === '--test') return [...argv.slice(0, 2), ...verifiedOperands(cwd, argv.slice(2), false)];
   if (argv[1] === eslint) return [...argv.slice(0, 3), ...verifiedOperands(cwd, argv.slice(3), true)];
   return argv;
+}
+
+function fileAcceptance(argv, cwd) {
+  const file = argv.at(-1);
+  if (!regularFile(cwd, file)) throw new Error('Không tìm thấy tệp: ' + file);
+  const target = path.join(cwd, file);
+  const size = fs.statSync(target).size;
+  if (size > 2 * 1024 * 1024) throw new Error('Tệp vượt quá 2MB: ' + file);
+  const ok = argv[0] === 'test' ? size > 0 : new RegExp(argv[2], 'mu').test(fs.readFileSync(target, 'utf8'));
+  return { code: ok ? 0 : 1 };
 }
 
 function relatedTests(files, cwd) {
@@ -250,7 +274,8 @@ export async function runGate({ ticket, files, cwd, runner = execute, timeoutMs 
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error('Cổng nghiệm thu quá thời gian');
       const label = [argv[0] === process.execPath ? 'node' : argv[0], ...argv.slice(1)].join(' ');
-      const { code, output, reason } = await runner(argv, { cwd, env, timeoutMs: remaining });
+      const { code, output, reason } = argv[0] === 'test' || argv[0] === 'grep'
+        ? fileAcceptance(argv, cwd) : await runner(argv, { cwd, env, timeoutMs: remaining });
       if (output) record(redact(output.slice(-limit)));
       record(redact(label.slice(0, 1024)) + ' → ' + (reason || 'exit ' + code));
       if (code !== 0 || reason) return { ok: false, log, highRisk };
