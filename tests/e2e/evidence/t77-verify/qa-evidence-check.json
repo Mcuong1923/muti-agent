@@ -1,0 +1,75 @@
+{
+  "t77-before": {
+    "pngCount": 40,
+    "allPngSignaturesValid": true,
+    "artifactHashCount": 0,
+    "artifactHashMismatches": [],
+    "summarySha256": "7b531ccb89c479a3d0f593527b24d818456ec1faed96ea819126e3769600d033",
+    "reportSha256": "a3a4b08cf19bbe2503437b7c9235cc1bfa9e9d8bafab9f441d6ada8c0b734142",
+    "capturedAt": "2026-12-12T08:02:42.189Z",
+    "commitClaim": null,
+    "matrixScope": null,
+    "findings": null
+  },
+  "t77-after": {
+    "pngCount": 38,
+    "allPngSignaturesValid": true,
+    "artifactHashCount": 38,
+    "artifactHashMismatches": [],
+    "summarySha256": "894b3b665b5fbbb167173a361e81e863dd11670c26da2a29594ad50356c03ddb",
+    "reportSha256": "729977bcf612ec8bb5978517440cf46df662e9f023fc5d1fddc9108849433a19",
+    "capturedAt": "2026-12-12T12:33:02Z",
+    "commitClaim": "0f5a489",
+    "matrixScope": "Rút gọn theo chỉ đạo CEO: 1440x900 và 390x844; vi đầy đủ, en/th kênh chat + meter, bổ sung kiểm chứng 2 lỗi T-109 sau gộp",
+    "findings": {
+      "t109Fixed": [
+        {
+          "id": "T109-1",
+          "title": "Logo CLI /hq-logos/{claude,codex,agy}.svg 404 trong kênh chat",
+          "status": "fixed_verified",
+          "details": "Tất cả <img> /hq-logos/{claude,codex,agy}.svg đều trả HTTP 200 và naturalWidth > 0 ở danh sách kênh chat (1440/390 vi/en/th) và dòng tin nhắn kênh Hypexus (1440/390 vi); avatar fallback Unicode (.zc-av:not(.zc-cli-logo)) hiển thị chữ cái đầu (NH, BẠ, YO, คณ) không lỗi ảnh.",
+          "evidence": [
+            "office-channels-1440-vi.png",
+            "office-channels-1440-en.png",
+            "office-channels-1440-th.png",
+            "office-channels-390-vi.png",
+            "office-channels-390-en.png",
+            "office-channels-390-th.png",
+            "office-chat-feed-1440-vi.png",
+            "office-chat-feed-390-vi.png"
+          ]
+        },
+        {
+          "id": "T109-2",
+          "title": "Chế độ 2D 390px: #pop-plan bị #ph-home che và chặn click",
+          "status": "fixed_verified",
+          "details": "Ở /?view=2d&lang=vi&layout=cozy tại 390x844, mở #btn-plan cho thấy #pop-plan nổi trên #ph-home, elementFromPoint tại nút đóng .ph-close và tab Codex trúng #pop-plan, chuyển đủ 3 tab claude/codex/ag và đóng về #ph-home bình thường.",
+          "evidence": [
+            "office-pop-plan-2d-390-vi.png",
+            "office-usage-390-vi-claude.png",
+            "office-usage-390-vi-codex.png",
+            "office-usage-390-vi-ag.png"
+          ]
+        }
+      ],
+      "u1_u4_verified": {
+        "u1_chatLogosAndCompositeAvatars": "pass",
+        "u2_office3dMetersAndActiveAccount": "pass",
+        "u3_hqTeamsBudgetThreeClisAndReset": "pass",
+        "u4_hqLinkNavNoOverlap": "pass_reduced_matrix_note_swiftshader_vi_retry"
+      },
+      "knownNonBlockingIssues": [
+        {
+          "id": "U8-plan-mini-i18n",
+          "location": "src/office/ui/mac-drawer.js:358",
+          "description": "Nút #plan-mini trên topbar vẫn rò 'Tuần 62%' sang ?lang=en và ?lang=th (dùng window.label thô từ snapshot). CEO đã tách vé U8 cho Neon, không chặn T-93."
+        }
+      ]
+    }
+  },
+  "u4": {
+    "testPath": "tests/e2e/hq-nav.spec.ts",
+    "actualSha256": "a149e8bd3dd4d0061eaaae9e5d494dd076026ed77ad56bee91af0f5f9cec11ad",
+    "expectedSha256": "a149e8bd3dd4d0061eaaae9e5d494dd076026ed77ad56bee91af0f5f9cec11ad"
+  }
+}
