@@ -42,7 +42,7 @@ function publicWindow({ key, label, pct, resetsAt }, index) {
   };
 }
 
-export function createAccountsApi({ dir, resolveBin, usage = () => null, now = Date.now }) {
+export function createAccountsApi({ dir, resolveBin, usage = () => null, getAccountOutUntil = () => 0, now = Date.now }) {
   // Một kho cho mỗi createHq, dùng chung với engine. Chỉ mở khi cần để lỗi
   // metadata không cản khởi động các phần khác của HQ.
   let accounts;
@@ -56,12 +56,17 @@ export function createAccountsApi({ dir, resolveBin, usage = () => null, now = D
     if (rows.some(row => row.loggedIn)) {
       try { options.office = usage(); } catch { /* Vẫn đọc quota trực tiếp từ profile. */ }
     }
-    return Promise.all(rows.map(async row => {
+    const readings = await Promise.all(rows.map(row => readAccountUsage(row, options)));
+    const at = now();
+    return rows.map((row, index) => {
       const { id, kind, email, loggedIn, loginState, enabled, maxConcurrent } = row;
       const maskedEmail = loggedIn && email ? email[0] + '***' + email.slice(email.indexOf('@')) : '';
-      const { windows, until } = await readAccountUsage(row, options);
-      return { id, kind, maskedEmail, loggedIn, loginState, enabled, maxConcurrent, windows: windows.map(publicWindow), until };
-    }));
+      const { windows, until } = readings[index];
+      const mark = getAccountOutUntil(id);
+      const reset = Math.max(until, Number.isFinite(mark) ? mark : 0);
+      return { id, kind, maskedEmail, loggedIn, loginState, enabled, maxConcurrent, windows: windows.map(publicWindow),
+        until: reset > at ? reset : 0 };
+    });
   }
 
   async function handle(req, res, url, json) {
