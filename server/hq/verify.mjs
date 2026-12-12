@@ -15,16 +15,16 @@ async function probePort(port) {
 }
 
 // Các fixture E2E dùng cổng riêng tính từ cổng chính, kể cả tunnel (+7).
-export async function freePort() {
+export async function freePort(probe = probePort) {
   for (let attempt = 0; attempt < 32; attempt++) {
-    const base = await probePort(0);
-    if (base > 65535 - 48) continue;
     try {
+      const base = await probe(0);
+      if (base > 65535 - 48) continue;
       for (const offset of [7, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]) {
-        await probePort(base + offset);
+        await probe(base + offset);
       }
       return base;
-    } catch (err) { if (err.code !== 'EADDRINUSE') throw err; }
+    } catch (err) { if (!['EADDRINUSE', 'EACCES'].includes(err.code)) throw err; }
   }
   throw new Error('Chưa tìm được nhóm cổng E2E trống');
 }

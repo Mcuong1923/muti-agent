@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createHq } from '../server/hq/api.mjs';
 import { normalizeScope, relatedRoots, scopesOverlap, reservationScope } from '../server/hq/lanes.mjs';
 import { initRepo, ensureIntegration, ensureWorktree, git } from '../server/hq/git.mjs';
+import { freePort } from '../server/hq/verify.mjs';
 import { fakeNpmEnv, hqScript, isolateHqFixtures, linkDirectory, writeAgent } from './hq-fixture.mjs';
 
 isolateHqFixtures();
@@ -293,6 +294,20 @@ test('lượt mất dấu PID giữ khóa qua nhiều lần khởi động lại
   await c.engine.commanderAction(ticket.id, 'retry', { note: 'đã kiểm tra tiến trình' });
   assert.equal(c.store.ticket(ticket.id).status, 'todo');
   c.store.flush();
+});
+
+test('tìm nhóm cổng thử lại khi cổng bị từ chối hoặc đã dùng', async () => {
+  let baseCalls = 0;
+  const result = await freePort(async port => {
+    if (port === 0) return 40000 + 100 * baseCalls++;
+    if (port === 40007) throw Object.assign(new Error('reserved'), { code: 'EACCES' });
+    if (port === 40107) throw Object.assign(new Error('busy'), { code: 'EADDRINUSE' });
+    return port;
+  });
+  assert.equal(result, 40200);
+  assert.equal(baseCalls, 3);
+  await assert.rejects(freePort(async () => { throw Object.assign(new Error('other'), { code: 'EINVAL' }); }), /other/);
+  await assert.rejects(freePort(async () => { throw Object.assign(new Error('reserved'), { code: 'EACCES' }); }), /Chưa tìm được/);
 });
 
 test('verify khóa giữa dự án và dùng cùng dist cho build và E2E', (t) => {
