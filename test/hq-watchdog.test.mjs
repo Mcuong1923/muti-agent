@@ -21,13 +21,13 @@ async function until(condition) {
   assert.fail('Quá hạn chờ watchdog');
 }
 
-function fixture(t, source, { minute = 60000, cpu, eta, assignee = 'codex', relay = false, gitOps, lead = false } = {}) {
+function fixture(t, source, { minute = 60000, cpu, eta, assignee = 'codex', relay = false, gitOps, workflow, lead = false } = {}) {
   const dir = fs.mkdtempSync(path.resolve('watch-'));
   const repo = path.join(dir, 'repo'), dataDir = path.join(dir, 'data');
   fs.mkdirSync(repo);
   const bin = writeAgent(dir, 'fake', 'const prompt = await readPrompt();\n' + source);
   const store = createStore(dataDir);
-  const engine = createEngine({ store, dataDir, port: 0, gitOps, watchdog: { minute, cpu } });
+  const engine = createEngine({ store, dataDir, port: 0, gitOps, workflow, watchdog: { minute, cpu } });
   t.after(() => engine.shutdown());
   const db = store.db;
   db.projects.push({ id: 'p', name: 'Fixture', repoPath: repo, workMode: gitOps ? 'git' : 'direct', allowedKinds: ['codex', 'agy'] });
@@ -85,11 +85,23 @@ setInterval(() => {}, 1000);`;
 
 test('S3 → B2 không commit, có đủ 8 mục, B3 giữ nhánh, file và mở phiên khác', async t => {
   let commits = 0, worktree;
+  const workflow = { gate: { runGate({ ticket, files }) {
+    assert.equal(commits, 1);
+    assert.equal(ticket.assignee, 'antigravity');
+    assert.deepEqual(files, ['src/result.js']);
+    return { ok: true };
+  } } };
   const gitOps = {
+    INTEGRATION: 'hq/integration',
     isRepo: () => true, ensureIntegration() {}, gitDirOf: () => '',
     ensureWorktree(repo, dir) { worktree = dir; fs.mkdirSync(dir, { recursive: true }); return { reused: false }; },
     commitAll() { commits++; }, changedFiles: () => [], aheadCount: () => 0, removeWorktree() {},
     git(dir, args) {
+      if (args[0] === 'diff' && args.includes('--name-only')) {
+        assert.equal(commits, 1);
+        return { out: 'src/result.js\0' };
+      }
+      assert.equal(commits, 0);
       assert.ok(args.includes(':(glob)src/**'));
       return { out: args[0] === 'ls-files' ? 'src/result.js\0' : args[0] === 'diff' ? '1 insertion(+)' : '?? src/result.js' };
     },
@@ -97,17 +109,23 @@ test('S3 → B2 không commit, có đủ 8 mục, B3 giữ nhánh, file và mở
   const f = fixture(t, `
     if (process.env.HQ_AGENT === 'antigravity') {
       fs.writeFileSync('received', prompt);
+      await waitForFile('release');
       emit({event:'result',result:{status:'SUCCESS',response:'Đã tiếp sức'}});
       return;
     }
     fs.mkdirSync('src');
     fs.writeFileSync('src/result.js', 'progress');
     fs.writeFileSync('outside', 'outside-scope');
-    ${loop} `, { relay: true, gitOps });
+    ${loop} `, { relay: true, gitOps, workflow });
+  await until(() => worktree && fs.existsSync(path.join(worktree, 'received')));
+  assert.equal(commits, 0);
+  await f.engine.agentOp(f.engine.live.get(f.ticket.lock).run.pass, 'done', { text: 'Đã tiếp sức' });
+  fs.writeFileSync(path.join(worktree, 'release'), '');
   await f.wait();
   const r = f.db.runs[0];
   assert.equal(r.stopReason.code, 'S3');
   assert.equal(commits, 1);
+  assert.deepEqual(f.ticket.gates.map(g => g.ok), [true]);
   assert.equal(f.ticket.status, 'done');
   assert.equal(f.ticket.assignee, 'antigravity');
   const file = path.join(f.dataDir, 'handover', f.ticket.id, r.id + '.md');

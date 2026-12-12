@@ -47,6 +47,27 @@ import(${JSON.stringify(import.meta.url)});
   return entry;
 }
 
+const childTasks = [
+  { to: 'codex', file: 'a.txt', check: 'test/a.test.mjs' },
+  { to: 'antigravity', file: 'b.txt', check: 'test/b.test.mjs' },
+];
+
+// Ghi vào repo thử trước khi tạo worktree để mỗi dev có thể nghiệm thu độc lập.
+export function writeFakeTaskChecks(repo) {
+  fs.mkdirSync(path.join(repo, 'test'), { recursive: true });
+  for (const { to, file, check } of childTasks) {
+    fs.writeFileSync(path.join(repo, check), `import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+test('${to} ghi ${file} kèm mã ticket', () => {
+  const output = readFileSync(new URL('../${file}', import.meta.url), 'utf8');
+  assert.match(output, /^${to} T-\\d+\\n$/);
+});
+`);
+  }
+}
+
 const argv = process.argv.slice(2);
 const fixtureFile = fs.realpathSync.native(fileURLToPath(import.meta.url));
 const kind = argv[0] === 'exec' ? 'codex' : argv.includes('--input-format') ? 'agy' : 'claude';
@@ -114,9 +135,10 @@ function run(prompt) {
     } else if (/Tiêu đề: LỆNH TỔNG/.test(prompt) && !prompt.includes('Các ticket con bạn đã chia ra')) {
       tool('Bash', { command: 'hq team' });
       hq('plan', 'save', 'Mục tiêu: tạo và kiểm tra hai tệp.\nGiao Codex a.txt và Antigravity b.txt.\nDuyệt từng thay đổi rồi kiểm tra nhánh tích hợp.');
-      const a = hq('task', 'create', '--to', 'codex', '--title', 'Tạo a.txt', '--body', 'ghi a');
-      const b = hq('task', 'create', '--to', 'antigravity', '--title', 'Tạo b.txt', '--body', 'ghi b');
-      hq('msg', 'send', '--to', 'commander', '--body', `Đã chia: ${a} / ${b}`);
+      const created = childTasks.map(({ to, file, check }) => hq('task', 'create',
+        '--to', to, '--title', `Tạo ${file}`, '--body', `Ghi tên agent và mã ticket vào ${file}`,
+        '--scope', JSON.stringify([file]), '--accept', `node --test ${check}`));
+      hq('msg', 'send', '--to', 'commander', '--act', 'inform', '--body', `Đã chia: ${created.join(' / ')}`);
       hq('memory', 'add', 'Dự án dùng file txt để thử');
       hq('done', 'Kế hoạch: chia 2 việc');
     } else if (prompt.includes('Các ticket con bạn đã chia ra')) {

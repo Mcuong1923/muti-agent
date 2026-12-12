@@ -34,7 +34,7 @@ export const ROLES = {
   lead: {
     defaultEffort: 'medium',
     department: 'leadership', label: 'Tech Lead', commandPriority: 2,
-    desc: 'Thiết kế giải pháp, chia việc kỹ thuật, quản lý phụ thuộc và duyệt thay đổi của đội.',
+    desc: 'Thiết kế giải pháp, chia việc kỹ thuật, quản lý phụ thuộc và nghiệm thu kết quả tổng hợp.',
     perms: permissions({ plan: true, createTicket: true, assign: ['self', 'reports', 'department:engineering'], review: true, merge: true }),
   },
   pm: {
@@ -129,6 +129,9 @@ export function defaultPerms(role) {
   return structuredClone((Object.hasOwn(ROLES, role) ? ROLES[role] : ROLES.dev).perms);
 }
 
+export const reportsTo = (agent, manager) => agent.reportsTo === manager.id || Boolean(
+  manager.deputyOf && agent.teamId === manager.teamId && agent.reportsTo === manager.deputyOf);
+
 /** agent `from` có được giao việc cho agent `to` không */
 export function canAssign(from, to) {
   if (!from || !to) return false;
@@ -140,7 +143,7 @@ export function canAssign(from, to) {
   if (list.includes(`role:${to.role}`)) return true;
   const department = ROLES[to.role]?.department;
   if (department && list.includes(`department:${department}`)) return true;
-  if (list.includes('reports') && to.reportsTo === from.id) return true;
+  if (list.includes('reports') && reportsTo(to, from)) return true;
   return false;
 }
 

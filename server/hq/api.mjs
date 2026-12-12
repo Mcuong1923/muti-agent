@@ -15,6 +15,7 @@ import { modelCatalog, recommendations } from './catalog.mjs';
 import { driveSettings } from './drive.mjs';
 import { deskSettings } from './desk.mjs';
 import { createChat } from './chat.mjs';
+import { computeMetrics } from './metrics.mjs';
 import { ensureStandby, kindOrder, KIND_ORDER } from './budget.mjs';
 import * as G from './git.mjs';
 import {
@@ -252,6 +253,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
     if (req.method === 'GET') {
       if (p === '/hq/api/drive/status') return json(res, 200, engine.drive.status());
       if (p === '/hq/api/state') return json(res, 200, await state());
+      if (p === '/hq/api/metrics') return json(res, 200, computeMetrics({ tickets: db().tickets, runs: db().runs, projectId: url.searchParams.get('projectId'), parentId: url.searchParams.get('parentId'), from: url.searchParams.get('from'), to: url.searchParams.get('to') }));
       if (p === '/hq/api/chat/feed') return json(res, 200, { ok: true, items: chat.feed(url.searchParams.get('channel') || 'company') });
       let m;
       if ((m = p.match(/^\/hq\/api\/tickets\/(T-\d+)$/))) {
@@ -378,6 +380,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
       }
       case '/hq/api/runs/stop': return json(res, 200, { ok: engine.stopRun(b.id) });
       case '/hq/api/settings': {
+        if (Object.hasOwn(b, 'ciAutoPush') && b.ciAutoPush !== null && typeof b.ciAutoPush !== 'boolean') throw new Error('Cài đặt CI không hợp lệ');
         const s = db().settings;
         if (b.timeBoxes != null) {
           const values = Object.entries(b.timeBoxes);
@@ -390,6 +393,10 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
         if (b.maxConcurrent != null) s.maxConcurrent = Math.max(1, Math.min(12, Number(b.maxConcurrent) || 3));
         if (b.autoRun != null) s.autoRun = !!b.autoRun;
         if (b.autoMerge != null) s.autoMerge = !!b.autoMerge;
+        if (Object.hasOwn(b, 'ciAutoPush')) {
+          if (b.ciAutoPush === null) delete s.ciAutoPush;
+          else s.ciAutoPush = b.ciAutoPush;
+        }
         if (b.requireReview != null) s.requireReview = !!b.requireReview;
         if (b.runTimeoutMin != null) s.runTimeoutMin = Math.max(5, Math.min(240, Number(b.runTimeoutMin) || 45));
         if (b.bins) { s.bins = Object.fromEntries(Object.entries(b.bins).filter(([k, v]) => KINDS[k] && v).map(([k, v]) => [k, String(v).trim()])); clearBinCache(); }
