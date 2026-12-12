@@ -327,7 +327,8 @@ export function createParser(kind) {
       if (f.type === 'turn.completed') out.push({ t: 'result', ok: true, text: '' });
       if (f.type === 'turn.failed' || f.type === 'error') {
         const code = f.error?.status ?? f.error?.code ?? f.status;
-        out.push({ t: 'result', ok: false, text: [code, f.error?.message || f.message || 'Codex lỗi'].filter(Boolean).join(' ') });
+        const status = String(code) === '429' ? 'HTTP 429' : code;
+        out.push({ t: 'result', ok: false, text: [status, f.error?.message || f.message || 'Codex lỗi'].filter(Boolean).join(' ') });
       }
       return out;
     }

@@ -20,13 +20,11 @@ import { normalizeUsage, isOut, kindOrder, TIGHT_PCT, pickBackup, budgetBrief, p
 import { backgroundVerify } from './verify-background.mjs';
 import { reserveVerify, releaseVerify } from './verify.mjs';
 import { normalizeScope, reservationScope, scopesOverlap, relatedRoots } from './lanes.mjs';
-import { timeBox, ticketLimits, monitorRun } from './watchdog.mjs';
+import { timeBox, ticketLimits, monitorRun, isQuotaError } from './watchdog.mjs';
 import { trackScope, writeHandover, handoverPrompt } from './handover.mjs';
 import * as git from './git.mjs';
 
 const OPEN = new Set(['todo', 'doing', 'waiting', 'review', 'blocked']);
-// lỗi hết hạn mức của Claude Code / Codex / Antigravity (5 giờ, theo tuần, 429)
-const QUOTA = /(hit your [\w\s-]*limit|usage[_ ]limit|rate[_ ]limit|RESOURCE_EXHAUSTED|quota|resets? (at |in )?\d)/i;
 const CONFIG_ERROR = /invalid model selection|(?:unknown|unsupported|invalid|unrecognized|unexpected) (?:option|argument|flag|model|effort)\b|--(?:model|effort)\b.*conflicts with/i;
 const RESOLVED = new Set(['done', 'cancelled']);
 const MAX_HOPS = 6;
@@ -679,13 +677,12 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   }
 
   // B2 luôn chạy sau khi nhóm tiến trình đã thoát, trước mọi thao tác commit/gộp.
-  async function handoff(L) {
-    const { run, ticket: t, agent, mode } = L;
+  async function handoff(L, end) {
+    const { run, ticket: t } = L;
     const { code, cause, reason, minutes } = run.stopReason;
     t.b2Count = (t.b2Count || 0) + 1;
     if (cause === 'exit') t.attempts++;
     delete t.fixAfterReview;
-    t.status = 'blocked';
     run.summary = `${code} · ${reason} · ${minutes.toFixed(2)} phút`;
     const diagnosis = `B2 lần ${t.b2Count} · ${run.id} · ${run.summary}`;
     note(t, 'hệ thống', diagnosis, 'error');
@@ -696,14 +693,21 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       notifyCommander(t, diagnosis + ' · Không ghi được bàn giao: ' + err.message);
       throw err;
     }
-    const report = diagnosis + '\n' + run.handover;
+    // Công bố kết quả cùng lượt với thông báo và người nhận, sau khi file đã ghi xong.
+    t.status = routeHandover(L, diagnosis + '\n' + run.handover);
+    Object.assign(run, end);
+  }
+
+  function routeHandover(L, report) {
+    const { run, ticket: t, agent, mode } = L;
+    const { code, cause, reason } = run.stopReason;
     const roster = rosterFor(t.projectId);
     const lead = roster.find(a => a.role === 'lead' && a.id === agent.reportsTo)
       || roster.find(a => a.role === 'lead' && !a.standby) || roster.find(a => a.role === 'cto');
     const split = ['S1', 'S2'].includes(code);
     if (t.b2Count >= 3) {
       notifyCommander(t, report + '\nB4: Giảm phạm vi, hủy hoặc đổi người.');
-      return;
+      return 'blocked';
     }
     if (t.b2Count === 2 || split) {
       const body = report + '\nLead ghi nhận phần đã đạt, tách phần còn lại thành vé nhỏ hơn hoặc đổi cách làm.';
@@ -713,21 +717,20 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     if (cause === 'permission' || cause === 'config') {
       note(t, 'hệ thống', reason, 'block');
       notifyCommander(t, report);
-      return;
+      return 'blocked';
     }
     if (t.b2Count === 2 || split) {
       if (cause !== 'exit' && mode === 'work' && lead?.role === 'lead' && lead.id !== agent.id && !isOut(budget(), outMarks, lead.kind) && resolveBin(lead.kind, db().settings)) {
         t.assignee = lead.id;
-        t.status = 'todo';
         note(t, 'hệ thống', 'Giao Lead ' + lead.id + ' tách vé hoặc đổi cách làm.', 'reroute');
+        return 'todo';
       }
-      return;
+      return 'blocked';
     }
-    if (cause === 'empty') { notifyCommander(t, report); return; }
+    if (cause === 'empty') { notifyCommander(t, report); return 'blocked'; }
     if (cause === 'exit' && mode === 'work') {
       // Thử lại lỗi kết nối tạm thời một lần. B4 sẽ dừng ở lần thứ hai.
-      t.status = 'todo';
-      return;
+      return 'todo';
     }
     const usage = budget(), order = kindOrder(db().settings);
     const skill = role => ['dev', 'backend'].includes(role) ? 'server' : role;
@@ -742,11 +745,14 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       !(a.kind === 'agy' && L.lane?.reader) && resolveBin(a.kind, db().settings))
       .sort((a, b) => score(a) - score(b))[0];
     if (next) {
-      if (mode === 'review') { t.reviewer = next.id; t.status = 'review'; }
-      else { t.assignee = next.id; t.status = 'todo'; }
+      if (mode === 'review') t.reviewer = next.id;
+      else t.assignee = next.id;
       note(t, 'hệ thống', 'B3 · ' + agent.id + ' → ' + next.id + ' · ' + run.handover, 'reroute');
-    } else if (cause === 'quota') blockQuota(t, agent, reason);
+      return mode === 'review' ? 'review' : 'todo';
+    }
+    if (cause === 'quota') notifyQuota(t, agent, reason);
     else notifyCommander(t, report + '\nThiếu người tiếp sức phù hợp.');
+    return 'blocked';
   }
 
   async function finish(L, code) {
@@ -755,9 +761,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const hasReport = L.lastText.trim() || L.decision?.summary?.trim() || (L.decision && L.decision.type !== 'done');
     const empty = !L.stopped && !L.quotaRejected && !hasReport && !L.spawnError && code === 0 && L.result?.ok !== false;
     const ok = !L.quotaRejected && !empty && !L.denied && !L.spawnError && code === 0 && L.result?.ok !== false && !L.stopped;
-    run.status = L.stopped ? 'stopped' : ok ? 'ok' : 'error';
-    run.endedAt = now();
-    run.exitCode = code;
+    const end = { status: L.stopped ? 'stopped' : ok ? 'ok' : 'error', endedAt: now(), exitCode: code };
     // Ngưỡng vận hành trên input mở rộng của một lượt, gồm cả cache đọc.
     const limit = run.intent === 'message' ? 100_000 : run.intent === 'coordination' ? 250_000 : 2_000_000;
     if (run.usage.I >= limit) {
@@ -771,6 +775,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     run.summary = d?.summary || d?.note || d?.reason || (L.spawnError ? `Không chạy được: ${L.spawnError}` : '') || L.lastText.slice(0, 2000);
 
     if (L.cancelled) {
+      Object.assign(run, end);
       if (t.worktree && !isDirect(project)) await G.removeWorktree(project.repoPath, t.worktree);
       t.worktree = '';
       await onResolved(t);
@@ -781,17 +786,18 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       ...run.tail.filter(line => line.startsWith('⚠️')).map(line => line.slice(3))].filter(Boolean);
     if (!run.stopReason && !L.stopped && !ok) {
       const config = diagnostics.find(line => CONFIG_ERROR.test(line));
-      const quota = diagnostics.find(line => QUOTA.test(line));
+      const quota = diagnostics.find(isQuotaError);
       const cause = L.denied ? 'permission' : quota ? 'quota' : config ? 'config' : empty ? 'empty' : 'exit';
       const reason = L.denied || quota || config || (empty ? 'CLI kết thúc nhưng không có báo cáo bằng văn bản hoặc qua HQ.'
         : 'CLI thoát lỗi (mã ' + code + '): ' + (L.spawnError ? run.summary : diagnostics.at(-1) || run.summary));
       if (quota) outMarks[agent.kind] = budget()[agent.kind]?.until || now() + 60 * 60e3;
-      run.stopReason = { code: 'S4', cause, reason, at: run.endedAt, minutes: (run.endedAt - run.startedAt) / 60000 };
+      run.stopReason = { code: 'S4', cause, reason, at: end.endedAt, minutes: (end.endedAt - run.startedAt) / 60000 };
     }
     if (run.stopReason) {
-      if (run.status === 'ok') run.status = 'stopped';
-      return handoff(L);
+      if (end.status === 'ok') end.status = 'stopped';
+      return handoff(L, end);
     }
+    Object.assign(run, end);
     if (ok) delete t.handover;
 
     // Chỉ server commit. Lượt rà soát bảo mật chỉ bàn giao phát hiện, không đưa thay đổi vào hàng gộp.
@@ -951,11 +957,15 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     }
   }
 
-  function blockQuota(t, agent, reason) {
+  function notifyQuota(t, agent, reason) {
     const text = `${agent.name} (${KINDS[agent.kind]?.label || agent.kind}) hết hạn mức: ${reason.slice(0, 300)}. Chờ hạn mức mở lại rồi bấm "Chạy lại", hoặc giao lại cho agent khác trong phòng ban.`;
-    t.status = 'blocked';
     note(t, 'hệ thống', text, 'quota');
     notifyCommander(t, `⏳ ${t.id}: ${text}`);
+  }
+
+  function blockQuota(t, agent, reason) {
+    notifyQuota(t, agent, reason);
+    t.status = 'blocked';
     store.save();
   }
 

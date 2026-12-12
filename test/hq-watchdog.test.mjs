@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { trackScope } from '../server/hq/handover.mjs';
 import { createEngine } from '../server/hq/engine.mjs';
 import { createStore } from '../server/hq/store.mjs';
-import { descendantCpu, timeBox, stallMetrics, ticketLimits } from '../server/hq/watchdog.mjs';
+import { descendantCpu, monitorRun, timeBox, stallMetrics, ticketLimits } from '../server/hq/watchdog.mjs';
 import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
 isolateHqFixtures();
@@ -146,6 +146,59 @@ test('S4 · 429 chuyển ngay sang CLI khác dù CLI cũ chưa thoát', async t 
   assert.ok(f.engine.quota().outMarks.codex > Date.now());
 });
 
+test('S4 · số thứ tự 429 và thông tin hạn mức không khóa CLI', async t => {
+  const f = fixture(t, `
+    console.error('INFO indexing file 429 of 600');
+    console.error('INFO rate limit remaining: 429');
+    emit({type:'item.completed',item:{type:'agent_message',text:'Đã lập chỉ mục'}});
+    emit({type:'turn.completed'});`);
+  await f.wait();
+  assert.deepEqual(f.engine.quota().outMarks, {});
+  assert.equal(f.ticket.status, 'done');
+  assert.equal(f.db.runs[0].stopReason, undefined);
+});
+
+test('S4 · khi CLI thoát lỗi, dòng tiến độ có chữ quota không đổi nguyên nhân', async t => {
+  const f = fixture(t, `
+    console.error('INFO indexing quota.md file 429 of 600');
+    console.error('Connection lost');
+    process.exitCode = 1;`);
+  await f.wait();
+  assert.deepEqual(f.db.runs.map(r => r.stopReason.cause), ['exit', 'exit']);
+  assert.deepEqual(f.engine.quota().outMarks, {});
+});
+
+test('B2 · giữ trạng thái đang làm trong lúc ghi chậm, báo quota trước khi chặn', async t => {
+  const f = fixture(t, `
+    await waitForFile('continue');
+    emit({type:'turn.failed',error:{status:429,message:'Request rejected'}});
+    setInterval(() => {}, 1000);`);
+  await until(() => f.engine.live.has(f.ticket.lock));
+  const { scopeTracker, run } = f.engine.live.get(f.ticket.lock);
+  const report = scopeTracker.report;
+  let release, writing = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  scopeTracker.report = async git => {
+    writing = true;
+    await gate;
+    return report(git);
+  };
+  fs.writeFileSync(path.join(f.repo, 'continue'), '');
+  try {
+    await until(() => writing);
+    assert.equal(f.ticket.status, 'doing');
+    assert.equal(run.status, 'running');
+    assert.equal(f.ticket.handover, undefined);
+  } finally {
+    release();
+  }
+  await until(() => f.ticket.status === 'blocked');
+  assert.ok(fs.existsSync(f.ticket.handover));
+  assert.equal(run.stopReason.cause, 'quota');
+  assert.equal(f.ticket.notes.at(-1).kind, 'quota');
+  assert.ok(f.db.messages.some(m => m.to === 'commander' && m.body.includes('hết hạn mức')));
+});
+
 test('S4 · sandbox từ chối hai lần, không tiếp sức', async t => {
   const f = fixture(t, "console.error('Permission denied'); console.error('Permission denied'); setInterval(() => {}, 1000);", { relay: true });
   await f.wait();
@@ -171,9 +224,33 @@ for (const progress of ['outside', 'src/a.js', 'checkpoint']) test('S5 · cache 
   else assert.equal(f.ticket.status, 'done');
 });
 
+test('S3 · không tính lời nói, đối số chứa retry hoặc đếm đôi lời và lệnh', async () => {
+  const run = { startedAt: Date.now(), timeBoxMin: 30 };
+  let checks = 0;
+  const watch = monitorRun({ run, stop() {}, warn() {}, changed: async () => { checks++; return false; } });
+  for (const text of ['Không chạy lại lệnh đó', 'Chưa cần chạy lại test', 'Đừng chạy lại CI']) {
+    watch.event({ t: 'text', text });
+  }
+  for (const command of ['grep retry src/a', 'npm test', 'npm test', 'npm test']) {
+    watch.event({ t: 'text', text: 'Chạy lại test' });
+    watch.event({ t: 'tool', input: { command } });
+  }
+  await watch.close();
+  assert.equal(run.stopReason, undefined);
+  assert.equal(checks, 2);
+});
+
 test('S3 ba lần chạy lại không đổi scope, lệnh có kết quả khác nhau', async t => {
-  const f = fixture(t, "for (let i=0;i<3;i++) emit({type:'item.completed',item:{type:'agent_message',text:'Chạy lại '+i}}); setInterval(() => {}, 1000);");
+  const f = fixture(t, `
+    for (const [id, command] of ['npm test', 'npm run lint', 'npm test', 'npm run lint', 'npm test'].entries()) {
+      const item = {id, type:'command_execution', command};
+      emit({type:'item.started',item});
+      emit({type:'item.completed',item:{...item,exit_code:0,aggregated_output:'passed '+id}});
+    }
+    setInterval(() => {}, 1000);`);
   await f.wait();
+  assert.equal(f.db.runs[0].tools, 5);
+  assert.equal(f.db.runs[0].stopReason.code, 'S3');
   assert.match(f.db.runs[0].stopReason.reason, /3 lần không đổi/);
 });
 
