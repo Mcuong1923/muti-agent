@@ -15,7 +15,7 @@ function fixture(t, options = {}) {
   const p = { id: 'p', repoPath: '/fake/repo', workMode: 'worktree', ...options.project };
   const parent = { id: 'T-1' }, ticket = { id: 'T-2', projectId: 'p', parentId: parent.id, assignee: 'dev', merged: true };
   const calls = [], notes = [], alerts = [], created = [];
-  const store = { db: { projects: [p], settings: options.settings || {} }, project: () => p, ticket: () => parent, save() {} };
+  const store = { db: { projects: [p], tickets: options.tickets || [], settings: options.settings || {} }, project: () => p, ticket: () => parent, save() {} };
   let remoteReads = 0;
   const run = async (file, args, opts) => {
     calls.push({ file, args, ...opts });
@@ -184,15 +184,82 @@ test('CI quét toàn lịch sử khi nhánh origin chưa tồn tại', async (t)
   assert.ok(f.calls.some((x) => x.args[0] === 'hash-object' && x.input === ''));
   assert.ok(f.calls.some((x) => x.args[0] === 'log' && x.args.includes(head) && !x.args.includes(`${base}..${head}`)));
 });
-test('CI đỏ tạo vé cho người gộp gần nhất, log lỗi được ẩn bí mật', async (t) => {
+test('CI đỏ giao theo skill ci, scope mặc định không dùng ** và log lỗi được ẩn bí mật', async (t) => {
   const f = fixture(t, { conclusion: 'failure', logs: 'error: sk-' + 'x'.repeat(32) + '\nerror: ' + pemMarker() + '\nkey material\n' + pemMarker().replace('BEGIN', 'END') });
   f.ci.merged(f.ticket);
   await until(() => f.created.length > 0);
-  assert.equal(f.created[0].assignee, 'dev'); assert.equal(f.created[0].skill, 'ci');
+  assert.equal(f.created[0].assignee, undefined); assert.equal(f.created[0].skill, 'ci');
+  assert.deepEqual(f.created[0].scope, ['test/', '.github/']);
+  assert.equal(f.created[0].scope.includes('**'), false);
   assert.equal(f.created[0].body.includes('x'.repeat(32)), false);
   assert.equal(f.created[0].body.includes('key material'), false);
   assert.equal(f.created[0].parentId, 'T-1');
   await delay(25); assert.equal(f.created.length, 1);
+});
+test('CI đỏ luôn dùng scope ["test/", ".github/"] kể cả khi log có đường dẫn TAP/test lỗi', async (t) => {
+  const logs = [
+    'TAP version 13',
+    '# Subtest: test/target-fail.test.mjs',
+    'not ok 1 - test/target-fail.test.mjs',
+    "  location: '/home/runner/work/hq/hq/test/target-fail.test.mjs:18:1'",
+    '    at TestContext.<anonymous> (file:///home/runner/work/hq/hq/test/hq-ci.test.mjs:123:45)',
+  ].join('\n');
+  const f = fixture(t, { conclusion: 'failure', logs });
+  f.ci.merged(f.ticket);
+  await until(() => f.created.length > 0);
+  assert.equal(f.created[0].skill, 'ci');
+  assert.equal(f.created[0].assignee, undefined);
+  assert.deepEqual(f.created[0].scope, ['test/', '.github/']);
+  assert.equal(f.created[0].scope.includes('**'), false);
+});
+for (const [label, existing] of [
+  ['cùng SHA', { id: 'T-90', projectId: 'p', status: 'todo', title: 'Kiểm tra bản build', body: `Lỗi ở SHA ${head}` }],
+  ['CI run ID kèm SHA 7 ký tự', { id: 'T-195', projectId: 'p', status: 'doing', title: 'Xử lý lỗi build', body: `CI run 42 (${head.slice(0, 7)})` }],
+  ['SHA rút gọn 7 ký tự', { id: 'T-93', projectId: 'p', status: 'todo', title: 'Kiểm tra bản build', body: `Lỗi commit (${head.slice(0, 7)})` }],
+  ['cùng URL run', { id: 'T-91', projectId: 'p', status: 'doing', title: 'Theo dõi Actions', body: 'Xem https://github.com/owner/repo/actions/runs/42' }],
+  ['vé Sửa CI sau ... đang mở', { id: 'T-92', projectId: 'p', status: 'review', title: 'Sửa CI sau T-10', body: 'Run cũ khác SHA' }],
+]) test(`CI đỏ không tạo vé trùng khi có vé mở (${label}), chỉ thêm note`, async (t) => {
+  const f = fixture(t, { conclusion: 'failure', tickets: [existing] });
+  f.ci.merged(f.ticket);
+  await until(() => f.ci.status('p').state === 'failure');
+  await delay(20);
+  assert.equal(f.created.length, 0);
+  assert.ok(f.notes.some(([ticket, by, text, kind]) =>
+    ticket.id === existing.id && by === 'hệ thống' && kind === 'error' && text.includes(head.slice(0, 12))));
+});
+test('CI đỏ so URL trọn vẹn, không khớp nhầm /runs/42 với /runs/420', async (t) => {
+  const tickets = [
+    { id: 'T-94', projectId: 'p', status: 'doing', title: 'Theo dõi Actions', body: `CI run 420 (${base.slice(0, 7)}) https://github.com/owner/repo/actions/runs/420` },
+  ];
+  const f = fixture(t, { conclusion: 'failure', tickets });
+  f.ci.merged(f.ticket);
+  await until(() => f.created.length > 0);
+  assert.equal(f.created.length, 1);
+  assert.equal(f.notes.some(([ticket]) => ticket.id === 'T-94'), false);
+});
+test('CI đỏ chỉ khớp tiêu đề bắt đầu đúng "Sửa CI sau ", không khớp nhầm "Sửa Circle" hay tiền tố', async (t) => {
+  const tickets = [
+    { id: 'T-97', projectId: 'p', status: 'doing', title: 'Sửa Circle trong bản đồ 3D', body: 'Chỉnh hình tròn ở phòng họp' },
+    { id: 'T-96', projectId: 'p', status: 'todo', title: '[v4-D · S] Sửa CI sau T-10', body: 'Run cũ khác SHA' },
+  ];
+  const f = fixture(t, { conclusion: 'failure', tickets });
+  f.ci.merged(f.ticket);
+  await until(() => f.created.length > 0);
+  assert.equal(f.created.length, 1);
+  assert.equal(f.notes.some(([ticket]) => ticket.id === 'T-97' || ticket.id === 'T-96'), false);
+});
+test('CI đỏ vẫn tạo vé mới nếu vé Sửa CI cũ đã done/cancelled hoặc thuộc dự án khác', async (t) => {
+  const tickets = [
+    { id: 'T-80', projectId: 'p', status: 'done', title: 'Sửa CI sau T-1', body: `SHA ${head} https://github.com/owner/repo/actions/runs/42` },
+    { id: 'T-81', projectId: 'p', status: 'cancelled', title: 'Sửa CI sau T-2', body: `SHA ${head}` },
+    { id: 'T-82', projectId: 'other', status: 'doing', title: 'Sửa CI sau T-3', body: `SHA ${head}` },
+  ];
+  const f = fixture(t, { conclusion: 'failure', tickets });
+  f.ci.merged(f.ticket);
+  await until(() => f.created.length > 0);
+  assert.equal(f.created.length, 1);
+  assert.equal(f.created[0].skill, 'ci');
+  assert.equal(f.created[0].assignee, undefined);
 });
 test('CI bỏ run SHA khác và tiếp tục chờ, stop hủy timer', async (t) => {
   const f = fixture(t, { list: [{ databaseId: 43, headSha: base, status: 'completed', conclusion: 'success' }] });

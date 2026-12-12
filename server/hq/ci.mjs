@@ -79,6 +79,35 @@ function safeLog(text) {
     .replace(/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g, '[đã ẩn khóa riêng]'));
 }
 
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function hasSha(text, sha) {
+  const full = String(sha || '').trim().toLowerCase();
+  if (!full) return false;
+  for (const m of text.matchAll(/(?<![a-z0-9])([a-f0-9]{7,64})(?![a-z0-9])/gi)) {
+    const token = m[1].toLowerCase();
+    if (token === full || (token.length <= full.length && full.startsWith(token))) return true;
+  }
+  return false;
+}
+function hasRunUrl(text, runUrl) {
+  const url = String(runUrl || '').trim().replace(/\/+$/, '');
+  if (!url) return false;
+  return new RegExp(`(?<![A-Za-z0-9_/-])${escapeRegExp(url)}(?![A-Za-z0-9_-])`).test(text);
+}
+const FIX_CI_PREFIX = 'Sửa CI sau ';
+function findOpenCITicket(store, projectId, sha, runUrl) {
+  const open = (store.db?.tickets || []).filter(
+    (t) => t && t.projectId === projectId && t.status !== 'done' && t.status !== 'cancelled',
+  );
+  const textOf = (t) => `${t.title || ''}\n${t.body || ''}`;
+  return open.find((t) => {
+    const text = textOf(t);
+    return hasSha(text, sha) || hasRunUrl(text, runUrl);
+  }) || open.find((t) => String(t.title || '').normalize('NFC').startsWith(FIX_CI_PREFIX)) || null;
+}
+
 export function createCI({ store, note = () => {}, notifyCommander = () => {}, createTicket = () => {},
   run = runCommand, debounceMs = 180_000, pollMs = 15_000 } = {}) {
   const jobs = new Map();
@@ -132,13 +161,20 @@ export function createCI({ store, note = () => {}, notifyCommander = () => {}, c
             let logs = 'Không đọc được log lỗi';
             try { logs = safeLog(await command(p, 'gh', ['run', 'view', String(current.databaseId), '--repo', watch.repo, '--log-failed'])); } catch { /* vé sửa vẫn có bằng chứng run */ }
             const summary = (logs.split(/\r?\n/).filter((line) => /error|fail|not ok|exception|×/i.test(line)).slice(-30).join('\n') || logs.slice(-3000)).slice(0, 6000);
-            await createTicket({ projectId: p.id, title: `Sửa CI sau ${watch.ticket.id}`, createdBy: 'hệ thống',
-              assignee: (!store.agent || store.agent(watch.ticket.assignee)) ? watch.ticket.assignee || undefined : undefined, skill: 'ci', parentId: watch.ticket.parentId || null,
-              scope: ['**'], accept: ['node --test test/*.test.mjs tests/unit/*.test.mjs', 'npx eslint .'],
-              body: `CI đỏ trên ${BRANCH}, SHA ${sha}.\n${view.url || current.url || ''}\n\n${summary}` });
-            // Đánh dấu ngay sau khi tạo thành công, trước các ghi chú có thể lỗi và khiến poll thử lại.
-            job.failedRuns.add(runKey);
-            inform(watch.ticket, `CI đỏ: đã tạo vé sửa cho bản ${sha.slice(0, 12)}`, 'error');
+            const runUrl = view.url || current.url || '';
+            const existing = findOpenCITicket(store, p.id, sha, runUrl);
+            if (existing) {
+              inform(existing, `CI đỏ trên ${BRANCH}, SHA ${sha.slice(0, 12)} (sau ${watch.ticket.id})${runUrl ? ` ${runUrl}` : ''}\n${summary}`, 'error');
+              job.failedRuns.add(runKey);
+            } else {
+              await createTicket({ projectId: p.id, title: `Sửa CI sau ${watch.ticket.id}`, createdBy: 'hệ thống',
+                skill: 'ci', parentId: watch.ticket.parentId || null,
+                scope: ['test/', '.github/'], accept: ['node --test test/*.test.mjs tests/unit/*.test.mjs', 'npx eslint .'],
+                body: `CI đỏ trên ${BRANCH}, SHA ${sha}.\n${runUrl}\n\n${summary}` });
+              // Đánh dấu ngay sau khi tạo thành công, trước các ghi chú có thể lỗi và khiến poll thử lại.
+              job.failedRuns.add(runKey);
+              inform(watch.ticket, `CI đỏ: đã tạo vé sửa cho bản ${sha.slice(0, 12)}`, 'error');
+            }
           }
         } else inform(watch.ticket, `CI kết thúc: ${view.conclusion}; chưa xác nhận xanh.`, 'warning');
         if (p.ci?.sha === sha) save(p, { state: view.conclusion });
