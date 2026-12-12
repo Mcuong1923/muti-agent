@@ -19,12 +19,12 @@ test('API commander cập nhật phụ thuộc và scope chỉ trước lượt 
   const assignee = projectRoster(hq.store.db, project)[0].id;
   const create = (title, parentId = null) => hq.engine.createTicket({ projectId: project.id, title, assignee, parentId });
   const target = create('Đích'), first = create('Một'), second = create('Hai');
-  async function action(data) {
+  async function action(data, ticket = target) {
     const req = Object.assign(new PassThrough(), { method: 'POST', headers: { 'x-hq': '1', 'content-type': 'application/json' } });
     const res = { writeHead(code) { this.code = code; return this; } };
     const response = new Promise(resolve => { res.end = resolve; });
     assert.equal(hq.handle(req, res, new URL('/hq/api/tickets/action', 'http://localhost')), true);
-    req.end(JSON.stringify({ id: target.id, ...data }));
+    req.end(JSON.stringify({ id: ticket.id, ...data }));
     const body = JSON.parse(await response);
     return { code: res.code, body };
   }
@@ -49,6 +49,17 @@ test('API commander cập nhật phụ thuộc và scope chỉ trước lượt 
   assert.equal((await action({ op: 'depends', dependsOn: [other.id] })).code, 400);
   const parent = create('Cha'), child = create('Con', parent.id);
   await assert.rejects(hq.engine.commanderAction(child.id, 'depends', { dependsOn: [parent.id] }), /cấp trên/);
+  const cancelled = create('Vé đã hủy');
+  cancelled.status = 'cancelled';
+  const replacement = hq.engine.createTicket({ projectId: project.id, title: 'Vé thay thế', assignee, replaces: cancelled.id });
+  const beforeReplacement = JSON.stringify({ dependsOn: replacement.dependsOn, notes: replacement.notes });
+  assert.equal((await action({ op: 'depends', dependsOn: [cancelled.id] }, replacement)).code, 400);
+  assert.equal(JSON.stringify({ dependsOn: replacement.dependsOn, notes: replacement.notes }), beforeReplacement);
+  const ancestor = create('Cha gián tiếp'), descendant = create('Con gián tiếp', ancestor.id), intermediary = create('Trung gian');
+  intermediary.dependsOn = [ancestor.id];
+  const beforeDescendant = JSON.stringify({ dependsOn: descendant.dependsOn, notes: descendant.notes });
+  assert.equal((await action({ op: 'depends', dependsOn: [intermediary.id] }, descendant)).code, 400);
+  assert.equal(JSON.stringify({ dependsOn: descendant.dependsOn, notes: descendant.notes }), beforeDescendant);
   target.lock = 'running';
   for (const data of [{ op: 'depends', dependsOn: [] }, { op: 'scope', scope: [] }]) assert.equal((await action(data)).code, 400);
   target.lock = null;

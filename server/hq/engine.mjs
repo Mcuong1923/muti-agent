@@ -1285,11 +1285,13 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
           if (ancestors.has(id)) throw new Error(`Ticket con không thể chờ ticket cấp trên ${id}`);
           const pending = [id], seen = new Set();
           while (pending.length) {
-            const current = pending.pop();
-            if (current === t.id) throw new Error('Phụ thuộc tạo vòng');
-            if (seen.has(current)) continue;
-            seen.add(current);
-            pending.push(...(store.ticket(current)?.dependsOn || []));
+            const current = effectiveTicket(store, store.ticket(pending.pop()));
+            if (!current) continue;
+            if (current.id === t.id) throw new Error('Phụ thuộc tạo vòng');
+            if (seen.has(current.id)) continue;
+            seen.add(current.id);
+            pending.push(...(current.dependsOn || []));
+            pending.push(...childrenOf(current).filter(child => !fulfilled(child)).map(child => child.id));
           }
         }
         note(t, by, `Đổi phụ thuộc: ${JSON.stringify(t.dependsOn || [])} → ${JSON.stringify(next)}`);
