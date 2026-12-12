@@ -35,18 +35,18 @@
     "!.next/types/"
   ],
   "scripts": {
-    "dev": "OFFICE_PORT=${OFFICE_PORT:-4320} OFFICE_LANG=${OFFICE_LANG:-vi} node server/index.mjs --dev",
+    "dev": "node bin/start.mjs dev",
     "build": "next build",
-    "start": "NODE_ENV=production OFFICE_PORT=${OFFICE_PORT:-4320} OFFICE_LANG=${OFFICE_LANG:-vi} node server/index.mjs",
+    "start": "node bin/start.mjs start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.mjs tests/unit/*.test.mjs",
+    "test": "node bin/run-tests.mjs all",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test --grep @smoke",
     "smoke": "node scripts/smoke.mjs",
     "doctor": "node bin/cli.mjs doctor",
     "prepack": "node scripts/prepack.mjs",
-    "hq:test": "node --test test/hq.test.mjs"
+    "hq:test": "node bin/run-tests.mjs hq"
   },
   "engines": {
     "node": ">=20.9"
