@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { matchesComponent } from './lanes.mjs';
 
 const skip = /^(?:\.git|\.env(?:\..*)?|data|node_modules|\.next(?:-.*)?|\.aws|\.ssh|.*\.(?:pem|key))$/i;
 const clean = value => String(value).replace(/((?:password|api[_-]?key|token|hq_run_pass)\s*[:=]\s*["']?|Bearer\s+)[^\s"']+/gi, '$1[ẩn]');
@@ -9,16 +10,6 @@ const clip = (s, n) => s.length <= n ? s : s.slice(0, n) + '\n… (đã rút g�
 
 // Dùng cùng cú pháp *, ** và ? trên cả các bản Node chưa có path.matchesGlob.
 function matchesScope(pattern, file) {
-  function component(glob, name) {
-    let i = 0, j = 0, star = -1, retry = 0;
-    while (j < name.length) {
-      if (glob[i] === '*') { star = i++; retry = j; }
-      else if (glob[i] === '?' || glob[i] === name[j]) { i++; j++; }
-      else if (star >= 0) { i = star + 1; j = ++retry; }
-      else return false;
-    }
-    return i === glob.length || glob.slice(i) === '*';
-  }
   const parts = pattern.split('/');
   const names = file.split('/');
   const memo = new Map();
@@ -29,7 +20,7 @@ function matchesScope(pattern, file) {
     if (!memo.has(key)) {
       const part = parts[i];
       if (part === '**') memo.set(key, match(i + 1, j) || (j < names.length && match(i, j + 1)));
-      else memo.set(key, j < names.length && component(part, names[j]) && match(i + 1, j + 1));
+      else memo.set(key, j < names.length && matchesComponent(part, names[j]) && match(i + 1, j + 1));
     }
     return memo.get(key);
   };

@@ -1,5 +1,4 @@
-import path from 'node:path';
-import { normalizeScope } from './lanes.mjs';
+import { inScope, normalizeScope } from './lanes.mjs';
 
 const decodePath = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const protectedPart = /^(?:data|office-data|\.env(?:\..*)?|\.?tokens?(?:\.json)?|vapid\.json|\.claude\.json|\.?credentials\.json|auth\.json|oauth_creds\.json|antigravity-oauth-token(?:\.json)?)$/;
@@ -54,24 +53,6 @@ function records(out) {
     // Không đoán tên tệp khi Git trả về đường dẫn không giải mã được.
   }
   throw scanError();
-}
-
-// Cùng ngữ nghĩa với scope ở cổng nghiệm thu: đường dẫn thư mục bao các con,
-// ** đi qua nhiều cấp, và * / ? cũng khớp các tên bắt đầu bằng dấu chấm.
-function inScope(parts, patterns) {
-  return patterns.some(pattern => {
-    let offsets = new Set([0]);
-    for (const segment of pattern.replace(/\/$/, '').split('/')) {
-      if (!offsets.size) return false;
-      if (segment === '**') {
-        for (let i = Math.min(...offsets); i <= parts.length; i++) offsets.add(i);
-      } else {
-        offsets = new Set([...offsets].filter(i =>
-          i < parts.length && path.posix.matchesGlob('x' + parts[i], 'x' + segment)).map(i => i + 1));
-      }
-    }
-    return offsets.size > 0;
-  });
 }
 
 function checkPaths(files, scope) {

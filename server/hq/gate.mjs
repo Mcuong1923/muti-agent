@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { redact } from '../redact.mjs';
-import { normalizeScope } from './lanes.mjs';
+import { inScope, normalizeScope } from './lanes.mjs';
 import { prepareCommand, prependPath } from './process.mjs';
 import { spawnWindowsJob } from './windows.mjs';
 
@@ -107,29 +108,6 @@ function sensitive(file) {
     /auth|secret|credential|password|passwd|vault|private[-_.]?key|api[-_.]?key|token|redact|(?:^|\/)\.env(?:[./]|$)|\.(pem|key|p12|pfx)$/.test(name);
 }
 
-// Scope thư mục bao các con. Chỉ đi từ mẫu xuống file, không dùng phép
-// giao scope hai chiều của khóa làn (vốn cũng cho phép khớp thư mục cha).
-function inScope(file, patterns) {
-  const parts = file.split('/');
-  return patterns.some(pattern => {
-    let ends = new Set([0]);
-    for (const segment of pattern.replace(/\/$/, '').split('/')) {
-      if (!ends.size) return false;
-      if (segment === '**') {
-        for (let i = Math.min(...ends); i <= parts.length; i++) ends.add(i);
-      } else {
-        const next = new Set();
-        for (const i of ends) {
-          // Tiền tố cố định để * cũng xét các file bắt đầu bằng dấu chấm.
-          if (i < parts.length && path.posix.matchesGlob('x' + parts[i], 'x' + segment)) next.add(i + 1);
-        }
-        ends = next;
-      }
-    }
-    return ends.size > 0;
-  });
-}
-
 function regularFile(cwd, file, allowDirectory = false) {
   checkPath(file);
   let current = cwd, entry;
@@ -143,10 +121,20 @@ function regularFile(cwd, file, allowDirectory = false) {
   return true;
 }
 
+// Node 20 chưa có fs.globSync. Next đã đóng gói glob hỗ trợ cả mẫu ESLint.
+const require = createRequire(import.meta.url);
+function globFiles(pattern, cwd) {
+  if (fs.globSync) return fs.globSync(pattern, { cwd });
+  return require('next/dist/compiled/glob').sync(pattern, {
+    cwd, nonegate: true, nocomment: true,
+    nocase: process.platform === 'darwin' || process.platform === 'win32',
+  });
+}
+
 function verifiedOperands(cwd, inputs, allowDirectory) {
   return inputs.flatMap(input => {
     if (input === '.' && allowDirectory) return [input];
-    const matches = /[*?]/.test(input) ? fs.globSync(input, { cwd }) : [input];
+    const matches = /[*?]/.test(input) ? globFiles(input, cwd) : [input];
     if (!matches.length) throw new Error('Không tìm thấy tệp: ' + input);
     return matches.map(match => {
       const file = match.split(path.sep).join('/');
@@ -164,7 +152,7 @@ function worktreeCommand(line, cwd) {
 }
 
 function relatedTests(files, cwd) {
-  const available = fs.globSync(['test/*.test.mjs', 'tests/unit/*.test.mjs'], { cwd })
+  const available = ['test/*.test.mjs', 'tests/unit/*.test.mjs'].flatMap(pattern => globFiles(pattern, cwd))
     .map(file => file.split(path.sep).join('/')).sort();
   const fallback = available.filter(file => /^test\/hq.*\.test\.mjs$/.test(file));
   const selected = new Set();
@@ -241,7 +229,7 @@ export async function runGate({ ticket, files, cwd, runner = execute, timeoutMs 
     const patterns = checkedScope(ticket.scope, cwd);
     const lint = [];
     for (const file of changed) {
-      if (!inScope(file, patterns)) throw new Error('Ngoài scope: ' + file);
+      if (!inScope(file.split('/'), patterns)) throw new Error('Ngoài scope: ' + file);
       if (regularFile(cwd, file) && lintable.test(file)) lint.push(file);
     }
 

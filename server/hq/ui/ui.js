@@ -124,7 +124,7 @@ const pending = () => S.tickets.filter((t) => t.status === 'blocked' || (t.statu
 const inbox = () => S.messages.filter((m) => m.to === 'commander');
 const unread = () => inbox().filter((m) => !m.read);
 const active = () => S.agents.flatMap((a) => a.running.map((r) => ({ a, r, run: S.runs.find((x) => x.id === r.run) })));
-const cmdKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+const cmdKey = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '') ? '⌘' : 'Ctrl';
 const agentState = (a) => {
   if (a.running.length) return ['busy', 'Đang chạy'];
   if (a.enabled === false) return ['', 'Đã tắt'];
