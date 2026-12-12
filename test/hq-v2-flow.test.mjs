@@ -13,6 +13,97 @@ import { fakeNpmEnv, isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
 isolateHqFixtures();
 
+const POSIX_FLOW_WAIT_MS = 105_000;
+const POSIX_FLOW_TEST_TIMEOUT_MS = 120_000;
+const WIN32_FLOW_WAIT_MS = 300_000;
+const WIN32_FLOW_TEST_TIMEOUT_MS = 330_000;
+
+function flowTimeouts(platform = process.platform) {
+  // Windows CI chạy tuần tự nhiều bước (agent, gate, shard) qua Windows Job nên cần hạn chờ cao hơn có giới hạn.
+  return platform === 'win32'
+    ? { waitMs: WIN32_FLOW_WAIT_MS, testMs: WIN32_FLOW_TEST_TIMEOUT_MS }
+    : { waitMs: POSIX_FLOW_WAIT_MS, testMs: POSIX_FLOW_TEST_TIMEOUT_MS };
+}
+
+function describeFlowProgress({ reason, startedAt, lastChangeAt, waitMs, store, engine, events }) {
+  const now = Date.now();
+  const live = [...(engine?.live?.entries() || [])].map(([id, entry]) => ({
+    id,
+    ticketId: entry.ticket?.id || null,
+    mode: entry.mode || null,
+    agentId: entry.agent?.id || null,
+    finishing: Boolean(entry.finishing),
+    processExited: Boolean(entry.processExited),
+  }));
+  const runs = (store.db.runs || []).map(r => ({
+    id: r.id,
+    ticketId: r.ticketId,
+    mode: r.mode,
+    agentId: r.agentId,
+    status: r.status,
+    durationMs: r.startedAt ? (r.endedAt || now) - r.startedAt : 0,
+    stopReason: r.stopReason?.cause || null,
+  }));
+  const tickets = (store.db.tickets || []).map(k => ({
+    id: k.id,
+    status: k.status,
+    assignee: k.assignee,
+    reviewer: k.reviewer,
+    lock: k.lock || null,
+    rejects: k.rejects || 0,
+    merged: Boolean(k.merged),
+    approved: Boolean(k.approved),
+    shardsActive: Boolean(k.shardsActive),
+    windowsJob: k.windowsJob || null,
+    gates: (k.gates || []).map(g => ({ ok: g.ok, done: Boolean(g.endedAt) })),
+    notes: (k.notes || []).slice(-4),
+  }));
+  return `${reason}: ${JSON.stringify({
+    platform: process.platform,
+    node: process.versions.node,
+    elapsedMs: now - startedAt,
+    idleMs: now - lastChangeAt,
+    timeoutMs: waitMs,
+    events,
+    live,
+    runs,
+    tickets,
+  })}`;
+}
+
+async function waitForFlow({ root, store, engine, events, waitMs, pollMs = 30, getLastChangeAt = () => Date.now() }) {
+  const startedAt = Date.now();
+  const deadline = startedAt + waitMs;
+  while (root.status !== 'done') {
+    const problem = store.db.tickets.find(k => k.status === 'blocked' || k.commanderReviewRequested || k.rejects > 1);
+    if (problem) {
+      assert.fail(describeFlowProgress({
+        reason: `Dừng sớm tại ${problem.id} (status=${problem.status}, rejects=${problem.rejects || 0}, commanderReview=${Boolean(problem.commanderReviewRequested)})`,
+        startedAt,
+        lastChangeAt: getLastChangeAt(),
+        waitMs,
+        store,
+        engine,
+        events,
+      }));
+    }
+    if (Date.now() > deadline) {
+      assert.fail(describeFlowProgress({
+        reason: `Quá hạn chờ luồng HQ v2 sau ${Date.now() - startedAt}ms (giới hạn ${waitMs}ms)`,
+        startedAt,
+        lastChangeAt: getLastChangeAt(),
+        waitMs,
+        store,
+        engine,
+        events,
+      }));
+    }
+    await delay(pollMs);
+  }
+}
+
+const { waitMs: FLOW_WAIT_MS, testMs: FLOW_TEST_TIMEOUT_MS } = flowTimeouts();
+
 function fixtureGit(repo, onMerge) {
   // repo giữ nội dung đã gộp. Mỗi nhánh lưu hai bản chụp của các tệp đầu ra.
   const trees = new Map(), branches = new Map();
@@ -69,7 +160,9 @@ function fixtureGit(repo, onMerge) {
       onMerge(branch);
       return { ok: true };
     },
-    removeWorktree(_, dir) { fs.rmSync(dir, { recursive: true }); },
+    removeWorktree(_, dir) {
+      fs.rmSync(dir, process.platform === 'win32' ? { recursive: true, maxRetries: 10, retryDelay: 100 } : { recursive: true });
+    },
   };
 }
 
@@ -91,7 +184,45 @@ async function listenForAgents(agentOp) {
   return server;
 }
 
-test('HQ CLI → gate trả đúng tác giả → tự gộp low, peer duyệt high → Lead đọc CI', { timeout: 120_000 }, async t => {
+test('hạn chờ luồng HQ v2 giữ POSIX, giới hạn trên Windows, fail sớm khi blocked và báo tiến độ', async () => {
+  assert.deepEqual(flowTimeouts('darwin'), { waitMs: 105_000, testMs: 120_000 });
+  assert.deepEqual(flowTimeouts('linux'), { waitMs: 105_000, testMs: 120_000 });
+  const win = flowTimeouts('win32');
+  assert.deepEqual(win, { waitMs: 300_000, testMs: 330_000 });
+  assert.ok(win.waitMs > 105_000 && win.testMs - win.waitMs >= 15_000 && win.testMs <= 360_000);
+
+  const root = { id: 'T-1', status: 'waiting', notes: [] };
+  const blocked = { id: 'T-2', status: 'blocked', rejects: 0, notes: [{ kind: 'error', text: 'lỗi giả' }] };
+  const store = { db: { tickets: [root, blocked], runs: [{ id: 'R-1', ticketId: 'T-2', mode: 'work', agentId: 'codex', status: 'error', pass: 'secret-pass', startedAt: Date.now() - 50, endedAt: Date.now() }] } };
+  const engine = { live: new Map() };
+  await assert.rejects(
+    waitForFlow({ root, store, engine, events: [['merge', 'hq/t-2', true, 'hệ thống']], waitMs: 5_000, pollMs: 10 }),
+    err => {
+      assert.match(err.message, /Dừng sớm tại T-2 \(status=blocked/);
+      assert.match(err.message, /"events":\[\["merge","hq\/t-2",true,"hệ thống"\]\]/);
+      assert.match(err.message, /"runs":\[/);
+      assert.match(err.message, /"tickets":\[/);
+      assert.doesNotMatch(err.message, /secret-pass/);
+      return true;
+    },
+  );
+
+  const pending = { id: 'T-2', status: 'doing', lock: 'R-2', shardsActive: true, gates: [{ ok: true, endedAt: Date.now() }], notes: [] };
+  const slowStore = { db: { tickets: [root, pending], runs: [] } };
+  const slowEngine = { live: new Map([['R-2', { ticket: pending, mode: 'work', agent: { id: 'codex' }, finishing: true, processExited: true }]]) };
+  await assert.rejects(
+    waitForFlow({ root, store: slowStore, engine: slowEngine, events: [], waitMs: 25, pollMs: 5, getLastChangeAt: () => Date.now() - 15 }),
+    err => {
+      assert.match(err.message, /Quá hạn chờ luồng HQ v2 sau \d+ms \(giới hạn 25ms\)/);
+      assert.match(err.message, /"shardsActive":true/);
+      assert.match(err.message, /"finishing":true/);
+      assert.match(err.message, /"idleMs":\d+/);
+      return true;
+    },
+  );
+});
+
+test('HQ CLI → gate trả đúng tác giả → tự gộp low, peer duyệt high → Lead đọc CI', { timeout: FLOW_TEST_TIMEOUT_MS }, async t => {
   const dir = fs.mkdtempSync(path.resolve('v2-'));
   const repo = path.join(dir, 'repo');
   writeFakeTaskChecks(repo);
@@ -107,9 +238,12 @@ test('HQ CLI → gate trả đúng tác giả → tự gộp low, peer duyệt h
     try { await engine?.shutdown(); }
     finally { await new Promise(resolve => server.close(resolve)); }
   });
+  let lastChangeAt = Date.now();
+  const markProgress = () => { lastChangeAt = Date.now(); };
   const gitOps = fixtureGit(repo, branch => {
     const ticket = store.db.tickets.find(k => k.branch === branch);
     events.push(['merge', branch, ticket.gates.at(-1).ok, ticket.notes.findLast(n => n.kind === 'approve')?.by]);
+    markProgress();
   });
   const shards = createShardQueue({ env: fakeNpmEnv(dir, `
     const assert = require('node:assert/strict');
@@ -133,6 +267,7 @@ test('HQ CLI → gate trả đúng tác giả → tự gộp low, peer duyệt h
       } });
       return { ...ci, merged(ticket) {
         events.push(['ci', ticket.branch, ticket.merged]);
+        markProgress();
         return ci.merged(ticket);
       } };
     } } },
@@ -169,18 +304,13 @@ test('HQ CLI → gate trả đúng tác giả → tự gộp low, peer duyệt h
 
   let returned;
   store.on('change', () => {
+    markProgress();
     const low = store.db.tickets.find(k => k.title === 'Tạo a.txt');
     if (!returned && low?.status === 'todo' && low.gates?.[0]?.ok === false) {
       returned = { assignee: low.assignee, reviewer: low.reviewer, merged: low.merged, events: [...events] };
     }
   });
-  const deadline = Date.now() + 105_000;
-  while (root.status !== 'done') {
-    const problem = store.db.tickets.find(k => k.status === 'blocked' || k.commanderReviewRequested || k.rejects > 1);
-    if (problem || Date.now() > deadline) assert.fail(JSON.stringify(store.db.tickets.map(k =>
-      ({ id: k.id, status: k.status, notes: k.notes.slice(-4) }))));
-    await delay(30);
-  }
+  await waitForFlow({ root, store, engine, events, waitMs: FLOW_WAIT_MS, getLastChangeAt: () => lastChangeAt });
 
   const children = store.db.tickets.filter(k => k.parentId === root.id);
   assert.equal(children.length, 2);
