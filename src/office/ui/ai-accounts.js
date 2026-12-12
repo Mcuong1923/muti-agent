@@ -141,7 +141,7 @@ function codexAdd(L) {
 }
 
 /* ---------- Antigravity IDE ---------- */
-function agSection(g) {
+export function agSection(g) {
   const cur = currentAiAccount(g);
   const s = section(g.app, [tr('ai.count', { n: g.list.length }), g.picked && tr('ai.ag.model', { model: g.picked })].filter(Boolean).join(' · '));
   s.dataset.tool = 'ag';
@@ -172,7 +172,8 @@ function agSection(g) {
       q.append(acts); b.append(q);
     }
     const rows = antigravityRows(a);
-    for (const r of rows) bar(b, r.label, r.pct, r.resetsAt, inUse && r.picked ? tr('ai.ag.inUseModel') : '');
+    const visibleRows = [...rows].sort((a, b) => Number(!!b.picked) - Number(!!a.picked) || Number(b.pct != null) - Number(a.pct != null)).slice(0, 3);
+    for (const r of visibleRows) bar(b, r.label, r.pct, r.resetsAt, inUse && r.picked ? tr('ai.ag.inUseModel') : '');
     if (!rows.some((r) => r.pct != null)) b.append(el('small', 'plan-other-note', tr(rows.length ? 'ai.ag.staleQuota' : 'ai.ag.noQuota')));
     b.append(el('small', 'plan-other-note', tr('ai.ag.groupUnavailable')));
     s.append(b);
