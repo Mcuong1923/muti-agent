@@ -1,5 +1,6 @@
 import { $, S, esc, put, api, toast, icon, brand, agentName, ticketLink, ago, closeOnBackdrop } from './ui.js';
 import { roleMark, teamMark } from './marks.js';
+import { budgetRows, DEFAULT_BUDGET_ORDER } from './budget.js';
 
 export const formatEffort = (effort) => ({ low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' })[effort] || 'Mặc định CLI';
 
@@ -56,6 +57,35 @@ function deskCaption(projects) {
   const source = d.hasKey && d.mode !== 'manual' ? `Gemini API${d.textModel ? ` · ${d.textModel}` : ''}` : 'Chuyển tay qua Gemini/ChatGPT web';
   return `<span class="role-agent">${roleMark('librarian', 'Bàn tra cứu', true)}<b>Bàn tra cứu</b></span><span class="faint model-caption">${esc(source)}</span>
     ${waiting ? `<a href="#lookups" class="badge">${waiting} yêu cầu chờ</a>` : ''}`;
+}
+
+const resetFormat = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+
+function budgetWindow({ label, pct, resetsAt }) {
+  if (pct === null) return `<div class="budget-bar"><span>${esc(label)}</span><small class="budget-value faint">Chưa có dữ liệu</small></div>`;
+  const level = pct >= 95 ? 'bad' : pct >= 80 ? 'warn' : 'ok';
+  const reset = resetsAt === null ? null : new Date(resetsAt);
+  return `<div class="budget-bar"><span>${esc(label)}</span><em class="budget-value">${pct}%</em>
+    <i class="lv-${level}" aria-hidden="true"><b style="width:${pct}%"></b></i>
+    <small class="budget-reset faint">${reset
+      ? `Đặt lại lúc <time datetime="${reset.toISOString()}">${resetFormat.format(reset)}</time>`
+      : 'Giờ đặt lại · Chưa có dữ liệu'}</small></div>`;
+}
+
+export function budgetCard(quota, kinds, standby) {
+  const rows = budgetRows(quota);
+  const cards = rows.map(({ kind, account, out, windows }, i) => {
+    const label = esc(kinds[kind]?.label || kind);
+    const bars = windows.map(budgetWindow).join('') || '<div class="faint">Chưa có dữ liệu</div>';
+    return `<div class="budget-kind${out ? ' is-out' : ''}"><div class="row"><span class="budget-rank">${i + 1}</span>${brand({ kind })}<b>${label}</b>
+      ${out ? '<span class="badge warn">Hết hạn mức</span>' : ''}<span class="grow"></span>
+      <button type="button" class="icon-btn bare" data-order="${esc(kind)}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Ưu tiên ${label} hơn"><span class="order-desktop">←</span><span class="order-mobile">↑</span></button>
+      <button type="button" class="icon-btn bare" data-order="${esc(kind)}" data-dir="1" ${i === rows.length - 1 ? 'disabled' : ''} aria-label="Giảm ưu tiên ${label}" title="Giảm ưu tiên"><span class="order-desktop">→</span><span class="order-mobile">↓</span></button></div>
+      ${account ? `<small class="budget-account faint">${esc(account)}</small>` : ''}${bars}</div>`;
+  });
+  return `<div class="row"><div class="grow"><h2 style="margin:0">Ngân sách token</h2><p class="faint" style="margin:2px 0 0">Thứ tự này ưu tiên CLI khi chia việc, không thay đổi thứ tự tài khoản trong Văn phòng 3D. Khi hết hạn mức, việc có thể chuyển sang Nhóm dự phòng.</p></div>
+    <button type="button" data-standby>${icon('users')} ${standby ? 'Bổ sung Nhóm dự phòng' : 'Tạo Nhóm dự phòng'}</button></div>
+    <div class="budget-grid">${cards.join('')}</div>`;
 }
 
 export function teamPage(sync) {
@@ -197,33 +227,13 @@ export function teamPage(sync) {
     (data) => save('/hq/api/projects/team', { id: data.id, teamId: team.id }, 'Đã gắn dự án'));
   }
 
-  // Ngân sách token: hạn mức của 3 CLI, thứ tự ưu tiên khi chia việc, Nhóm dự phòng
-  function budgetCard() {
-    const q = S.quota || {}, u = q.usage || {}, order = q.order || ['codex', 'agy', 'claude'];
-    const when = (ts) => (ts ? new Date(ts).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '');
-    const level = (pct) => (pct >= 95 ? 'bad' : pct >= 80 ? 'warn' : 'ok');
-    const row = (k, i) => {
-      const x = u[k] || {}, out = (x.until || 0) > Date.now() || (q.outMarks?.[k] || 0) > Date.now();
-      const bars = (x.windows || []).map((w) => `<div class="budget-bar" title="${esc(w.label)}: đã dùng ${w.pct}%${w.resetsAt ? `, đặt lại ${when(w.resetsAt)}` : ''}">
-        <span>${esc(w.label)}</span><i class="lv-${level(w.pct)}"><b style="width:${w.pct}%"></b></i><em>${w.pct}%</em></div>`).join('')
-        || '<div class="faint">Chưa đọc được hạn mức</div>';
-      return `<div class="budget-kind${out ? ' is-out' : ''}"><div class="row"><span class="budget-rank">${i + 1}</span>${brand({ kind: k })}<b>${esc(S.kinds[k]?.label || k)}</b>
-        ${out ? '<span class="badge warn">Hết hạn mức</span>' : ''}<span class="grow faint">${esc(x.account || '')}</span>
-        <button type="button" class="icon-btn bare" data-order="${k}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Ưu tiên ${esc(S.kinds[k]?.label || k)} hơn"><span class="order-desktop">←</span><span class="order-mobile">↑</span></button>
-        <button type="button" class="icon-btn bare" data-order="${k}" data-dir="1" ${i === order.length - 1 ? 'disabled' : ''} aria-label="Giảm ưu tiên ${esc(S.kinds[k]?.label || k)}" title="Giảm ưu tiên"><span class="order-desktop">→</span><span class="order-mobile">↓</span></button></div>${bars}</div>`;
-    };
-    const standby = teams().find((t) => t.standby);
-    return `<div class="row"><div class="grow"><h2 style="margin:0">Ngân sách token</h2><p class="faint" style="margin:2px 0 0">Thứ tự này ưu tiên CLI khi chia việc, không thay đổi thứ tự tài khoản trong Văn phòng 3D. Khi hết hạn mức, việc có thể chuyển sang Nhóm dự phòng.</p></div>
-      <button type="button" data-standby>${icon('users')} ${standby ? 'Bổ sung Nhóm dự phòng' : 'Tạo Nhóm dự phòng'}</button></div>
-      <div class="budget-grid">${order.map(row).join('')}</div>`;
-  }
   async function makeStandby(button) {
     button.disabled = true;
     try { const r = await api('/hq/api/teams/standby', {}); selected = r.team.id; localStorage.setItem('hq-department', selected); toast('Đã sẵn sàng Nhóm dự phòng'); await sync(); }
     catch (err) { toast(err.message, true); } finally { button.disabled = false; }
   }
   async function moveKind(kind, dir) {
-    const order = [...(S.quota?.order || ['codex', 'agy', 'claude'])], i = order.indexOf(kind), j = i + dir;
+    const order = [...(S.quota?.order || DEFAULT_BUDGET_ORDER)], i = order.indexOf(kind), j = i + dir;
     if (i < 0 || j < 0 || j >= order.length) return;
     [order[i], order[j]] = [order[j], order[i]];
     await api('/hq/api/settings', { tokenOrder: order });
@@ -234,7 +244,7 @@ export function teamPage(sync) {
   function update() {
     if (!current()) selected = teams()[0]?.id || '';
     const team = current(), cto = agent(S.ctoId);
-    put($('#team-budget'), budgetCard());
+    put($('#team-budget'), budgetCard(S.quota, S.kinds, teams().some((t) => t.standby)));
     put($('#team-governance'), `<div class="governance-person"><span class="avatar">C</span><div><b>Bạn · CEO</b><small>Đặt mục tiêu và phân quyền</small></div></div>
       ${icon('right')}<div class="governance-person"><span class="org-symbol">${roleMark('cto', 'CTO')}</span><div><b>CTO toàn công ty</b><small>Sắp xếp và điều phối các dự án</small></div></div>
       <div class="governance-model">${memberCaption(cto)}</div><button type="button" data-cto>Chọn CTO</button>`);
