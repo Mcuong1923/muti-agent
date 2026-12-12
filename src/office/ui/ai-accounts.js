@@ -6,13 +6,13 @@ import { state } from '../core/state.js';
 import { $, el, hhmm } from '../core/env.js';
 import { icon } from './icons.js';
 import { toast } from './activity.js';
-import { liveWindows, resetText } from './mac-drawer.js';
+import { liveWindows, renderUsageMeters, resetText } from './mac-drawer.js';
+import { aiAccountName as nameOf, antigravityRows, codexRows, currentAiAccount } from './usage-meters.js';
 import { t as tr } from '../../i18n/index.js';
 
+export { currentAiAccount };
 const post = (url, body = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ ok: false }));
 const level = (pct) => (pct >= 95 ? 'critical' : pct >= 80 ? 'warn' : 'normal');
-export const currentAiAccount = (tool) => tool?.now == null ? null : (tool.list || []).find((a) => a.id === tool.now) || null;
-const nameOf = (a) => a.label || String(a.email || '').split('@')[0] || a.name || a.id;
 // what is open in the section (a question before closing the IDE, a second click to remove): kept across redraws
 const ask = { tool: '', id: '', what: '' };
 let askTimer = 0;
@@ -30,15 +30,20 @@ async function act(url, body, okMsg) {
 }
 
 function bar(rows, label, pct, resetsAt, title) {
+  const reset = resetsAt ? tr('mac.plan.resets', { when: resetText(resetsAt) }) : '';
+  if (pct == null) {
+    rows.append(el('small', 'plan-other-note', [label, tr('mac.meter.noData'), reset].filter(Boolean).join(' · ')));
+    return;
+  }
   const m = el('span', 'hl-m'), b = el('span', 'hl-bar'), fill = el('b', level(pct));
-  fill.style.width = `${Math.min(100, Math.max(1, pct))}%`; b.append(fill);
+  fill.style.width = `${pct}%`; b.append(fill);
   m.append(el('span', null, label), b, el('em', null, `${Math.round(pct)}%`));
   m.title = title ? `${label} · ${title}` : label;
-  rows.append(m, el('small', 'plan-reset', resetsAt ? tr('mac.plan.resets', { when: resetText(resetsAt) }) : ''));
+  rows.append(m, el('small', 'plan-reset', reset || tr('mac.meter.resetUnknown')));
 }
 function badge(end, a, inUse) {
   if (inUse) end.append(el('em', 'acct-badge acct-badge--on', tr('mac.plan.inUse')));
-  if (a.until) end.append(el('em', 'acct-badge acct-badge--out', tr('ai.out', { when: resetText(a.until) })));
+  if (a.until > Date.now()) end.append(el('em', 'acct-badge acct-badge--out', tr('ai.out', { when: resetText(a.until) })));
 }
 // an account's heading: name, plan, its badge, and on the Mac "Use" and remove (a second click to be sure)
 function head(tool, a, inUse, meta, onUse) {
@@ -84,7 +89,8 @@ function section(title, sub) {
 
 /* ---------- Codex ---------- */
 function codexSection(c) {
-  const s = section('Codex', [tr('ai.count', { n: c.list.length }), c.list.find((a) => a.id === c.now) && tr('ai.signedInAs', { name: nameOf(c.list.find((a) => a.id === c.now)) })].filter(Boolean).join(' · '));
+  const cur = currentAiAccount(c);
+  const s = section('Codex', [tr('ai.count', { n: c.list.length }), cur && tr('ai.signedInAs', { name: nameOf(cur) })].filter(Boolean).join(' · '));
   s.dataset.tool = 'codex';
   if (!c.cli) s.append(el('small', 'acct-warn', tr('ai.codex.noCli')));
   if (c.seat === 'apiKey') s.append(el('small', 'acct-warn', tr('ai.codex.apiKey')));
@@ -99,9 +105,9 @@ function codexSection(c) {
       u.disabled = true;
       await act('/api/ai/codex/use', { id: a.id }, (r) => tr(r.older?.some((p) => p.where !== 'terminal') ? 'ai.codex.usedReload' : 'ai.codex.used', { name: nameOf(a) }));
     }));
-    for (const w of a.windows || []) bar(b, w.key === 'session' ? tr('mac.plan.fiveHour') : tr('mac.plan.week'), w.pct, w.resetsAt);
+    for (const w of codexRows(a, tr)) bar(b, w.label, w.pct, w.resetsAt);
     if (a.note === 'signedOut') b.append(el('small', 'acct-warn', tr('ai.codex.signedOut')));
-    else if (!a.windows?.length) b.append(el('small', 'plan-other-note', a.note === 'readFailed' ? tr('ai.unread') : a.at ? tr('ai.noLimits') : tr('ai.reading')));
+    else if (a.note === 'readFailed') b.append(el('small', 'plan-other-note', tr('ai.unread')));
     s.append(b);
   }
   if (state.isLocal && c.cli) s.append(codexAdd(c.login));
@@ -136,7 +142,7 @@ function codexAdd(L) {
 
 /* ---------- Antigravity IDE ---------- */
 function agSection(g) {
-  const cur = g.list.find((a) => a.id === g.now);
+  const cur = currentAiAccount(g);
   const s = section(g.app, [tr('ai.count', { n: g.list.length }), g.picked && tr('ai.ag.model', { model: g.picked })].filter(Boolean).join(' · '));
   s.dataset.tool = 'ag';
   if (g.note === 'noDb') s.append(el('small', 'acct-warn', tr('ai.ag.noDb', { app: g.app })));
@@ -165,8 +171,9 @@ function agSection(g) {
       acts.append(btn(tr('mac.add.cancel'), '', () => setAsk()));
       q.append(acts); b.append(q);
     }
-    for (const r of a.rows || []) bar(b, r.label, r.pct, r.resetsAt, r.picked ? tr('ai.ag.inUseModel') : '');
-    if (!a.rows?.length) b.append(el('small', 'plan-other-note', a.at ? tr('ai.noLimits') : tr('ai.ag.notYet', { app: g.app })));
+    const rows = antigravityRows(a, inUse && g.picked);
+    for (const r of rows) bar(b, r.label, r.pct, r.resetsAt, inUse && r.picked ? tr('ai.ag.inUseModel') : '');
+    if (!rows.length) b.append(el('small', 'plan-other-note', tr('mac.meter.noData')));
     s.append(b);
   }
   if (cur && g.list.length) s.append(el('small', 'plan-other-note ai-src', tr('ai.ag.source', { app: g.app })));
@@ -224,19 +231,20 @@ export function claudeLine() {
   return [`${top.key === 'session' ? tr('mac.plan.fiveHour') : top.label} ${Math.round(top.pct)}%`, level(top.pct)];
 }
 export function codexLine(c) {
-  const a = c.list.find((x) => x.id === c.now);
+  const a = currentAiAccount(c);
   if (!a) return [tr(c.seat === 'apiKey' ? 'ai.tab.apiKey' : 'ai.tab.signedOut'), 'off'];
-  if (a.until) return [outShort(a.until), 'critical'];
-  const top = tight(a.windows);
-  return top ? [`${top.key === 'session' ? tr('mac.plan.fiveHour') : tr('mac.plan.week')} ${Math.round(top.pct)}%`, level(top.pct)] : [tr('ai.tab.reading'), 'off'];
+  if (a.until > Date.now()) return [outShort(a.until), 'critical'];
+  const top = tight(codexRows(a, tr).filter((r) => r.pct != null));
+  return top ? [`${top.label} ${Math.round(top.pct)}%`, level(top.pct)] : [tr('mac.meter.noData'), 'off'];
 }
 export function agLine(g) {
-  const a = g.list.find((x) => x.id === g.now);
+  const a = currentAiAccount(g);
   if (g.pending) return [tr('ai.tab.pending'), 'warn'];
   if (!a) return [tr('ai.tab.signedOut'), 'off'];
-  if (a.until) return [outShort(a.until), 'critical'];
-  const r = a.rows?.[0];
-  return r ? [`${r.label.split(' ')[0]} ${r.pct}%`, level(r.pct)] : [tr('ai.tab.reading'), 'off'];
+  if (a.until > Date.now()) return [outShort(a.until), 'critical'];
+  const rows = antigravityRows(a, g.picked);
+  const r = (g.picked && rows.find((row) => row.label === g.picked)) || rows.find((row) => row.pct != null);
+  return r?.pct != null ? [`${r.label.split(' ')[0]} ${r.pct}%`, level(r.pct)] : [tr('mac.meter.noData'), 'off'];
 }
 function renderTabs(tools) {
   const bar = $('plan-tabs'), card = $('plan-card'); if (!bar || !card) return;
@@ -268,4 +276,4 @@ export function renderAi() {
   if (box.contains(document.activeElement) && document.activeElement.matches(':active')) return;
   box.replaceChildren(...[showCodex && tab === 'codex' && codexSection(ai.codex), showAg && tab === 'ag' && agSection(ai.ag)].filter(Boolean));
 }
-export function setAi(ai) { state.ai = ai || null; renderAi(); }
+export function setAi(ai) { state.ai = ai || null; renderAi(); renderUsageMeters(); }

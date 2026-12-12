@@ -7,6 +7,12 @@
 .meter-top b { flex: 1 1 auto; min-width: 0; font-size: .7rem; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meter-top strong { flex: none; font-size: .95rem; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .meter > span { min-width: 0; color: var(--muted); font-size: .64rem; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usage-meters { display: contents; }
+.usage-meters .meter { align-content: start; }
+.usage-meters .meter-top b, .usage-meters .meter > span { white-space: normal; overflow-wrap: anywhere; }
+.usage-meters .meter > span:empty { display: none; }
+.meter--unknown .meter-top { flex-wrap: wrap; }
+.meter--unknown .meter-top strong { flex-basis: 100%; white-space: normal; font-size: .74rem; color: var(--muted); }
 .meter .bar { height: 4px; }
 .bar { height: 6px; border-radius: 999px; overflow: hidden; background: var(--card-3); }
 .bar i { display: block; height: 100%; background: var(--green); border-radius: 999px; transition: width .4s; }

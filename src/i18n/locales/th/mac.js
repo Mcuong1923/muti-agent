@@ -126,6 +126,8 @@ export default {
     plan: 'แพลน · {label}',
     planSub: 'ลิมิตการใช้งานแพลน Claude',
     aiSub: 'ลิมิตการใช้งานบัญชีที่ใช้อยู่',
+    noData: 'ยังไม่มีข้อมูล',
+    resetUnknown: 'ยังไม่มีเวลารีเซ็ต',
   },
   tips: {
     title: 'ควรเคลียร์',

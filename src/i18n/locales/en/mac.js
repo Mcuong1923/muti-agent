@@ -128,6 +128,8 @@ export default {
     plan: 'Plan · {label}',
     planSub: 'Claude plan usage limit',
     aiSub: 'active account usage limit',
+    noData: 'No data yet',
+    resetUnknown: 'Reset time unavailable',
   },
   tips: {
     title: 'Worth freeing up',

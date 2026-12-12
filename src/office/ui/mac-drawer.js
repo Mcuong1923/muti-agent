@@ -10,7 +10,8 @@ import { TOKEN } from '../net/live.js';
 import { DEMO, demoMac } from '../demo/demo.js';
 import { icon } from './icons.js';
 import { strandedSection, strandedHolding } from './stranded.js';
-import { currentAiAccount } from './ai-accounts.js';
+import { usageMeters } from './usage-meters.js';
+import { renderAi } from './ai-accounts.js';
 import { t as tr, num, locale } from '../../i18n/index.js';
 
 export let macSnap = null;
@@ -41,8 +42,9 @@ const limitLevel = (pct) => (pct >= 95 ? 'critical' : pct >= 80 ? 'warn' : 'norm
 // 5 hours first, then the week over all models (personal plans), then each model's week, then anything else
 // (a model's week: the server labels it "Opus (week)" / "Opus (tuần)"; '7 ngày' is the label older servers saved)
 const WIN_ORDER = (w) => (w.key === 'session' ? 0 : w.key === 'weekly' ? 1 : /tuần|week/i.test(w.label) ? 2 : 3);
+const liveReading = (w) => Number.isFinite(w?.pct) && (!w.resetsAt || w.resetsAt > Date.now());
 export const liveWindows = () => (state.limits?.windows || [state.limits?.five && { ...state.limits.five, key: 'session', label: tr('mac.plan.fiveHour') }, state.limits?.seven && { ...state.limits.seven, key: 'weekly', label: tr('mac.plan.week') }].filter(Boolean))
-  .filter((w) => !w.resetsAt || w.resetsAt > Date.now()).map((w) => (w.key === 'weekly' && w.label === '7 ngày' ? { ...w, label: tr('mac.plan.week') } : w))
+  .filter(liveReading).map((w) => (w.key === 'weekly' && w.label === '7 ngày' ? { ...w, label: tr('mac.plan.week') } : w))
   .sort((a, b) => WIN_ORDER(a) - WIN_ORDER(b));
 const ORG_PLANS = new Set(['Team', 'Enterprise']);
 export function resetText(ts) {
@@ -51,7 +53,7 @@ export function resetText(ts) {
   const days = tr('mac.plan.weekdays', null, 'list');
   return tr('mac.plan.date', { day: days[d.getDay()], d: pad2(d.getDate()), m: pad2(d.getMonth() + 1), time: t });
 }
-const liveOf = (o) => (o.windows || []).filter((w) => !w.resetsAt || w.resetsAt > Date.now()).sort((a, b) => WIN_ORDER(a) - WIN_ORDER(b));
+const liveOf = (o) => (o.windows || []).filter(liveReading).sort((a, b) => WIN_ORDER(a) - WIN_ORDER(b));
 // the rows a card lists: a model's own week at 0% says nothing (every account has one, "Fable (tuần) 0%"), so it shows once used
 const shownOf = (ws) => { const s = ws.filter((w) => WIN_ORDER(w) !== 2 || w.pct >= 1); return s.length ? s : ws; };
 const tightest = (ws) => ws.reduce((a, w) => (!a || w.pct > a.pct ? w : a), null);
@@ -404,9 +406,25 @@ function renderMacButton() {
 function meter(title, big, sub, ratio, lv) {
   const m = el('div', 'meter');
   const top = el('div', 'meter-top'), label = el('b', null, title); label.title = title; top.append(label, el('strong', null, big));
-  const bar = el('div', 'bar'); bar.dataset.level = lv; const fill = el('i'); fill.style.width = `${Math.min(100, Math.max(2, ratio * 100))}%`; bar.append(fill);
+  const bar = el('div', 'bar'); bar.dataset.level = lv;
+  if (ratio != null) {
+    const fill = el('i'); fill.style.width = `${Math.min(100, Math.max(0, ratio * 100))}%`; bar.append(fill);
+  }
   const s = el('span', null, sub); s.title = sub;
   m.append(top, bar, s); return m;
+}
+// An AI snapshot can arrive while the user is pressing a control elsewhere in the drawer.
+export function renderUsageMeters(box = $('mac-usage-meters')) {
+  if (!box) return;
+  box.replaceChildren(...usageMeters(state.limits, state.ai, tr).map(({ title, account, pct, resetsAt }) => {
+    const detail = resetsAt ? tr('mac.plan.resets', { when: resetText(resetsAt) })
+      : pct == null ? '' : tr('mac.meter.resetUnknown');
+    const card = meter(title, pct == null ? tr('mac.meter.noData') : `${Math.round(pct)}%`, detail,
+      pct == null ? null : pct / 100, limitLevel(pct));
+    if (pct == null) card.classList.add('meter--unknown');
+    if (account) card.append(el('span', 'meter-account', account));
+    return card;
+  }));
 }
 function actionButton(key, verbText, run, opts = {}) {
   const b = el('button', `btn btn--sm${opts.cls ? ` ${opts.cls}` : ''}`, verbText); b.type = 'button'; b.dataset.fk = key;
@@ -614,15 +632,10 @@ export function renderMac() {
     meter('CPU', `${s.cpu.percent}%`, tr('mac.meter.cpuSub', { n: s.cpu.cores, load: num(s.cpu.load, 1) }), s.cpu.percent / 100, s.cpu.percent > 85 ? 'critical' : s.cpu.percent > 60 ? 'warn' : 'normal'),
     meter(tr('mac.meter.disk'), `${pct(s.disk.used, s.disk.total)}%`, tr('mac.meter.diskSub', { free: fmtBytes(s.disk.free), total: fmtBytes(s.disk.total) }), s.disk.used / s.disk.total, s.diskTight ? 'warn' : 'normal'),
   );
-  for (const w of liveWindows()) meters.append(meter(tr('mac.meter.plan', { label: w.label }), `${Math.round(w.pct)}%`, w.resetsAt ? tr('mac.plan.resets', { when: resetText(w.resetsAt) }) : tr('mac.meter.planSub'), w.pct / 100, limitLevel(w.pct)));
-  const codex = currentAiAccount(state.ai?.codex), ag = currentAiAccount(state.ai?.ag);
-  const aiMeters = [
-    ...(codex?.windows || []).filter((w) => w.key === 'session' || w.key === 'weekly').map((w) => ({ ...w, label: `Codex · ${tr(w.key === 'session' ? 'mac.plan.fiveHour' : 'mac.plan.week')}` })),
-    ...(ag?.rows || []).map((r) => ({ ...r, label: `Antigravity · ${r.label}` })),
-  ];
-  for (const w of aiMeters) {
-    if (typeof w.pct !== 'number' || !Number.isFinite(w.pct)) continue;
-    meters.append(meter(w.label, `${Math.round(w.pct)}%`, w.resetsAt ? tr('mac.plan.resets', { when: resetText(w.resetsAt) }) : tr('mac.meter.aiSub'), w.pct / 100, limitLevel(w.pct)));
+  if (!DEMO || state.ai || state.limits) {
+    const usage = el('div', 'usage-meters'); usage.id = 'mac-usage-meters';
+    renderUsageMeters(usage);
+    meters.append(usage);
   }
   frag.append(meters);
 
@@ -709,7 +722,10 @@ export function setup() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadMac(); });
   /* plan usage (5-hour / 7-day windows) from Claude Code's status line */
   state.limits = null; state.limitsNote = '';
-  setInterval(renderLimits, 30000);
+  setInterval(() => {
+    renderLimits();
+    if (!$('pop-plan').hidden) renderAi();
+  }, 30000);
   $('btn-mac').addEventListener('click', () => (drM.hidden ? openMac() : closeMac()));
   $('mac-refresh').addEventListener('click', loadMac);
   $('mac-body').addEventListener('pointerdown', () => { pressing = true; });
