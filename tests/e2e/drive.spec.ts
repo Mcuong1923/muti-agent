@@ -310,7 +310,11 @@ test.describe.serial('Cầu nối Google Drive · Chromium cô lập (createHq p
     expect(fs.existsSync(path.join(driveDir, 'du-an-rieng'))).toBe(false);
     for (const file of exportedFiles) {
       expect(file.endsWith('.md'), `Chỉ được xuất tệp .md lên Drive: ${file}`).toBe(true);
-      expect(file).not.toMatch(/node_modules|\.next|\.git|\/data\//);
+      const relativePath = path.relative(driveDir, file);
+      const forbiddenSegments = relativePath.split(path.sep).filter(
+        (segment) => ['data', 'node_modules', '.git'].includes(segment) || segment.startsWith('.next'),
+      );
+      expect(forbiddenSegments, `Không được xuất phân đoạn bị cấm trong Drive: ${relativePath}`).toEqual([]);
       expect(fs.readFileSync(file, 'utf8')).not.toContain('Nội dung dự án riêng không được xuất.');
     }
 
