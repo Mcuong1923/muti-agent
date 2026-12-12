@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { commitAll } from '../server/hq/git.mjs';
@@ -190,4 +191,53 @@ test('commitAll fail closed với bản ghi bị cắt, tên lỗi mã hóa ho�
     await assert.rejects(commitAll(dir, 'fixture dữ liệu không hợp lệ', { runGit }), /Không thể xác minh/);
     assert.equal(calls.includes('commit'), false);
   }
+});
+
+test('commitAll dọn đúng mục tạm chưa theo dõi và giữ mục đã theo dõi', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-guard-test-'));
+  try {
+    const temporary = ['TemporaryDirectory.a1', 'office-a-123abc', 'pins-123abc', 'accounts-engine-a1', '.tmp-fixture'];
+    for (const name of [...temporary, 'pins-tracked', 'pins-123ab', 'data']) {
+      fs.mkdirSync(path.join(root, name));
+      fs.writeFileSync(path.join(root, name, 'file'), 'fixture');
+    }
+    let statusCalls = 0;
+    const calls = [];
+    const runGit = async (_cwd, args) => {
+      const cmd = args.includes('commit') ? 'commit' : args[0];
+      calls.push(cmd);
+      let out = '';
+      if (cmd === 'status') out = statusCalls++ === 0
+        ? records(...temporary.map(name => `?? ${name}/file`), '?? pins-tracked/file', ' M src/main.mjs')
+        : records(' M src/main.mjs');
+      if (cmd === 'ls-files' || cmd === 'ls-tree') out = Buffer.alloc(0);
+      if (cmd === 'write-tree') out = tree;
+      if (cmd === 'diff') out = records(...raw('src/main.mjs'));
+      if (cmd === 'cat-file') out = Buffer.from('safe');
+      return { code: 0, out, err: '' };
+    };
+    assert.equal(await commitAll(root, 'fixture', { scope: ['src'], runGit }), true);
+    for (const name of temporary) assert.equal(fs.existsSync(path.join(root, name)), false);
+    for (const name of ['pins-tracked', 'pins-123ab', 'data']) assert.equal(fs.existsSync(path.join(root, name)), true);
+    assert.equal(calls.at(-1), 'commit');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('commitAll giữ thư mục tạm có tệp đã theo dõi hoặc thông tin đăng nhập', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-guard-test-'));
+  try {
+    for (const [name, file] of [['pins-abc123', 'tracked'], ['.tmp-secret', 'auth.json'], ['.tmp-key', 'key.pem'], ['.tmp-token', 'token']]) {
+      fs.mkdirSync(path.join(root, name));
+      fs.writeFileSync(path.join(root, name, file), 'fixture');
+      const runGit = async (_cwd, args) => {
+        if (args[0] === 'status') return { code: 0, out: records(`?? ${name}/${file}`) };
+        if (args[0] === 'ls-files') return { code: 0, out: args.at(-1) === 'pins-abc123' ? records('pins-abc123/tracked') : Buffer.alloc(0) };
+        if (args[0] === 'ls-tree') return { code: 0, out: Buffer.alloc(0) };
+        throw new Error('Không được stage');
+      };
+      await assert.rejects(commitAll(root, 'fixture', { scope: ['src'], runGit }), /bị chặn/);
+      assert.equal(fs.existsSync(path.join(root, name, file)), true);
+    }
+    assert.equal(fs.existsSync(path.join(root, 'pins-abc123', 'tracked')), true);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

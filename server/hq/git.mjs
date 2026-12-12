@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CommitGuardError, commitGit, guardCommitMessage, guardCommitStatus, guardStagedCommit } from './accounts-guard.mjs';
+import { CommitGuardError, commitGit, commitStatusRecords, guardCommitMessage, guardCommitStatus, guardStagedCommit, safeTemporaryFile } from './accounts-guard.mjs';
 
 export const INTEGRATION = 'hq/integration';
 const sharedDependencies = ['node_modules', 'vendor', '.venv', 'bower_components'];
@@ -211,15 +211,61 @@ export async function gitDirOf(dir, { platform = process.platform, runGit = git 
   return r.code === 0 ? normalizeGitPath(stripGitEol(r.out), platform) : '';
 }
 
+const temporaryRoot = /^(?:TemporaryDirectory\.[A-Za-z0-9]+|office-[A-Za-z]-[^/]{6}|pins-[^/]{6}|accounts-engine-[^/]+|\.tmp-.+)$/u;
+
+async function safeTemporaryTree(root, relative) {
+  const full = path.join(root, relative);
+  const stat = await fs.promises.lstat(full);
+  if (stat.isSymbolicLink()) return false;
+  if (stat.isDirectory()) {
+    if (!safeTemporaryFile(relative, Buffer.alloc(0))) return false;
+    for (const name of await fs.promises.readdir(full)) {
+      if (!await safeTemporaryTree(root, relative + '/' + name)) return false;
+    }
+    return true;
+  }
+  return stat.isFile() && safeTemporaryFile(relative, await fs.promises.readFile(full));
+}
+
+async function cleanTemporaryRoots(dir, status, run) {
+  commitStatusRecords(status); // Không xóa gì nếu status không thể giải mã an toàn.
+  const names = await fs.promises.readdir(dir).catch(error => {
+    // Các bộ giả lập Git có thể dùng đường dẫn fixture không tồn tại.
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  const candidates = names.filter(name => temporaryRoot.test(name));
+  const removed = [];
+  for (const name of candidates) {
+    // Một tệp đã stage hoặc nằm trong HEAD cũng làm toàn bộ thư mục được giữ lại.
+    const indexed = await run(['ls-files', '-z', '--', name], { encoding: 'buffer' });
+    const committed = await run(['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', name], { encoding: 'buffer' });
+    if (!Buffer.isBuffer(indexed) || !Buffer.isBuffer(committed)) throw new CommitGuardError('Không thể xác minh an toàn các thay đổi trước commit tự động.');
+    if (indexed.length || committed.length) continue;
+    if (!await safeTemporaryTree(dir, name)) continue;
+    await fs.promises.rm(path.join(dir, name), { recursive: true, force: true });
+    removed.push(name);
+  }
+  if (removed.length) console.info('Đã dọn tệp tạm trước commit:', removed.join(', '));
+  return removed.length > 0;
+}
+
 /** Commit mọi thay đổi hợp lệ trong worktree. Trả về true nếu có commit mới. */
 export function commitAll(dir, message, { scope, runGit = git } = {}) {
   return locked(dir, async () => {
     const run = (args, options) => commitGit(runGit, dir, args, options);
-    const status = await run([
+    const statusArgs = [
       'status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=none',
-    ], { encoding: 'buffer' });
-    if (!guardCommitStatus(status, scope)) return false;
+    ];
+    let status = await run(statusArgs, { encoding: 'buffer' });
     guardCommitMessage(message);
+    try {
+      if (await cleanTemporaryRoots(dir, status, run)) status = await run(statusArgs, { encoding: 'buffer' });
+    } catch (error) {
+      if (error instanceof CommitGuardError) throw error;
+      throw new CommitGuardError('Không thể xác minh an toàn các thay đổi trước commit tự động.');
+    }
+    if (!guardCommitStatus(status, scope)) return false;
 
     let tmp;
     try {
