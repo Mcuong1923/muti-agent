@@ -11,6 +11,7 @@ import { lookupPage } from './lookups.js';
 import { BRAND_SRC, roleMark, teamMark } from './marks.js';
 import { usageText, usageGroups } from './ui.js';
 import { bindMetrics, ciOptions } from './metrics-ui.js';
+import { mountAccounts } from './accounts.js';
 
 let tab = '', openTicket = null, ticketRequest = 0, returnToDesk = '';
 
@@ -533,10 +534,11 @@ const runs = {
 };
 
 // ================= Cài đặt =================
+let unmountAccounts = () => {};
 const settings = {
   build() {
     const s = S.settings;
-    return `<h1>Cài đặt</h1><p class="sub">Thiết lập quy trình làm việc của đội agent.</p><div class="card settings"><h2>Điều phối</h2>
+    return `<h1>Cài đặt</h1><p class="sub">Thiết lập quy trình làm việc của đội agent.</p><section class="card accounts-card" id="accounts-settings"></section><div class="card settings"><h2>Điều phối</h2>
     <label class="inline"><input type="checkbox" id="s-auto" ${s.autoRun ? 'checked' : ''}> Tự chạy ticket (tắt để tạm dừng cả đội)</label><br>
     <label class="inline"><input type="checkbox" id="s-review" ${s.requireReview !== false ? 'checked' : ''}> Yêu cầu reviewer hoặc trưởng nhóm duyệt ticket có thay đổi code</label><br>
     <label class="inline"><input type="checkbox" id="s-merge" ${s.autoMerge !== false ? 'checked' : ''}> Tự gộp ticket đã duyệt vào ${esc(S.integration)}</label>
@@ -565,6 +567,7 @@ const settings = {
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="primary" id="s-save">Lưu cài đặt</button></div></div>`;
   },
   bind() {
+    unmountAccounts = mountAccounts($('#accounts-settings'));
     $('#s-save').onclick = act(async () => {
       const bins = {}; for (const i of document.querySelectorAll('[data-bin]')) if (i.value.trim()) bins[i.dataset.bin] = i.value.trim();
       const gemini = { apiKey: $('#g-key').value, mode: $('#g-mode').value, textModel: $('#g-text').value, imageModel: $('#g-image').value };
@@ -588,6 +591,7 @@ const settings = {
     });
   },
   update() {},
+  leave() { unmountAccounts(); },
 };
 
 const lookups = lookupPage(update);

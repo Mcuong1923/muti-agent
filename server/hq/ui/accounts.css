@@ -1,0 +1,16 @@
+.accounts-card { margin-top: 16px; }
+.account-title, .account-head, .account-window-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.account-title > label { margin: 0; min-width: 130px; }
+.account-add { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.account-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 12px; margin-top: 12px; }
+.account-item { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
+.account-item h3 { margin: 0; }
+.account-state, .account-window small { color: var(--dim); font-size: 12px; }
+.account-windows { display: grid; gap: 8px; margin: 14px 0; }
+.account-window-head { font-size: 13px; }
+.account-window progress { display: block; width: 100%; height: 7px; accent-color: var(--accent); }
+.account-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.account-controls label:not(.inline) { flex: 1 1 120px; margin: 0; }
+.account-controls .inline { flex: 1 1 100%; }
+@media (max-width: 480px) { .account-title { flex-wrap: wrap; } .account-title > label { width: 100%; } }
+
