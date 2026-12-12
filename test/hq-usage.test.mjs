@@ -51,17 +51,29 @@ test('Engine lưu frame cuối, nhãn lượt và đúng một cảnh báo trên
   const dir = process.cwd();
   const repo = path.join(dir, 'repo');
   fs.mkdirSync(repo);
-  const fake = path.join(dir, 'codex-fixture');
+  const fake = path.join(dir, 'codex-fixture.cjs');
   const raw = { input_tokens: 100000, cached_input_tokens: 2000, output_tokens: 17 };
   const terminal = JSON.stringify({ type: 'turn.completed', usage: raw });
-  fs.writeFileSync(fake, `#!/bin/sh
-cat >/dev/null
-echo '{"type":"turn.completed","usage":{"input_tokens":150000}}'
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"Xong"}}'
-printf '%s' '${terminal}'
-`, { mode: 0o700 });
+  fs.writeFileSync(fake, `#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+if (process.argv[2] === 'models') process.exit(0);
+const cwd = fs.realpathSync('.');
+const root = process.env.FAKE_HQ_ROOT;
+const rel = root && path.relative(fs.realpathSync(root), cwd);
+if (!rel || rel.split(path.sep)[0] === '..' || path.isAbsolute(rel) || !/^T-\\d+$/.test(process.env.HQ_TICKET || '')) {
+  process.exit(1);
+}
+process.stdin.resume();
+process.stdin.on('end', () => {
+  console.log(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 150000 } }));
+  console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Xong' } }));
+  process.stdout.write(${JSON.stringify(terminal)});
+});
+`, { mode: 0o755 });
   const { store, engine } = createHq({ dataDir: dir, port: 0, isLoopback: () => true });
-  Object.assign(store.db.settings, { autoRun: false, bins: { codex: fake } });
+  Object.assign(store.db.settings, { autoRun: false, bins: { codex: fake, agy: fake, claude: fake } });
   store.db.projects.push({ id: 'p', name: 'Fixture', repoPath: repo, workMode: 'direct' });
   const agent = store.agent('codex');
   agent.model = 'fixture-model';
@@ -72,7 +84,7 @@ printf '%s' '${terminal}'
     for (let i = 0; i < 200 && (ticket.status !== 'done' || ticket.lock); i++) await delay(25);
     assert.equal(ticket.status, 'done');
     store.flush();
-    const [run] = JSON.parse(fs.readFileSync(path.join(dir, 'hq/db.json'))).runs;
+    const [run] = JSON.parse(fs.readFileSync(path.join(dir, 'hq', 'db.json'))).runs;
     assert.deepEqual([run.kind, run.model, run.role, run.intent], ['codex', agent.model, agent.role, 'message']);
     assert.deepEqual(run.usage, { raw, status: 'complete', I: 100000, C: 2000, W: 0, U: 98000, O: 17 });
     assert.equal(ticket.notes.filter(n => n.kind === 'warning' && n.text.includes(run.id)).length, 1);

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -10,14 +9,26 @@ import { isolateHqTests } from './fake-agent.mjs';
 isolateHqTests();
 
 test('Một chỗ trống: việc ưu tiên 10 chạy trước việc thường đã xếp hàng', async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-priority-'));
-  const repo = path.join(dir, 'repo'), fake = path.join(dir, 'fake');
+  const dir = fs.mkdtempSync(path.resolve('hq-priority-'));
+  const repo = path.join(dir, 'repo'), fake = path.join(dir, 'fake.cjs');
   fs.mkdirSync(repo);
-  fs.writeFileSync(fake, `#!/bin/sh
-cat >/dev/null
-echo "$HQ_TICKET" >> order
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"Đã xong"}}'
-`, { mode: 0o700 });
+  fs.writeFileSync(fake, `#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+if (process.argv[2] === 'models') process.exit(0);
+const cwd = fs.realpathSync('.');
+const root = process.env.FAKE_HQ_ROOT;
+const rel = root && path.relative(fs.realpathSync(root), cwd);
+if (!rel || rel.split(path.sep)[0] === '..' || path.isAbsolute(rel) || !/^T-\\d+$/.test(process.env.HQ_TICKET || '')) {
+  process.exit(1);
+}
+process.stdin.resume();
+process.stdin.on('end', () => {
+  fs.appendFileSync('order', \`\${process.env.HQ_TICKET}\\n\`);
+  console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Đã xong' } }));
+});
+`, { mode: 0o755 });
   const { engine, store } = createHq({ dataDir: dir, port: 0, isLoopback: () => true });
   Object.assign(store.db.settings, { autoRun: false, maxConcurrent: 1, bins: { codex: fake, agy: fake, claude: fake } });
   t.after(() => { store.db.settings.autoRun = false; store.flush(); fs.rmSync(dir, { recursive: true, force: true }); });
