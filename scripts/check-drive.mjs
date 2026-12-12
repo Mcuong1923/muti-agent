@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createDriveBridge } from '../server/hq/drive.mjs';
 import { createStore } from '../server/hq/store.mjs';
@@ -25,6 +25,8 @@ export function parseArgs(args) {
 
 function existingRoot(value) {
   if (typeof value !== 'string' || !path.isAbsolute(value) || value.includes('\0')) throw new Error('Cần đường dẫn tuyệt đối');
+  // Bỏ dấu phân cách cuối để lstat không theo liên kết thư mục trên POSIX.
+  if (fs.lstatSync(path.resolve(value)).isSymbolicLink()) throw new Error('Không dùng gốc Drive là liên kết tượng trưng');
   // realpath lấy đúng cách viết NFC/NFD của volume, không tự sửa hoặc chọn tài khoản.
   const root = fs.realpathSync(value);
   if (!fs.statSync(root).isDirectory() || path.basename(root).normalize('NFC') !== 'Hypexus-Bridge') {
@@ -63,7 +65,7 @@ export async function checkDrive(value) {
   };
   try {
     const root = existingRoot(value);
-    const projectId = 'smoke-' + randomUUID();
+    const projectId = 'smoke-' + randomBytes(12).toString('hex');
     const target = path.join(root, projectId);
     // Tạo độc quyền trước khi bridge ghi; không bao giờ tái sử dụng project đã có.
     fs.mkdirSync(target);
@@ -82,7 +84,7 @@ export async function checkDrive(value) {
     const unsafe = ['Văn bản tổng hợp an toàn', secret, runPass, 'API_KEY=khong-duoc-xuat',
       '```js', 'const privateExample = 42;', '```', 'SELECT email FROM smoke_people', 'node_modules/no-export'].join('\n');
     Object.assign(db.settings, { autoRun: false, autoMerge: false, ctoAgentId: 'smoke-cto',
-      gemini: { apiKey: secret }, driveBridge: { enabled: true, path: root } });
+      gemini: { apiKey: secret }, driveBridge: { enabled: true, path: root, projectIds: [projectId] } });
     db.projects.push({ id: projectId, name: 'Kiểm cầu nối tiếng Việt', objective: unsafe, requirements: 'Chỉ Markdown tổng hợp' });
     db.agents.push({ id: 'smoke-cto', role: 'cto', enabled: true });
     db.runs.push({ id: 'smoke-run', pass: runPass });

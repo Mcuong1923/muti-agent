@@ -69,13 +69,15 @@ for (const form of ['NFC', 'NFD']) {
     const report = await checkDrive(root);
     removeOwnStore(t, report);
     assert.equal(report.error, undefined);
-    assert.match(report.projectId, /^smoke-[a-f0-9-]{36}$/);
+    assert.match(report.projectId, /^smoke-[a-f0-9]{24}$/);
+    assert.ok(report.projectId.length <= 32);
     assert.equal(report.mode, 'local-mirror');
     assert.equal(report.cloud.verified, false);
     assert.match(report.cloud.reason, /chưa xác nhận/);
     assert.ok(!report.temporaryStore.startsWith(root + path.sep));
     const db = JSON.parse(fs.readFileSync(path.join(report.temporaryStore, 'db.json'), 'utf8'));
     assert.equal(db.settings.driveBridge.enabled, false);
+    assert.deepEqual(db.settings.driveBridge.projectIds, [report.projectId]);
     assert.equal(db.settings.autoRun, false);
     assert.equal(db.projects.length, 1);
     assert.equal(db.projects[0].id, report.projectId);
@@ -130,6 +132,29 @@ test('từ chối đường dẫn thiếu, thư mục thường và thư mục t
   }
   assert.deepEqual(fs.readdirSync(inRepo), []);
   assert.deepEqual(fs.readdirSync(tmp), before);
+});
+
+test('từ chối gốc symlink cả khi có dấu phân cách cuối trước khi tạo project hoặc store', async (t) => {
+  const { tmp, root } = fixture(t);
+  const aliasParent = path.join(tmp, 'Liên kết có khoảng trắng');
+  fs.mkdirSync(aliasParent);
+  const alias = path.join(aliasParent, 'Hypexus-Bridge');
+  fs.symlinkSync(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const sentinel = Buffer.from('Giữ nguyên dữ liệu trong đích liên kết\n');
+  fs.writeFileSync(path.join(root, 'giu-nguyen.md'), sentinel);
+  const temporaryBefore = fs.readdirSync(os.tmpdir()).sort();
+  for (const input of [alias, alias + path.sep, alias + path.sep + '.']) {
+    const report = await checkDrive(input);
+    assert.equal(report.ok, false);
+    assert.equal(report.projectId, null);
+    assert.equal(report.temporaryStore, undefined);
+    assert.deepEqual(report.files, []);
+    assert.ok(report.error);
+  }
+  assert.deepEqual(fs.readdirSync(root), ['giu-nguyen.md']);
+  assert.deepEqual(fs.readFileSync(path.join(root, 'giu-nguyen.md')), sentinel);
+  assert.ok(fs.lstatSync(alias).isSymbolicLink());
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).sort(), temporaryBefore);
 });
 
 test('CLI xuất đúng một JSON, exit code phản ánh các bước; không có path không tạo dữ liệu', (t) => {
