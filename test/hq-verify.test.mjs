@@ -5,9 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isolateHqTests } from './fake-agent.mjs';
+import { fakeNpmEnv, isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
-isolateHqTests();
+isolateHqFixtures();
 
 async function until(check) {
   for (let i = 0; i < 600; i++) {
@@ -20,38 +20,37 @@ async function until(check) {
 test('hq verify giữ khóa qua build, E2E và đến khi writer thoát, writer dự án khác thử lại được', async () => {
   // Nạp engine sau khi cô lập TMPDIR để khóa máy của fixture nằm trong thư mục tạm.
   const { createHq } = await import('../server/hq/api.mjs');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'verify hq-'));
   const portServer = http.createServer((req, res) => hq.handle(req, res, new URL(req.url, 'http://localhost')));
   await new Promise((resolve, reject) => portServer.once('error', reject).listen(0, '127.0.0.1', resolve));
   const hq = createHq({ dataDir: path.join(root, 'data'), port: portServer.address().port, isLoopback: () => true });
   const { engine, store } = hq;
   const a = path.join(root, 'a'), b = path.join(root, 'b');
-  const fake = path.join(root, 'agent');
   const open = (dir, name) => fs.writeFileSync(path.join(dir, name), '');
   const seen = (dir, name) => fs.existsSync(path.join(dir, name));
-  fs.writeFileSync(path.join(root, 'npm'), `#!/bin/sh
-set -eu
-echo "$* $OFFICE_DIST_DIR $E2E_OUT" >> commands
-if [ "$2" = build ]; then phase=build; else phase=e2e; fi
-touch "$phase.started"
-while [ ! -f "$phase.release" ]; do sleep .05; done
-`, { mode: 0o700 });
-  fs.writeFileSync(fake, `#!/bin/sh
-set -eu
-case "$PWD" in "$FAKE_HQ_ROOT"/*) ;; *) exit 1 ;; esac
-cat >/dev/null
-export PATH="${root}:$PATH"
-if [ -f owner ]; then
-  hq verify e2e
-  touch verified
-  while [ ! -f exit.release ]; do sleep .05; done
-else
-  touch ready
-  while [ ! -f retry ]; do sleep .05; done
-  hq verify build
-fi
-hq done 'Đã xác minh'
-`, { mode: 0o700 });
+  const { PATH } = fakeNpmEnv(root, `
+    const { OFFICE_DIST_DIR, E2E_OUT } = process.env;
+    const args = process.argv.slice(2);
+    fs.appendFileSync('commands', [...args, OFFICE_DIST_DIR, E2E_OUT].join(' ') + '\\n');
+    const phase = args[1] === 'build' ? 'build' : 'e2e';
+    fs.writeFileSync(phase + '.started', '');
+    await waitForFile(phase + '.release');
+  `);
+  const fake = writeAgent(root, 'agent', `
+    await readPrompt();
+    delete process.env.npm_execpath;
+    process.env.PATH = ${JSON.stringify(PATH)};
+    if (fs.existsSync('owner')) {
+      hq('verify', 'e2e');
+      fs.writeFileSync('verified', '');
+      await waitForFile('exit.release');
+    } else {
+      fs.writeFileSync('ready', '');
+      await waitForFile('retry');
+      hq('verify', 'build');
+    }
+    hq('done', 'Đã xác minh');
+  `);
   try {
     for (const [id, repoPath] of [['a', a], ['b', b]]) {
       fs.mkdirSync(repoPath);

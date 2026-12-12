@@ -10,9 +10,9 @@ import { DEPARTMENTS, ROLES, canAssign, chooseCoordinator, defaultPerms } from '
 import { buildCommand, cliVersion, parseAgyModels } from '../server/hq/adapters.mjs';
 import { buildPrompt } from '../server/hq/prompt.mjs';
 import { initRepo } from '../server/hq/git.mjs';
-import { isolateHqTests } from './fake-agent.mjs';
+import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
-isolateHqTests();
+isolateHqFixtures();
 
 function fixture(t, previous) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hypexus-test-'));
@@ -21,7 +21,10 @@ function fixture(t, previous) {
     fs.writeFileSync(path.join(dir, 'hq/db.json'), JSON.stringify(previous));
   }
   const hq = createHq({ dataDir: dir, port: 0, isLoopback: () => true });
-  if (!previous) hq.store.db.settings.bins = { codex: '/usr/bin/false', agy: '/usr/bin/false', claude: '/usr/bin/false' };
+  if (!previous) {
+    const disabled = writeAgent(dir, 'disabled', 'process.exitCode = 1;');
+    hq.store.db.settings.bins = { codex: disabled, agy: disabled, claude: disabled };
+  }
   hq.store.db.settings.autoRun = false;
   t.after(async () => {
     hq.store.db.settings.autoRun = false;
@@ -132,18 +135,33 @@ test('Quyền dự án, quan hệ báo cáo và vai trò chỉ rà soát đượ
   }
 });
 
-test('Lượt đang chuẩn bị worktree chiếm chỗ trong giới hạn chạy đồng thời', { timeout: 12000 }, async (t) => {
+test('Lượt đang chuẩn bị worktree chiếm chỗ trong giới hạn chạy đồng thời', { timeout: 40000 }, async (t) => {
   const { store, engine, dir } = fixture(t);
   const repo = path.join(dir, 'repo');
-  const fake = path.join(dir, 'agent');
+  const parallel = path.join(dir, 'parallel');
+  const release = path.join(dir, 'release');
+  const until = async (check) => {
+    for (let i = 0; i < 500 && !check(); i++) await delay(30);
+    assert.ok(check(), 'Quá hạn chờ lượt worktree');
+  };
   await initRepo(repo);
-  fs.writeFileSync(fake, '#!/bin/sh\ncat >/dev/null\nsleep 0.3\nprintf \'%s\\n\' \'{"type":"item.completed","item":{"type":"agent_message","text":"Đã hoàn tất lượt trong worktree."}}\' \'{"type":"turn.completed"}\'\n', { mode: 0o700 });
+  const fake = writeAgent(dir, 'agent', `
+    await readPrompt();
+    if (fs.existsSync(${JSON.stringify(parallel)})) {
+      await waitForFile(${JSON.stringify(release)});
+    } else {
+      await delay(300);
+    }
+    emit({ type: 'item.completed', item: { type: 'agent_message', text: 'Đã hoàn tất lượt trong worktree.' } });
+    emit({ type: 'turn.completed' });
+  `);
   store.db.projects.push({ id: 'app', name: 'App', repoPath: repo, baseBranch: 'main' });
   Object.assign(store.db.settings, { bins: { codex: fake }, maxConcurrent: 1 });
   for (let i = 0; i < 3; i++) engine.createTicket({ projectId: 'app', assignee: 'codex', title: 'Việc ' + i });
   store.db.settings.autoRun = true;
   engine.kick();
-  for (let i = 0; i < 180 && store.db.tickets.some((ticket) => ticket.lock || ticket.status !== 'done'); i++) await delay(30);
+  const finished = (tickets) => tickets.every((ticket) => !ticket.lock && ticket.status === 'done');
+  await until(() => finished(store.db.tickets));
   const runs = store.db.runs;
   assert.equal(runs.length, 3);
   assert.ok(runs.every((run) => run.status === 'ok'));
@@ -151,9 +169,13 @@ test('Lượt đang chuẩn bị worktree chiếm chỗ trong giới hạn chạ
 
   store.db.settings.maxConcurrent = 2;
   store.db.agents.push({ ...store.agent('codex'), id: 'backend', role: 'backend' });
+  fs.writeFileSync(parallel, '');
   const newTickets = ['codex', 'codex', 'backend'].map((assignee) =>
     engine.createTicket({ projectId: 'app', assignee, title: 'Việc song song' }));
-  for (let i = 0; i < 180 && newTickets.some((ticket) => ticket.lock || ticket.status !== 'done'); i++) await delay(30);
+  // Chờ cả hai agent vào lượt để phép thử giao nhau không phụ thuộc tốc độ Git.
+  await until(() => newTickets[0].lock && newTickets[2].lock && engine.live.has(newTickets[0].lock) && engine.live.has(newTickets[2].lock));
+  fs.writeFileSync(release, '');
+  await until(() => finished(newTickets));
   const [first, second] = store.db.runs.slice(3).filter((run) => run.agentId === 'codex');
   const backend = store.db.runs.find((run) => run.agentId === 'backend');
   assert.ok(first && second && backend);
@@ -308,8 +330,15 @@ test('Dự án làm trực tiếp: agent sửa thẳng thư mục, không git, k
   fs.mkdirSync(folder);
   fs.writeFileSync(path.join(folder, 'index.html'), '<h1>cũ</h1>');
   // agent giả: đọc lời dặn, tạo đúng file được giao ngay trong thư mục làm việc rồi báo xong
-  const fake = path.join(dir, 'fake-agent');
-  fs.writeFileSync(fake, '#!/bin/sh\ncase "$PWD" in "$FAKE_HQ_ROOT"/*) ;; *) exit 1 ;; esac\n[ -n "$HQ_TICKET" ] || exit 1\ninput=$(cat)\nname=$(printf "%s" "$input" | grep -o "Tạo [a-z]*\\.txt" | head -1 | cut -d" " -f2)\nsleep 0.3\necho "$HQ_TICKET" > "$name"\nprintf "%s\\n" \'{"type":"item.completed","item":{"type":"agent_message","text":"Đã ghi tệp được giao."}}\' \'{"type":"turn.completed"}\'\n', { mode: 0o755 });
+  const fake = writeAgent(dir, 'fake-agent', `
+    const input = await readPrompt();
+    const name = /Tạo ([a-z]+\\.txt)/.exec(input)?.[1];
+    if (!name) throw new Error('Thiếu tên tệp được giao');
+    await delay(300);
+    fs.writeFileSync(name, ticket + '\\n');
+    emit({ type: 'item.completed', item: { type: 'agent_message', text: 'Đã ghi tệp được giao.' } });
+    emit({ type: 'turn.completed' });
+  `);
   Object.assign(store.db.settings, { bins: { codex: fake }, maxConcurrent: 3 });
   store.db.agents.push({ ...store.agent('codex'), id: 'codex2', name: 'Codex 2' });
   const { project } = await kit('projects', { name: 'Thử trực tiếp', repoPath: folder, workMode: 'direct' });
@@ -341,8 +370,13 @@ test('Hết hạn mức của CLI: không chạy lại ngay, ticket dừng và C
   const kit = (route, data) => command(hq, '/hq/api/' + route, data);
   const folder = path.join(dir, 'quota');
   fs.mkdirSync(folder);
-  const fake = path.join(dir, 'fake-quota');
-  fs.writeFileSync(fake, '#!/bin/sh\ncat >/dev/null\necho "You\'ve hit your 5-hour limit · resets 10am" >&2\nprintf "%s\\n" \'{"type":"result","is_error":true,"result":"You\\u0027ve hit your 5-hour limit · resets 10am"}\'\nexit 1\n', { mode: 0o755 });
+  const fake = writeAgent(dir, 'fake-quota', `
+    await readPrompt();
+    const message = "You've hit your 5-hour limit · resets 10am";
+    console.error(message);
+    emit({ type: 'result', is_error: true, result: message });
+    process.exitCode = 1;
+  `);
   Object.assign(store.db.settings, { bins: { codex: fake } });
   const { project } = await kit('projects', { name: 'Quota', repoPath: folder, workMode: 'direct' });
   const { ticket } = await kit('command', { projectId: project.id, to: 'codex', title: 'Việc thử', body: 'x' });
