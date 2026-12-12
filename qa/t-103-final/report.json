@@ -1,0 +1,340 @@
+{
+  "ticket": "T-164",
+  "agent": "gpt-6-1-sol",
+  "at": "2026-12-12T14:40:27.375092+00:00",
+  "scope": "qa/t-103-final/",
+  "status": "Đã kiểm local; CI đúng SHA chưa đủ, ảnh mới bị sandbox chặn.",
+  "node": "24.22.2",
+  "npm": "11.19.1",
+  "environment": {
+    "TMPDIR": "/Users/mcuong1910/testcode/multi-agent/hq/data/hq/worktrees/t-164/hq/.tmp-verify-164-r307",
+    "GIT_CEILING_DIRECTORIES": "/Users/mcuong1910/testcode/multi-agent/hq/data/hq/worktrees/t-164/hq/.tmp-verify-164-r307",
+    "NO_PROXY": "localhost,127.0.0.1,::1",
+    "no_proxy": "localhost,127.0.0.1,::1",
+    "TURBOPACK": "unset",
+    "CLANG_MODULE_CACHE_PATH": "/Users/mcuong1910/testcode/multi-agent/hq/data/hq/worktrees/t-164/hq/.tmp-verify-164-r307/clang-cache",
+    "SWIFT_MODULECACHE_PATH": "/Users/mcuong1910/testcode/multi-agent/hq/data/hq/worktrees/t-164/hq/.tmp-verify-164-r307/swift-cache"
+  },
+  "verifiedSnapshot": {
+    "sha": "82475ff4dc5d85932a2e5cbb97a51e3c4e2f37b3",
+    "truncated": false,
+    "localCount": 858,
+    "remoteBlobCount": 858,
+    "comparedCount": 858,
+    "matchingCount": 858,
+    "mismatches": [],
+    "localOnly": [],
+    "remoteOnly": []
+  },
+  "sourceIntegrity": {
+    "beforeCount": 858,
+    "afterCount": 858,
+    "changed": []
+  },
+  "accept": {
+    "unit-tests-cache-isolated": {
+      "command": "node --test test/*.test.mjs tests/unit/*.test.mjs",
+      "exitCode": 0,
+      "seconds": 20.707,
+      "log": "qa/t-103-final/unit-tests-cache-isolated.log"
+    },
+    "eslint-final": {
+      "command": "npx eslint .",
+      "exitCode": 0,
+      "seconds": 9.515,
+      "log": "qa/t-103-final/eslint-final.log"
+    },
+    "module-map": {
+      "command": "node scripts/module-map.mjs --check",
+      "exitCode": 0,
+      "seconds": 0.067,
+      "log": "qa/t-103-final/module-map.log"
+    },
+    "regressions-t161": {
+      "command": "node --test test/hq-pool.test.mjs test/hq-routing.test.mjs test/hq-v2-flow.test.mjs",
+      "exitCode": 0,
+      "seconds": 2.827,
+      "log": "qa/t-103-final/regressions-t161.log"
+    },
+    "build": {
+      "command": "OFFICE_DIST_DIR=.next-verify npm run build -- --webpack",
+      "exitCode": 0,
+      "seconds": 16.17,
+      "log": "qa/t-103-final/build.log"
+    },
+    "simulation": {
+      "command": "node scripts/hq-simulate.mjs",
+      "exitCode": 0,
+      "seconds": 4.501,
+      "log": "qa/t-103-final/simulation.log"
+    },
+    "simulation-repeat": {
+      "command": "node scripts/hq-simulate.mjs",
+      "exitCode": 0,
+      "seconds": 4.423,
+      "log": "qa/t-103-final/simulation-repeat.log"
+    }
+  },
+  "unit": {
+    "tests": 556,
+    "pass": 555,
+    "fail": 0,
+    "skip": 1,
+    "skipReason": "Windows native process cleanup không chạy trên macOS"
+  },
+  "initialUnitFailure": {
+    "test": "the menu bar app type-checks",
+    "cause": "Cache Cocoa ngoài sandbox bị EPERM",
+    "resolution": "Chuyển cache Clang/Swift vào TMP riêng rồi chạy lại đầy đủ; không sửa nguồn."
+  },
+  "t161": {
+    "freshTests": 19,
+    "freshPass": 19,
+    "regressions": [
+      "Burst chia ui-first/ui-second, bỏ qua vé còn chờ phụ thuộc.",
+      "Peer cùng priority chạy trước work mới; priority cao hơn vẫn chạy trước peer."
+    ],
+    "controls": [
+      "Gate đang nạp không mất ghế peer.",
+      "Peer đợi người bận không giữ ghế rảnh vô hạn.",
+      "Giữ direct, work stealing 5 phút, chuyển 429 và gate/review flow."
+    ],
+    "redBeforeEvidence": "Nhật ký T-161 xác nhận 2 test đỏ trước sửa; lượt này chỉ chạy engine mới, không sửa nguồn để tái hiện bản cũ."
+  },
+  "simulation": "qa/t-103-final/simulation-comparison.json",
+  "engineComparison": {
+    "evidence": "qa/t-103-final/engine-semantics.log",
+    "rejects": "Reviewer reject và gate fail đều tăng ticket.rejects; computeMetrics đếm vé duy nhất rejects > 0.",
+    "scheduling": "poolAssignee tránh ghế đã có vé ready; tick sort priority rồi peer rồi createdAt, choosePeer đồng bộ sau nạp gate."
+  },
+  "ui": "qa/t-103-final/ui-provenance.json",
+  "ci": {
+    "conclusion": "",
+    "createdAt": "2026-12-12T14:37:07Z",
+    "databaseId": 48986456216,
+    "headBranch": "hq/integration",
+    "headSha": "8f7bac508d8baedb79188d1a05c474bf520a122d",
+    "status": "in_progress",
+    "updatedAt": "2026-12-12T14:37:21Z",
+    "url": "https://github.com/Mcuong1923/muti-agent/actions/runs/48986456216",
+    "jobs": [
+      {
+        "name": "ubuntu-latest / HQ minimum Node 20.9.0",
+        "status": "completed",
+        "conclusion": "success",
+        "startedAt": "2026-12-12T14:37:16Z",
+        "completedAt": "2026-12-12T14:37:48Z"
+      },
+      {
+        "name": "windows-latest / Node 20.x (tests, HQ smoke, build)",
+        "status": "in_progress",
+        "conclusion": "",
+        "startedAt": "2026-12-12T14:37:16Z",
+        "completedAt": "0001-01-01T00:00:00Z"
+      },
+      {
+        "name": "ubuntu-latest / Node 22.x (tests, HQ smoke, build)",
+        "status": "in_progress",
+        "conclusion": "",
+        "startedAt": "2026-12-12T14:37:15Z",
+        "completedAt": "0001-01-01T00:00:00Z"
+      },
+      {
+        "name": "macos-latest / HQ minimum Node 20.9.0",
+        "status": "completed",
+        "conclusion": "success",
+        "startedAt": "2026-12-12T14:37:17Z",
+        "completedAt": "2026-12-12T14:38:00Z"
+      },
+      {
+        "name": "macos-latest / Node 24.x (tests, HQ smoke, build)",
+        "status": "in_progress",
+        "conclusion": "",
+        "startedAt": "2026-12-12T14:37:16Z",
+        "completedAt": "0001-01-01T00:00:00Z"
+      },
+      {
+        "name": "windows-latest / HQ minimum Node 20.9.0",
+        "status": "in_progress",
+        "conclusion": "",
+        "startedAt": "2026-12-12T14:37:15Z",
+        "completedAt": "0001-01-01T00:00:00Z"
+      },
+      {
+        "name": "ubuntu-latest / Node 24.x (tests, HQ smoke, build)",
+        "status": "in_progress",
+        "conclusion": "",
+        "startedAt": "2026-12-12T14:37:21Z",
+        "completedAt": "0001-01-01T00:00:00Z"
+      },
+      {
+        "name": "windows-latest / Node 22.x (tests, HQ smoke, build)",
+        "status": "in_progress",
+        "conclusion": "",
+        "startedAt": "2026-12-12T14:37:16Z",
+        "completedAt": "0001-01-01T00:00:00Z"
+      },
+      {
+        "name": "ubuntu-latest / Node 20.x (tests, HQ smoke, build)",
+        "status": "in_progress",
+        "conclusion": "",
+        "startedAt": "2026-12-12T14:37:16Z",
+        "completedAt": "0001-01-01T00:00:00Z"
+      },
+      {
+        "name": "macos-latest / Node 22.x (tests, HQ smoke, build)",
+        "status": "in_progress",
+        "conclusion": "",
+        "startedAt": "2026-12-12T14:37:16Z",
+        "completedAt": "0001-01-01T00:00:00Z"
+      },
+      {
+        "name": "windows-latest / Node 24.x (tests, HQ smoke, build)",
+        "status": "in_progress",
+        "conclusion": "",
+        "startedAt": "2026-12-12T14:37:15Z",
+        "completedAt": "0001-01-01T00:00:00Z"
+      },
+      {
+        "name": "macos-latest / Node 20.x (tests, HQ smoke, build)",
+        "status": "in_progress",
+        "conclusion": "",
+        "startedAt": "2026-12-12T14:37:17Z",
+        "completedAt": "0001-01-01T00:00:00Z"
+      }
+    ],
+    "exactSnapshotRuns": [],
+    "exactSnapshotThreeOSConfirmed": false,
+    "reason": "Chưa có run cho 82475ff4; run mới thuộc mã khác. Không dùng CI fcc1a055 hay run xanh main thay thế."
+  },
+  "latestIntegrationComparison": {
+    "sha": "8f7bac508d8baedb79188d1a05c474bf520a122d",
+    "truncated": false,
+    "comparedCount": 858,
+    "matchingCount": 854,
+    "mismatches": [
+      {
+        "path": "server/hq/api.mjs",
+        "localBlob": "60f80a6aea5736186a2473e8beb2a8cb54d7d46e",
+        "remoteBlob": "05e94caa24a44557a21960b10174d5df8da63209"
+      },
+      {
+        "path": "server/hq/verify.mjs",
+        "localBlob": "b33db91e0533b37b99ccbe13533e2b425dd42ee5",
+        "remoteBlob": "8b3fd6a34fe2c21b12d2100aabee5698fe11a4d6"
+      },
+      {
+        "path": "test/hq-fixture.mjs",
+        "localBlob": "640acb56c719594e70a3ec05607a69d21bf8e5ac",
+        "remoteBlob": "d2d9bfe8a00af8fc4186a4c0722908f67005b523"
+      },
+      {
+        "path": "test/hq-watchdog.test.mjs",
+        "localBlob": "165420221842a47aee9d984ef08fb801da808d25",
+        "remoteBlob": "ba1c3de13198061b2b02cf03066bd183558ca81c"
+      }
+    ],
+    "remoteOnly": [
+      "server/hq/accounts-api.mjs",
+      "test/hq-accounts-api.test.mjs"
+    ],
+    "localOnly": []
+  },
+  "handoff": {
+    "to": "gpt-6-3-astra",
+    "messages": [
+      "M-838",
+      "M-840",
+      "M-841",
+      "M-842"
+    ],
+    "requiredFollowup": "Theo dõi CI đúng phiên bản cần nghiệm thu và đủ 3 OS trước aggregate; latest integration khác snapshot đã kiểm."
+  },
+  "productionChanged": false,
+  "runningServerRestarted": false,
+  "sourceModified": false,
+  "buildDist": ".next-verify",
+  "buildDistRetained": true,
+  "limits": [
+    "Chưa xác nhận CI 3 OS cho đúng 82475ff4.",
+    "Chưa chụp lại Chromium do sandbox và automatic approval rejection.",
+    "Không nghiệm thu KPI tổng: 84 phút, 3.9286/7 ghế, 20% trả lại đều hụt; chỉ review wait 8 phút đạt."
+  ],
+  "artifacts": {
+    "qa/t-103-final/build.log": "7262b69af32a357457aa3b6d1e1b358c29e63d83c9773ee1cb43929f449431bb",
+    "qa/t-103-final/build.result.json": "134cf2365f525e8f4ba701a6f1bfec2ab36fa7a4e6101c3480324fabe0324c0c",
+    "qa/t-103-final/ci-exact-snapshot-runs.log": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "qa/t-103-final/ci-exact-snapshot-runs.result.json": "c070a2ef170bcceb119c495970beb112541176928a690faa46fb5e2d9fe71f74",
+    "qa/t-103-final/ci-prior-failure.log": "1868d6b943fe5fc49fdd307951a20e1384a83df02379fa18e2b2b46494f0d39f",
+    "qa/t-103-final/ci-prior-failure.result.json": "0f21347f81ff3d0aa399d794b5c86c37df5ac856fbfbc31a3f5030f1f2892941",
+    "qa/t-103-final/ci-run-initial.log": "76f063df46f8b752eca8ff20b073c169fa6eeec3d8a4cd962eaac893e517e5f0",
+    "qa/t-103-final/ci-run-initial.result.json": "aa185f965167e1a7e54b7c8f0592ee52d06691c863d6253c168ad9668a21adf7",
+    "qa/t-103-final/ci-run-latest.log": "f6f4e9af67b46c111cfca2d85455d6ffda1c2d69fcf43e51a2278e123d9a9266",
+    "qa/t-103-final/ci-run-latest.result.json": "41fe2f7a9bab367021e9c604f5d09c8c9ddc1c42edb52088814579eb910adf9c",
+    "qa/t-103-final/ci-run-list-final.log": "7ef2bf4cff2692e36d691aae68327cb44ff7beed908286818ceca65b65afca6a",
+    "qa/t-103-final/ci-run-list-final.result.json": "9715a378cf397e3ba8929877b394cf1115c0b63e44d11dc85501bc6b7e9c02da",
+    "qa/t-103-final/ci-run-list-initial.log": "ec5c6c65c6fc655210afd621c110f908429e52ddc130dea14cd9868c72b89ebd",
+    "qa/t-103-final/ci-run-list-initial.result.json": "2c5ee44e8a29c2a0d37583cff5eaed503bb00287702fcec9e6cc04b39443f149",
+    "qa/t-103-final/ci-run-progress.log": "fc5f04a1984ae330f50e8c0d417f9d9a2c0cc2ff1456e10a275bf850caf86d1b",
+    "qa/t-103-final/ci-run-progress.result.json": "4dc9b5328a16852cd495d550234d4632690b9f2271a6c0921a176220a8dbb86e",
+    "qa/t-103-final/ci-status-final.log": "2650aff0491f89d452597dc882fa153e33a7aac0b7aa2a8bccec5c4a3ed00271",
+    "qa/t-103-final/ci-status-final.result.json": "60f2a891dd0447504953690a398f5df0e7515478705fbc33e8facc0ef756bc33",
+    "qa/t-103-final/ci-status-initial.log": "0e0d416e895dc1c02ad2507cc433dae106206aa0b92f0cf9515e1d70adbe7fc5",
+    "qa/t-103-final/ci-status-initial.result.json": "b60ebf23f412b4f055e19c5fea1a4ad540fddb9ba27ae4855ca82b09f445f2a1",
+    "qa/t-103-final/ci-summary.json": "406d5ad4c2d423ed51c7399f9765c0ef5b9cc3b310c1e792d6266aa874babcd5",
+    "qa/t-103-final/compare.py": "9dcebf18060ae8d1f57a812a769fe1c57df56d0d1684c5cc5c92973529f95833",
+    "qa/t-103-final/engine-semantics.log": "52777fd67a6ad27b75f0ebc556e42cae97da97af3f8786dfd62a42c4fd3eeff3",
+    "qa/t-103-final/environment.log": "233fbaf7b498c723bb95f88243cfa76c13328d017e7493397abfe232b2e59f73",
+    "qa/t-103-final/environment.result.json": "dcdaee27b3cca6168941f0ff7d1dcd41fbffe153866ea4dca4a8852c53cad805",
+    "qa/t-103-final/eslint-final.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "qa/t-103-final/eslint-final.result.json": "a091be958ba12604591efaa014813dd496272b3f86e42e300322cc540a920ddc",
+    "qa/t-103-final/eslint.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "qa/t-103-final/eslint.result.json": "7d4a43e861fc652c044e836fefe4739a9926de7b3fc8d89cea606e3f2bb128a3",
+    "qa/t-103-final/inherited-metrics-1440.png": "eaa69a2a2ea6601cefe1d17319a9fa374e8193c78ca9bfc8f6e10a5be76754d3",
+    "qa/t-103-final/inherited-metrics-390.png": "a133cb8a07c4d4ba7e72994a9948002440c1243d4704a3c4e2c348dcbe7e09ad",
+    "qa/t-103-final/integration-branch-final.log": "be8abb946aaefa237f267defcce60878e09faa8ace6dbd1a2fd0c43b69f9b80f",
+    "qa/t-103-final/integration-branch-final.result.json": "80a17127338bfa0127b764817ad2571b4ed39189ae68777afe6cf2aef2987dd7",
+    "qa/t-103-final/integration-branch-initial.log": "db40d1b662e3e86c144c4d9ccaccbb5d53739d7ea90817072cb8dc88bc6016ae",
+    "qa/t-103-final/integration-branch-initial.result.json": "74039083e7b1b42de79daaf4608cdf54d3ea50299d6ca3c8ffe7328ee33393f7",
+    "qa/t-103-final/integration-commit-82475.log": "ed7bab39487a9e4b44c3f34fd3425c0f06e1c701f06bd76080304925c5f01ef8",
+    "qa/t-103-final/integration-commit-82475.result.json": "ffbf0867564a1106a4155a5803d67934c99a20c6ba7d0dc412957937b83683c8",
+    "qa/t-103-final/integration-commit-a16.log": "5b79e47fab61fcc03b5904a7b176dded02bcf547870420c7fe8809e15a9da45d",
+    "qa/t-103-final/integration-commit-a16.result.json": "06bb6cfc32497e7641551de374c653b4fdbb8e059dbfbf6ca567dc969038269a",
+    "qa/t-103-final/integration-comparison-82475.json": "d89d02e2710afa41a0ed6ea1198626dedea8deb62ef9dbf572fc246a541aec9e",
+    "qa/t-103-final/integration-comparison-a16.json": "100b970fc4d1affe02a16aa08041b20e29260c22b13223bd1a1bb96452890b54",
+    "qa/t-103-final/integration-comparison-a834.json": "b5892fe9f0834a06ce49df961def654936c6eda85a5ef02df62d91bdd18050a1",
+    "qa/t-103-final/integration-comparison-latest.json": "a39372c62ff65eea024dd44cd6374397711f6258c1cab20b31d2141aad71f40e",
+    "qa/t-103-final/integration-tree-82475.log": "0bbf8f437a4e56a7d78636dd82e7b88d6dbc1122aa833a5a6374df87e5240a76",
+    "qa/t-103-final/integration-tree-82475.result.json": "b2111b059003826594469fc090f41f63b492c0337594e3696b0fa8dfc48f76ad",
+    "qa/t-103-final/integration-tree-a16.log": "af1a14a33e39ca9d03e8917f482a9db2d91980a1ecf3ab0159a54308929e5e11",
+    "qa/t-103-final/integration-tree-a16.result.json": "8fa358ab31e0176b6e2189e1c1555d474c7aafbbcfe5e757ffe414ad2c29e68f",
+    "qa/t-103-final/integration-tree-a834.log": "f53e30b1f86b046bb5b6c72fe5dd8ad17b5c50700fa79e61686fe7bef00e9276",
+    "qa/t-103-final/integration-tree-a834.result.json": "fc8e7b7dda7ee21d10fb786a65afc65b193ee1a37014e7b89c6f173cdc5c0b71",
+    "qa/t-103-final/integration-tree-latest.log": "3155d985dbf6049cb9d2a1db980c74228c8913f9b094b3e6d832da719176fd96",
+    "qa/t-103-final/integration-tree-latest.result.json": "d81963ca4e4184604300f447653fa5e27e0e145a098b8e445a9835844937685a",
+    "qa/t-103-final/module-map.log": "f22784c7f5e7828452d7f81b04ec57b51d1539bcc168ee7f0eece406223628eb",
+    "qa/t-103-final/module-map.result.json": "ba047f6b61ed5f0076bc574b1a04d20c12586496f9db59360527a7757c31b113",
+    "qa/t-103-final/regressions-t161.log": "8828b5c3cb6c288f08a0de7ac1ac227f751fc17c3459745383b414305cf5abf0",
+    "qa/t-103-final/regressions-t161.result.json": "f81251996cc0ec046a4ca724a1ab2acf24e55ae50bcb01c57f81d9a96cdbf9a8",
+    "qa/t-103-final/report.py": "2c85bd579b144ac098b82f6b1727f6baaa6623268ff0658bb8bf21d1bf64643c",
+    "qa/t-103-final/simulation-comparison.json": "1c3d28c53fa15c665d0cf8e36202df1b09336b967e7dc3dd56c1e907e0f36329",
+    "qa/t-103-final/simulation-repeat.log": "0af4961fd435665aae70c211209cebf2134d14f04224294bb943d2f5494e3f47",
+    "qa/t-103-final/simulation-repeat.result.json": "96367f2a04c09395495a34496bf5f590fe301b921a3b477610c249f2091f12e5",
+    "qa/t-103-final/simulation.log": "0af4961fd435665aae70c211209cebf2134d14f04224294bb943d2f5494e3f47",
+    "qa/t-103-final/simulation.result.json": "ae82f5261c1da3813e309ec551806fd1a375e9105ed98f4c07e3316be730b713",
+    "qa/t-103-final/source-after.json": "75359f9747ddc15fc7610f72be21462a23a0b3e46ff4fd6903f7fb2f4010651a",
+    "qa/t-103-final/source-before.json": "435febd6604060d93df6c4864116281af2b444498b0b9030693efabd5680cf1d",
+    "qa/t-103-final/source-comparison.json": "678bbbc1dbd03d690c329b4f5f769f77977946ebe5affb05b7c4b4e82672e60c",
+    "qa/t-103-final/t163-style-original.log": "d2a6488b3e84b73727e5cc23906bcd784333b07ef789850f7dd122178b0c6c29",
+    "qa/t-103-final/t163-style-original.result.json": "c6af9f973524a2036454437136c377c9a52f3d3f21ce68917aa8dd429cee2f6a",
+    "qa/t-103-final/ui-check.mjs": "4aabfd6ea1ba931fa844f8a5afb7433cdd4f065caf09433d85b3f75f29db9335",
+    "qa/t-103-final/ui-provenance.json": "ed39fe6b71455787c4081afa8e1b385ada8ff73a88e02e9ba7a24f9780e18d24",
+    "qa/t-103-final/ui-t163.log": "67cee20a5ac7abba73c6203cd9d0b392f0e6cecf3a853d6b15a6bf3f8d9ac7b9",
+    "qa/t-103-final/ui-t163.result.json": "3a8d49bae4dd04303f0bc3a14f02eef8eec94bc2eea2bb370333dc5d154f8839",
+    "qa/t-103-final/unit-tests-cache-isolated.log": "426ed9cde46a3f4a491bd91f5b006e4ae53a285fd47d073a4da6bfa68e411bb8",
+    "qa/t-103-final/unit-tests-cache-isolated.result.json": "1e79d230fa1d1a8b50e6867713e486fff8c98be45467890b9a0f67a706954775",
+    "qa/t-103-final/unit-tests.log": "8b211d93f512a2c1c8597c5f452d5848abcad54b2ccbc3ebfe766edb13f09a51",
+    "qa/t-103-final/unit-tests.result.json": "1e8a8c95e817396af3a79466f40b2b1cadae190610e87807c1f88362716de94a",
+    "qa/t-103-final/verify.py": "ce7794171f3c214416589dee31701ce6207336f97adfafd01a8f0839ba1e880a"
+  }
+}

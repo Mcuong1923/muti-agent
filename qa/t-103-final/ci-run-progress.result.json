@@ -1,0 +1,6 @@
+{
+  "command": "gh run view 48986122100 --repo Mcuong1923/muti-agent --json databaseId,headSha,headBranch,status,conclusion,jobs,url,createdAt,updatedAt",
+  "exitCode": 0,
+  "seconds": 2.054,
+  "log": "qa/t-103-final/ci-run-progress.log"
+}

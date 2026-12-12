@@ -1,0 +1,6 @@
+{
+  "command": "gh run view 48983779624 --repo Mcuong1923/muti-agent --log-failed",
+  "exitCode": 0,
+  "seconds": 5.48,
+  "log": "qa/t-103-final/ci-prior-failure.log"
+}

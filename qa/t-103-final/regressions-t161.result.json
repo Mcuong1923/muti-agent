@@ -1,0 +1,6 @@
+{
+  "command": "node --test test/hq-pool.test.mjs test/hq-routing.test.mjs test/hq-v2-flow.test.mjs",
+  "exitCode": 0,
+  "seconds": 2.827,
+  "log": "qa/t-103-final/regressions-t161.log"
+}

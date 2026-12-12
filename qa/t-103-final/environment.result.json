@@ -1,0 +1,6 @@
+{
+  "command": "node --version && npm --version && command -v node",
+  "exitCode": 0,
+  "seconds": 0.129,
+  "log": "qa/t-103-final/environment.log"
+}

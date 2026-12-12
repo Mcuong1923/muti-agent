@@ -1,0 +1,33 @@
+{
+  "sha": "8f7bac508d8baedb79188d1a05c474bf520a122d",
+  "truncated": false,
+  "comparedCount": 858,
+  "matchingCount": 854,
+  "mismatches": [
+    {
+      "path": "server/hq/api.mjs",
+      "localBlob": "60f80a6aea5736186a2473e8beb2a8cb54d7d46e",
+      "remoteBlob": "05e94caa24a44557a21960b10174d5df8da63209"
+    },
+    {
+      "path": "server/hq/verify.mjs",
+      "localBlob": "b33db91e0533b37b99ccbe13533e2b425dd42ee5",
+      "remoteBlob": "8b3fd6a34fe2c21b12d2100aabee5698fe11a4d6"
+    },
+    {
+      "path": "test/hq-fixture.mjs",
+      "localBlob": "640acb56c719594e70a3ec05607a69d21bf8e5ac",
+      "remoteBlob": "d2d9bfe8a00af8fc4186a4c0722908f67005b523"
+    },
+    {
+      "path": "test/hq-watchdog.test.mjs",
+      "localBlob": "165420221842a47aee9d984ef08fb801da808d25",
+      "remoteBlob": "ba1c3de13198061b2b02cf03066bd183558ca81c"
+    }
+  ],
+  "remoteOnly": [
+    "server/hq/accounts-api.mjs",
+    "test/hq-accounts-api.test.mjs"
+  ],
+  "localOnly": []
+}

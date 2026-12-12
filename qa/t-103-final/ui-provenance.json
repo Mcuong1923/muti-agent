@@ -1,0 +1,57 @@
+{
+  "ticket": "T-163",
+  "images": [
+    {
+      "path": "qa/t-103-final/inherited-metrics-1440.png",
+      "source": "qa/t-103-spacing/metrics-1440.png",
+      "sha256": "eaa69a2a2ea6601cefe1d17319a9fa374e8193c78ca9bfc8f6e10a5be76754d3",
+      "dimensions": [
+        1440,
+        900
+      ],
+      "freshCapture": false
+    },
+    {
+      "path": "qa/t-103-final/inherited-metrics-390.png",
+      "source": "qa/t-103-spacing/metrics-390.png",
+      "sha256": "a133cb8a07c4d4ba7e72994a9948002440c1243d4704a3c4e2c348dcbe7e09ad",
+      "dimensions": [
+        390,
+        844
+      ],
+      "freshCapture": false
+    }
+  ],
+  "visualInspection": "Đã xem cả hai ảnh; nút tách khỏi trường và kết quả, ghi chú rõ, không thấy tràn ngang.",
+  "fixtureOnly": true,
+  "fixture": {
+    "sha256": "83fc4d332ecd683e4e3beeb576201929a0716010feba186685c2af73199d0007",
+    "bytes": 1636,
+    "blob": "c3180341ca871531beaf7085a738f088c5ef08e7"
+  },
+  "style": {
+    "sha256": "0df0c4f93975c4ef8592d57253c6a538a69e665ec4b295e358e31c0733b15d83",
+    "bytes": 48810,
+    "blob": "12d20f596a03a1efcb5f001cfc17ae2033b56bcb"
+  },
+  "styleMatchesOriginalT163Blob": true,
+  "originalCommit": "d58790f3a547ad5888a80b61b1a1db3b50c9d988",
+  "inheritedMeasurementsFromCEO": {
+    "widths": [
+      1440,
+      390
+    ],
+    "fieldToButtonPx": 16,
+    "buttonToResultPx": 16,
+    "resultToNotePx": 12,
+    "emptyResultToNotePx": 12,
+    "overflow": false,
+    "focusVisible": true
+  },
+  "freshAttempt": {
+    "passed": false,
+    "reason": "macOS bootstrap_check_in Permission denied (1100)",
+    "automaticApproval": "Rejected: approval request failed"
+  },
+  "limits": "Ảnh kế thừa từ kiểm tra CEO, không phải ảnh mới hay UI live. Số trong ảnh là dữ liệu fixture minh họa, không phải KPI mô phỏng."
+}

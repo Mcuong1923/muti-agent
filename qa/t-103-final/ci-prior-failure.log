@@ -1,0 +1,68 @@
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6984836Z ✔ fixture thật NFD: hai lượt quét, lọc secret, giữ Markdown và không chạm project khác (15.6314ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6985713Z ✔ từ chối đường dẫn thiếu, thư mục thường và thư mục trong repo trước khi ghi (1.756ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6986374Z ✔ từ chối gốc symlink cả khi có dấu phân cách cuối trước khi tạo project hoặc store (1.9063ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6987053Z ✔ CLI xuất đúng một JSON, exit code phản ánh các bước; không có path không tạo dữ liệu (241.1906ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6987852Z ✔ store tạm nằm trong Drive bị chặn trước khi tạo project (75.6326ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6988436Z ✔ hai lần chạy dùng project và store riêng, giữ nguyên bằng chứng lần trước (25.9785ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6989084Z ✔ tạo cầu nối dưới ancestor data có dấu và khoảng trắng, xuất và cập nhật Markdown (14.3903ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6989705Z ✔ NFC/NFD được đối chiếu với inode của thư mục và tệp trên hệ tệp hiện tại (7.9362ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6990310Z ✔ từ chối đổi root, mất root hoặc thay inode ngay cả khi giữ nguyên tên (8.167ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6990943Z ✔ chặn chọn repo, root hệ tệp và tên bị loại trừ ở root hoặc project trước khi tạo (8.528ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:11:22.6991552Z ✔ chỉ nhận một thành phần tên và chỉ xuất tệp Markdown (2.5119ms)
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:19.3816016Z sys listeners 1682 ms
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:19.3816269Z sys established 1682 ms
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:19.3816439Z 
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:24.4307294Z ##[error]Process completed with exit code 1.
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:24.4516028Z Post job cleanup.
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:24.5777371Z [command]"C:\Program Files\Git\bin\git.exe" version
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:24.6057075Z git version 2.56.1.windows.2
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:24.6118769Z Temporarily overriding HOME='D:\a\_temp\f5b5bfd0-786e-4d72-b104-479012ffcaf8' before making global git config changes
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:24.6119303Z Adding repository directory to the temporary git global config as a safe directory
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:24.6126604Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\muti-agent\muti-agent
+windows-latest / Node 24.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:16:24.6436354Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1556588Z   duration_ms: 3.9474
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1556826Z   type: 'test'
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1557043Z   ...
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1558304Z # Subtest: CLI xuất đúng một JSON, exit code phản ánh các bước; không có path không tạo dữ liệu
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1559202Z ok 127 - CLI xuất đúng một JSON, exit code phản ánh các bước; không có path không tạo dữ liệu
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1559945Z   ---
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1560166Z   duration_ms: 269.207
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1560413Z   type: 'test'
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1560627Z   ...
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1561163Z # Subtest: store tạm nằm trong Drive bị chặn trước khi tạo project
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1561803Z ok 128 - store tạm nằm trong Drive bị chặn trước khi tạo project
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1562192Z   ---
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1616473Z   type: 'test'
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1616694Z   ...
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1617181Z # Subtest: done qua CLI lưu manifest đúng lượt và đúng dự án, giữ CLI cũ
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1617825Z not ok 149 - done qua CLI lưu manifest đúng lượt và đúng dự án, giữ CLI cũ
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1618243Z   ---
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1618463Z   duration_ms: 12097.9074
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1618709Z   type: 'test'
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1619084Z   location: 'D:\\a\\muti-agent\\muti-agent\\test\\hq-evidence.test.mjs:12:1'
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1619557Z   failureType: 'testCodeFailure'
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1619828Z   error: |-
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1620131Z     The expression evaluated to a falsy value:
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1620558Z     
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1620857Z       assert.ok(condition())
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1621136Z     
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1621360Z   code: 'ERR_ASSERTION'
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1621618Z   name: 'AssertionError'
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1621855Z   expected: true
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1622080Z   actual: false
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1622335Z   operator: '=='
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1622559Z   stack: |-
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1622963Z     waitFor (file:///D:/a/muti-agent/muti-agent/test/hq-evidence.test.mjs:27:12)
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1623674Z     async TestContext.<anonymous> (file:///D:/a/muti-agent/muti-agent/test/hq-evidence.test.mjs:38:5)
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:12:08.1624294Z     async Test.run (node:internal/test_runner/test:1054:7)
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.2796375Z # skipped 8
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.2796438Z # todo 0
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.2796515Z # duration_ms 255722.8563
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.3243109Z ##[error]Process completed with exit code 1.
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.3518602Z Post job cleanup.
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.5083420Z [command]"C:\Program Files\Git\bin\git.exe" version
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.5424671Z git version 2.56.1.windows.2
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.5499089Z Temporarily overriding HOME='D:\a\_temp\c9d36c54-c509-41b9-b4f5-b3cfdb164ee6' before making global git config changes
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.5499508Z Adding repository directory to the temporary git global config as a safe directory
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.5508250Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\muti-agent\muti-agent
+windows-latest / Node 22.x (tests, HQ smoke, build)	UNKNOWN STEP	2026-12-12T14:15:49.5853168Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand

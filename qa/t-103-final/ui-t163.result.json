@@ -1,0 +1,6 @@
+{
+  "command": "node qa/t-103-final/ui-check.mjs",
+  "exitCode": 1,
+  "seconds": 0.782,
+  "log": "qa/t-103-final/ui-t163.log"
+}

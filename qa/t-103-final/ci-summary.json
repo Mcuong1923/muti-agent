@@ -1,0 +1,99 @@
+{
+  "conclusion": "",
+  "createdAt": "2026-12-12T14:37:07Z",
+  "databaseId": 48986456216,
+  "headBranch": "hq/integration",
+  "headSha": "8f7bac508d8baedb79188d1a05c474bf520a122d",
+  "status": "in_progress",
+  "updatedAt": "2026-12-12T14:37:21Z",
+  "url": "https://github.com/Mcuong1923/muti-agent/actions/runs/48986456216",
+  "jobs": [
+    {
+      "name": "ubuntu-latest / HQ minimum Node 20.9.0",
+      "status": "completed",
+      "conclusion": "success",
+      "startedAt": "2026-12-12T14:37:16Z",
+      "completedAt": "2026-12-12T14:37:48Z"
+    },
+    {
+      "name": "windows-latest / Node 20.x (tests, HQ smoke, build)",
+      "status": "in_progress",
+      "conclusion": "",
+      "startedAt": "2026-12-12T14:37:16Z",
+      "completedAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "name": "ubuntu-latest / Node 22.x (tests, HQ smoke, build)",
+      "status": "in_progress",
+      "conclusion": "",
+      "startedAt": "2026-12-12T14:37:15Z",
+      "completedAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "name": "macos-latest / HQ minimum Node 20.9.0",
+      "status": "completed",
+      "conclusion": "success",
+      "startedAt": "2026-12-12T14:37:17Z",
+      "completedAt": "2026-12-12T14:38:00Z"
+    },
+    {
+      "name": "macos-latest / Node 24.x (tests, HQ smoke, build)",
+      "status": "in_progress",
+      "conclusion": "",
+      "startedAt": "2026-12-12T14:37:16Z",
+      "completedAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "name": "windows-latest / HQ minimum Node 20.9.0",
+      "status": "in_progress",
+      "conclusion": "",
+      "startedAt": "2026-12-12T14:37:15Z",
+      "completedAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "name": "ubuntu-latest / Node 24.x (tests, HQ smoke, build)",
+      "status": "in_progress",
+      "conclusion": "",
+      "startedAt": "2026-12-12T14:37:21Z",
+      "completedAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "name": "windows-latest / Node 22.x (tests, HQ smoke, build)",
+      "status": "in_progress",
+      "conclusion": "",
+      "startedAt": "2026-12-12T14:37:16Z",
+      "completedAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "name": "ubuntu-latest / Node 20.x (tests, HQ smoke, build)",
+      "status": "in_progress",
+      "conclusion": "",
+      "startedAt": "2026-12-12T14:37:16Z",
+      "completedAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "name": "macos-latest / Node 22.x (tests, HQ smoke, build)",
+      "status": "in_progress",
+      "conclusion": "",
+      "startedAt": "2026-12-12T14:37:16Z",
+      "completedAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "name": "windows-latest / Node 24.x (tests, HQ smoke, build)",
+      "status": "in_progress",
+      "conclusion": "",
+      "startedAt": "2026-12-12T14:37:15Z",
+      "completedAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "name": "macos-latest / Node 20.x (tests, HQ smoke, build)",
+      "status": "in_progress",
+      "conclusion": "",
+      "startedAt": "2026-12-12T14:37:17Z",
+      "completedAt": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "exactSnapshotRuns": [],
+  "exactSnapshotThreeOSConfirmed": false,
+  "reason": "Chưa có run cho 82475ff4; run mới thuộc mã khác. Không dùng CI fcc1a055 hay run xanh main thay thế."
+}

@@ -1,0 +1,20 @@
+{
+  "sha": "a834b29449445f5f73d7af417f2e1b0e4b2d6313",
+  "truncated": false,
+  "localCount": 858,
+  "remoteBlobCount": 860,
+  "comparedCount": 858,
+  "matchingCount": 857,
+  "mismatches": [
+    {
+      "path": "server/hq/api.mjs",
+      "localBlob": "60f80a6aea5736186a2473e8beb2a8cb54d7d46e",
+      "remoteBlob": "05e94caa24a44557a21960b10174d5df8da63209"
+    }
+  ],
+  "localOnly": [],
+  "remoteOnly": [
+    "server/hq/accounts-api.mjs",
+    "test/hq-accounts-api.test.mjs"
+  ]
+}
