@@ -72,3 +72,33 @@ test('B3 giữ nguyên chỉ đạo, phạm vi, an toàn, quyền và hướng d
   assert.match(review, /tạo ticket không/);
   assert.match(review, /hq review reject/);
 });
+
+test('Prompt quy trình v2 hướng dẫn đúng Lead, Dev, QA và vé rủi ro cao', () => {
+  const lead = buildPrompt(promptFixture('lead'));
+  assert.match(lead, /--scope/);
+  assert.match(lead, /--accept/);
+  assert.match(lead, /không tạo vé thiếu accept/);
+  assert.match(lead, /--skill ui\|server\|test\|docs\|ci/);
+  assert.match(lead, /--risk high/);
+  assert.match(lead, /cổng tự động duyệt vé con/);
+  assert.match(lead, /hq ci status/);
+
+  const devCtx = promptFixture('dev');
+  devCtx.ticket.accept = ['node --test test/hq-cli.test.mjs', 'npx eslint bin/hq.mjs'];
+  devCtx.ticket.risk = 'high';
+  const dev = buildPrompt(devCtx);
+  assert.match(dev, /Chạy đủ lệnh --accept/);
+  assert.match(dev, /node --test test\/hq-cli\.test\.mjs/);
+  assert.match(dev, /npx eslint bin\/hq\.mjs/);
+  assert.match(dev, /Mức rủi ro: cao/);
+
+  const qa = buildPrompt(promptFixture('tester'));
+  assert.match(qa, /hq verify e2e --shard i\/n/);
+  assert.match(qa, /25 phút/);
+  assert.match(qa, /hq ci status/);
+
+  const highRiskReviewCtx = promptFixture('reviewer');
+  highRiskReviewCtx.ticket.risk = 'high';
+  const highRiskReview = buildPrompt({ ...highRiskReviewCtx, mode: 'review' });
+  assert.match(highRiskReview, /Vé rủi ro cao/);
+});
