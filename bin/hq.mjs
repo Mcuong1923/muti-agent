@@ -204,7 +204,7 @@ async function main() {
       printOut(j.out);
       return;
     }
-    if (args.kind === 'e2e') {
+    if (args.kind === 'e2e' && (args.shard !== undefined || args.spec !== undefined)) {
       if (j?.out?.cwd) {
         await fetch(`${c.url}/hq/agent/verify-end`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-HQ-Pass': c.pass }, body: '{}' }).catch(() => {});
       }
