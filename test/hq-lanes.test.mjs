@@ -296,18 +296,58 @@ test('lượt mất dấu PID giữ khóa qua nhiều lần khởi động lại
   c.store.flush();
 });
 
-test('tìm nhóm cổng thử lại khi cổng bị từ chối hoặc đã dùng', async () => {
+test('tìm nhóm cổng động thử lại khi cổng bị từ chối hoặc đã dùng', async () => {
   let baseCalls = 0;
   const result = await freePort(async port => {
     if (port === 0) return 40000 + 100 * baseCalls++;
-    if (port === 40007) throw Object.assign(new Error('reserved'), { code: 'EACCES' });
-    if (port === 40107) throw Object.assign(new Error('busy'), { code: 'EADDRINUSE' });
+    if (port <= 32000 || port === 40007) throw Object.assign(new Error('reserved'), { code: 'EACCES' });
+    if (port === 40147) throw Object.assign(new Error('busy'), { code: 'EADDRINUSE' });
     return port;
   });
   assert.equal(result, 40200);
   assert.equal(baseCalls, 3);
-  await assert.rejects(freePort(async () => { throw Object.assign(new Error('other'), { code: 'EINVAL' }); }), /other/);
-  await assert.rejects(freePort(async () => { throw Object.assign(new Error('reserved'), { code: 'EACCES' }); }), /Chưa tìm được/);
+});
+
+for (const step of [0, 1]) {
+  test(`tìm nhóm cổng khi hệ điều hành cấp cổng ${step ? 'liền nhau' : 'lặp lại'} sát dải dành riêng`, async () => {
+    let dynamicCalls = 0;
+    const fixedProbes = [];
+    const result = await freePort(async port => {
+      if (port === 0) return 50000 + step * dynamicCalls++;
+      if (port >= 50007 && port <= 50038) throw Object.assign(new Error('reserved'), { code: 'EACCES' });
+      if (port >= 20000 && port <= 32000) {
+        fixedProbes.push(port);
+        if (fixedProbes.length === 1) throw Object.assign(new Error('busy base'), { code: 'EADDRINUSE' });
+      }
+      return port;
+    });
+    assert.equal(dynamicCalls, 0);
+    assert.ok(Math.abs(result - fixedProbes[0]) > 47);
+    const offsets = [0, 7, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47];
+    assert.deepEqual(fixedProbes.slice(1), offsets.map(offset => result + offset));
+  });
+}
+
+test('tìm nhóm cổng dừng sau 32 lần khi hết cổng', async () => {
+  const attempts = [];
+  await assert.rejects(freePort(async port => {
+    attempts.push(port);
+    if (port === 0 || port === 50000) return 50000;
+    throw Object.assign(new Error('reserved'), { code: 'EACCES' });
+  }), /Chưa tìm được nhóm cổng E2E trống/);
+  const fixed = attempts.slice(0, 28);
+  assert.equal(new Set(fixed).size, 28);
+  assert.ok(fixed.every(port => port >= 20000 && port + 47 <= 32000));
+  assert.deepEqual(attempts.slice(28), Array.from({ length: 4 }, () => [0, 50000, 50007]).flat());
+});
+
+test('tìm nhóm cổng truyền nguyên lỗi ngoài các mã xung đột cổng', async () => {
+  const error = Object.assign(new Error('other'), { code: 'EINVAL' });
+  await assert.rejects(freePort(async () => { throw error; }), err => err === error);
+  await assert.rejects(freePort(async port => {
+    if (port === 0) throw error;
+    throw Object.assign(new Error('reserved'), { code: 'EACCES' });
+  }), err => err === error);
 });
 
 test('verify khóa giữa dự án và dùng cùng dist cho build và E2E', (t) => {

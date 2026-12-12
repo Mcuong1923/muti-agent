@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import net from 'node:net';
 import { prepareCommand } from './process.mjs';
 
@@ -16,13 +17,20 @@ async function probePort(port) {
 
 // Các fixture E2E dùng cổng riêng tính từ cổng chính, kể cả tunnel (+7).
 export async function freePort(probe = probePort) {
-  for (let attempt = 0; attempt < 32; attempt++) {
+  const offsets = [0, 7, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47];
+  const fixedAttempts = 28;
+  const dynamicAttempts = 4;
+  // Windows có thể cấp nhiều cổng động sát cùng dải dành riêng. Ưu tiên rải cổng trong dải 20000–32000.
+  const stride = 425;
+  const span = fixedAttempts * stride;
+  const start = randomInt(span);
+  for (let attempt = 0; attempt < fixedAttempts + dynamicAttempts; attempt++) {
     try {
-      const base = await probe(0);
-      if (base > 65535 - 48) continue;
-      for (const offset of [7, 30, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]) {
-        await probe(base + offset);
-      }
+      const base = attempt < fixedAttempts
+        ? 20000 + (start + attempt * stride) % span
+        : await probe(0);
+      if (base + offsets.at(-1) > 65535) continue;
+      for (const offset of offsets) await probe(base + offset);
       return base;
     } catch (err) { if (!['EADDRINUSE', 'EACCES'].includes(err.code)) throw err; }
   }
