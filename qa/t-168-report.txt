@@ -1,0 +1,12 @@
+T-168 — Sửa kiểm thử B0 sau T-167
+
+CI Windows Node 20 và 22: tiến trình con chạy ba ca B0 tuần tự bị dừng sau 90 giây. Mỗi ca B0 riêng vẫn đạt; thời gian cộng dồn có thể vượt giới hạn khi máy CI chịu tải.
+
+test/hq-watchdog.test.mjs: tiến trình kiểm tra khóa mặc định đang bận chỉ chạy ca B0 CLI có verify nền; vẫn kiểm tra owner không bị thay đổi. Hai ca vòng đời worker vẫn chạy trong bộ kiểm thử chính. Khi tiến trình con lỗi, diagnostic in stdout và stderr.
+SHA-256 test/hq-watchdog.test.mjs: a334a0999966ed4e6e31478b4a64b412936d6f8e7adf5f8e78197e74addf49a9
+
+Xác minh trên macOS, Node 24, thư mục tạm trong worktree:
+- node --test test/*.test.mjs tests/unit/*.test.mjs: thoát 0, 561 đạt, 1 bỏ qua, 0 lỗi.
+- npx eslint .: thoát 0.
+- OFFICE_DIST_DIR=.next-verify npm run build -- --webpack: thoát 0; bỏ biến TURBOPACK=auto có sẵn trong môi trường để tránh xung đột với --webpack.
+- Chưa chạy lại Windows CI; cần CI xác nhận sau khi tích hợp.
