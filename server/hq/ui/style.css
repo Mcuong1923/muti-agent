@@ -92,6 +92,10 @@ h3 { font-size: 14px; }
 .row > * { min-width: 0; max-width: 100%; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 16px; }
 .grid2 > * { min-width: 0; }
+/* Khoảng cách của bộ lọc và kết quả hiệu suất */
+#metrics-load { margin-top: 16px; }
+#metrics-result:not(:empty) { margin-top: 16px; }
+#metrics-result + .faint { margin-top: 12px; }
 .dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #9da4b0; }
 .dot.on { background: #36b485; }
 .dot.busy { background: #5189eb; }
