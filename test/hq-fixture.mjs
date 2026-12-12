@@ -2,12 +2,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { after, before } from 'node:test';
 import { isolateHqTests } from './fake-agent.mjs';
 
 export const hqScript = fileURLToPath(new URL('../bin/hq.mjs', import.meta.url));
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
-export { isolateHqTests as isolateHqFixtures };
+export function isolateHqFixtures() {
+  const originalLock = process.env.HQ_VERIFY_LOCK_DIR;
+  isolateHqTests();
+  before(() => { process.env.HQ_VERIFY_LOCK_DIR = path.join(process.env.FAKE_HQ_ROOT, 'verify.lock'); });
+  after(() => {
+    if (originalLock === undefined) delete process.env.HQ_VERIFY_LOCK_DIR;
+    else process.env.HQ_VERIFY_LOCK_DIR = originalLock;
+  });
+}
 
 export async function waitForFixture(check, message = 'Hết thời gian chờ fixture') {
   const deadline = Date.now() + 10_000;

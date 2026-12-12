@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { createHq } from '../server/hq/api.mjs';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -409,6 +413,22 @@ test('S3 · lệnh sửa sau lệnh đọc và eslint --fix vẫn được theo 
     await watch.close();
     assert.match(run.stopReason.reason, /Cùng lệnh 4 lần/);
   }
+});
+
+test('B0 cô lập khi khóa mặc định đang bận', async t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'occupied-verify-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const lock = path.join(temp, 'hypexus-verify.lock');
+  fs.mkdirSync(lock);
+  const owner = path.join(lock, 'owner.json');
+  fs.writeFileSync(owner, 'khóa giả');
+  const env = { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp };
+  delete env.NODE_TEST_CONTEXT;
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    '--test', '--test-reporter=tap', '--test-name-pattern=^B0 ·', fileURLToPath(import.meta.url),
+  ], { env, timeout: 90_000 });
+  assert.match(stdout, /# pass 3\b/);
+  assert.equal(fs.readFileSync(owner, 'utf8'), 'khóa giả');
 });
 
 test('B0 · từ CLI qua server giả: ETA, nhiều accept, checkpoint, verify nền và Cài đặt', async t => {
