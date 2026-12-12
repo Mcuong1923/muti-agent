@@ -29,6 +29,9 @@ test('shim hq.cmd và Path dùng đúng đường dẫn có dấu và khoảng t
   const args = ['kế hoạch', '{"scope":["a & b"]}', '%PATH%'];
   const command = prepareCommand(file, args, { platform: 'win32' });
   assert.deepEqual(JSON.parse(execFileSync(command.file, command.args, command.options)), args);
+  const actualHq = writeHqShim(dir, { platform: 'win32' });
+  const help = prepareCommand(actualHq, ['help'], { platform: 'win32' });
+  assert.match(execFileSync(help.file, help.args, help.options).toString(), /hq whoami/);
   assert.deepEqual(prependPath({ Path: 'C:\\bin', HOME: 'here' }, dir, 'win32'), { Path: dir + ';C:\\bin', HOME: 'here' });
   assert.deepEqual(prependPath({ PATH: 'first', Path: 'second' }, dir, 'win32'), { PATH: dir + ';first' });
   assert.deepEqual(prependPath({ PATH: '/bin' }, dir, 'darwin'), { PATH: dir + ':/bin' });

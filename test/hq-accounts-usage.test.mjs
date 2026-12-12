@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -21,7 +22,7 @@ const window = (key, pct, resetsAt = later, label = key === 'session' ? '5 giờ
 
 async function fixture(t) {
   const dir = await mkdtemp(path.join(tmpdir(), 't119-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return dir;
 }
 
@@ -33,7 +34,7 @@ test('Codex RPC đọc đồng thời hai CODEX_HOME, lấy số giây hoặc ms
     import path from 'node:path';
     import { createInterface } from 'node:readline';
     const home = process.env.CODEX_HOME;
-    if (home !== process.cwd() || !process.argv.includes('cli_auth_credentials_store="file"')) process.exit(2);
+    if (fs.realpathSync(home) !== fs.realpathSync(process.cwd()) || !process.argv.includes('cli_auth_credentials_store="file"')) process.exit(2);
     const fixture = JSON.parse(fs.readFileSync(path.join(home, 'quota.json')));
     const steps = ['initialize', 'initialized', 'account/read', 'account/rateLimits/read'];
     for await (const line of createInterface({ input: process.stdin })) {
