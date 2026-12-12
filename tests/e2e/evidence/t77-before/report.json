@@ -1,0 +1,810 @@
+{
+  "capturedAt": "2026-12-12T08:02:42.189Z",
+  "baseUrl": "http://127.0.0.1:4320",
+  "http429": [],
+  "consoleErrors": [],
+  "pages": {
+    "office-1440-vi": {
+      "url": "http://127.0.0.1:4320/?lang=vi",
+      "viewport": {
+        "name": "1440",
+        "width": 1440,
+        "height": 900
+      },
+      "navMetrics": {
+        "htmlLang": "vi",
+        "isPhoneClass": false,
+        "hqLink": {
+          "hidden": false,
+          "left": 667,
+          "top": 849,
+          "right": 773,
+          "bottom": 886,
+          "width": 106,
+          "height": 37
+        },
+        "toolbar": {
+          "hidden": false,
+          "left": 401,
+          "top": 830,
+          "right": 1009,
+          "bottom": 884,
+          "width": 608,
+          "height": 54
+        },
+        "phTabs": {
+          "hidden": true,
+          "display": "none"
+        },
+        "btnPlanHidden": false,
+        "planMiniText": "Tuần 45%"
+      },
+      "overlaps": {
+        "hqVsToolbar": {
+          "overlapWidth": 106,
+          "overlapHeight": 35
+        },
+        "hqVsPhTabs": null
+      },
+      "planInfo": {
+        "opened": true,
+        "tabs": [
+          {
+            "idx": 0,
+            "key": "claude",
+            "text": "ClaudeTuần 45%",
+            "selected": "true"
+          },
+          {
+            "idx": 1,
+            "key": "codex",
+            "text": "CodexTuần 5%",
+            "selected": "false"
+          },
+          {
+            "idx": 2,
+            "key": "ag",
+            "text": "AntigravityClaude 0%",
+            "selected": "false"
+          }
+        ],
+        "panes": {
+          "claude": "Hạn mức gói vừa cập nhật Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% <redacted-account> Pro Đang dùng 5 giờ 34% đặt lại lúc 18:50 Tuần 45% đặt lại T6 18/12 00:00 Thêm tài khoản Claude Cái gì đang ăn gói? › Số liệu Anthropic báo cho từng tài khoản: hạn mức 5 giờ, theo tuần, và tuần riêng của một model (chỉ hiện khi đã dùng tới). Rê chuột vào một tài khoản để đổi tên, bấm Dùng, hoặc kéo ⠿ để xếp thứ tự đổi.",
+          "codex": "Hạn mức gói Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% 1 tài khoản · đang đăng nhập <redacted-account> <redacted-account> Pro Đang dùng Tuần 5% đặt lại T7 19/12 11:01 Thêm tài khoản Codex",
+          "ag": "Hạn mức gói Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% 1 tài khoản · model đang chọn: Claude Sonnet 5.5 <redacted-account> Google AI Pro Đang dùng Claude Sonnet 5.5 0% đặt lại lúc 10:04 Claude Opus 5.5 0% đặt lại lúc 10:04 Quota theo số Antigravity IDE lưu lại: tài khoản không dùng thì hiện lần đọc gần nhất. Thêm tài khoản Antigravity"
+        }
+      },
+      "chatInfo": {
+        "opened": true,
+        "isList": true,
+        "hasList": true,
+        "channelCount": 5,
+        "channels": [
+          {
+            "name": "Cty Hypexus",
+            "tag": "15 thành viên",
+            "avatarClass": "zc-av zc-hq-company",
+            "avatarMediaCount": 1,
+            "avatarMedia": [
+              "svg"
+            ],
+            "avatarChars": []
+          },
+          {
+            "name": "Kiểm tra Antigravity",
+            "tag": "",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "bot_page",
+            "tag": "Phòng ban 1",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "Hypexus",
+            "tag": "Đội khẩn cấp",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "Văn phòng Claude Code",
+            "tag": "6 phiên",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          }
+        ]
+      }
+    },
+    "office-1440-en": {
+      "url": "http://127.0.0.1:4320/?lang=en",
+      "viewport": {
+        "name": "1440",
+        "width": 1440,
+        "height": 900
+      },
+      "navMetrics": {
+        "htmlLang": "en",
+        "isPhoneClass": false,
+        "hqLink": {
+          "hidden": false,
+          "left": 667,
+          "top": 849,
+          "right": 773,
+          "bottom": 886,
+          "width": 106,
+          "height": 37
+        },
+        "toolbar": {
+          "hidden": false,
+          "left": 410,
+          "top": 830,
+          "right": 1000,
+          "bottom": 884,
+          "width": 591,
+          "height": 54
+        },
+        "phTabs": {
+          "hidden": true,
+          "display": "none"
+        },
+        "btnPlanHidden": false,
+        "planMiniText": "Tuần 45%"
+      },
+      "overlaps": {
+        "hqVsToolbar": {
+          "overlapWidth": 106,
+          "overlapHeight": 35
+        },
+        "hqVsPhTabs": null
+      },
+      "planInfo": {
+        "opened": true,
+        "tabs": [
+          {
+            "idx": 0,
+            "key": "claude",
+            "text": "ClaudeTuần 45%",
+            "selected": "false"
+          },
+          {
+            "idx": 1,
+            "key": "codex",
+            "text": "CodexWeek 5%",
+            "selected": "false"
+          },
+          {
+            "idx": 2,
+            "key": "ag",
+            "text": "AntigravityClaude 0%",
+            "selected": "true"
+          }
+        ],
+        "panes": {
+          "claude": "Plan limits just updated Claude Tuần 45% Codex Week 5% Antigravity Claude 0% <redacted-account> Pro In use 5 giờ 34% resets at 18:50 Tuần 45% resets Fri 12/18 00:00 Add a Claude account What eats your plan? › What Anthropic reports for each account: the 5-hour limit, the week, and a model's own week (shown once used). Hover an account to rename it, click Use, or drag ⠿ to set the switching order.",
+          "codex": "Plan limits Claude Tuần 45% Codex Week 5% Antigravity Claude 0% 1 account · signed in as <redacted-account> <redacted-account> Pro In use Week 5% resets Sat 12/19 11:01 Add a Codex account",
+          "ag": "Plan limits Claude Tuần 45% Codex Week 5% Antigravity Claude 0% 1 account · model in use: Claude Sonnet 5.5 <redacted-account> Google AI Pro In use Claude Sonnet 5.5 0% resets at 10:04 Claude Opus 5.5 0% resets at 10:04 Quotas as Antigravity IDE last saved them: an account not in use shows its last reading. Add an Antigravity account"
+        }
+      },
+      "chatInfo": {
+        "opened": true,
+        "isList": true,
+        "hasList": true,
+        "channelCount": 5,
+        "channels": [
+          {
+            "name": "Cty Hypexus",
+            "tag": "15 members",
+            "avatarClass": "zc-av zc-hq-company",
+            "avatarMediaCount": 1,
+            "avatarMedia": [
+              "svg"
+            ],
+            "avatarChars": []
+          },
+          {
+            "name": "Kiểm tra Antigravity",
+            "tag": "",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "bot_page",
+            "tag": "Phòng ban 1",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "Hypexus",
+            "tag": "Đội khẩn cấp",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "My Office team",
+            "tag": "6 sessions",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          }
+        ]
+      }
+    },
+    "office-1440-th": {
+      "url": "http://127.0.0.1:4320/?lang=th",
+      "viewport": {
+        "name": "1440",
+        "width": 1440,
+        "height": 900
+      },
+      "navMetrics": {
+        "htmlLang": "th",
+        "isPhoneClass": false,
+        "hqLink": {
+          "hidden": false,
+          "left": 667,
+          "top": 849,
+          "right": 773,
+          "bottom": 886,
+          "width": 106,
+          "height": 37
+        },
+        "toolbar": {
+          "hidden": false,
+          "left": 411,
+          "top": 830,
+          "right": 999,
+          "bottom": 884,
+          "width": 589,
+          "height": 54
+        },
+        "phTabs": {
+          "hidden": true,
+          "display": "none"
+        },
+        "btnPlanHidden": false,
+        "planMiniText": "Tuần 45%"
+      },
+      "overlaps": {
+        "hqVsToolbar": {
+          "overlapWidth": 106,
+          "overlapHeight": 35
+        },
+        "hqVsPhTabs": null
+      },
+      "planInfo": {
+        "opened": true,
+        "tabs": [
+          {
+            "idx": 0,
+            "key": "claude",
+            "text": "ClaudeTuần 45%",
+            "selected": "false"
+          },
+          {
+            "idx": 1,
+            "key": "codex",
+            "text": "Codexสัปดาห์ 5%",
+            "selected": "false"
+          },
+          {
+            "idx": 2,
+            "key": "ag",
+            "text": "AntigravityClaude 0%",
+            "selected": "true"
+          }
+        ],
+        "panes": {
+          "claude": "ลิมิตแพลน เพิ่งอัปเดต Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% <redacted-account> Pro ใช้อยู่ 5 giờ 34% รีเซ็ต เวลา 18:50 Tuần 45% รีเซ็ต ศ. 18/12 00:00 เพิ่มบัญชี Claude อะไรกินโควตาของคุณ? › ข้อมูลที่ Anthropic รายงานของแต่ละบัญชี: ลิมิต 5 ชั่วโมง รายสัปดาห์ และรายสัปดาห์ของแต่ละโมเดล (แสดงเมื่อเริ่มใช้) ชี้ที่บัญชีเพื่อเปลี่ยนชื่อ คลิก ใช้ หรือลาก ⠿ เพื่อตั้งลำดับการสลับ",
+          "codex": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% 1 บัญชี · ล็อกอินเป็น <redacted-account> <redacted-account> Pro ใช้อยู่ สัปดาห์ 5% รีเซ็ต ส. 19/12 11:01 เพิ่มบัญชี Codex",
+          "ag": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% 1 บัญชี · โมเดลที่ใช้: Claude Sonnet 5.5 <redacted-account> Google AI Pro ใช้อยู่ Claude Sonnet 5.5 0% รีเซ็ต เวลา 10:04 Claude Opus 5.5 0% รีเซ็ต เวลา 10:04 โควตาตามที่ Antigravity IDE บันทึกล่าสุด: บัญชีที่ไม่ได้ใช้จะแสดงค่าที่อ่านครั้งสุดท้าย เพิ่มบัญชี Antigravity"
+        }
+      },
+      "chatInfo": {
+        "opened": true,
+        "isList": true,
+        "hasList": true,
+        "channelCount": 5,
+        "channels": [
+          {
+            "name": "Cty Hypexus",
+            "tag": "สมาชิก 15 คน",
+            "avatarClass": "zc-av zc-hq-company",
+            "avatarMediaCount": 1,
+            "avatarMedia": [
+              "svg"
+            ],
+            "avatarChars": []
+          },
+          {
+            "name": "Kiểm tra Antigravity",
+            "tag": "",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "bot_page",
+            "tag": "Phòng ban 1",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "Hypexus",
+            "tag": "Đội khẩn cấp",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "ทีม My Office",
+            "tag": "6 เซสชัน",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          }
+        ]
+      }
+    },
+    "office-390-vi": {
+      "url": "http://127.0.0.1:4320/?lang=vi",
+      "viewport": {
+        "name": "390",
+        "width": 390,
+        "height": 844
+      },
+      "navMetrics": {
+        "htmlLang": "vi",
+        "isPhoneClass": true,
+        "hqLink": {
+          "hidden": true,
+          "display": "none"
+        },
+        "toolbar": {
+          "hidden": false,
+          "left": 29,
+          "top": 722,
+          "right": 361,
+          "bottom": 776,
+          "width": 332,
+          "height": 54
+        },
+        "phTabs": {
+          "hidden": false,
+          "left": 0,
+          "top": 786,
+          "right": 390,
+          "bottom": 844,
+          "width": 390,
+          "height": 58
+        },
+        "btnPlanHidden": false,
+        "planMiniText": "Tuần 45%"
+      },
+      "overlaps": {
+        "hqVsToolbar": null,
+        "hqVsPhTabs": null
+      },
+      "planInfo": {
+        "opened": true,
+        "tabs": [
+          {
+            "idx": 0,
+            "key": "claude",
+            "text": "ClaudeTuần 45%",
+            "selected": "false"
+          },
+          {
+            "idx": 1,
+            "key": "codex",
+            "text": "CodexTuần 5%",
+            "selected": "false"
+          },
+          {
+            "idx": 2,
+            "key": "ag",
+            "text": "AntigravityClaude 0%",
+            "selected": "true"
+          }
+        ],
+        "panes": {
+          "claude": "Hạn mức gói 1 phút trước Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% <redacted-account> Pro Đang dùng 5 giờ 34% đặt lại lúc 18:50 Tuần 45% đặt lại T6 18/12 00:00 Thêm tài khoản Claude Cái gì đang ăn gói? › Số liệu Anthropic báo cho từng tài khoản: hạn mức 5 giờ, theo tuần, và tuần riêng của một model (chỉ hiện khi đã dùng tới). Rê chuột vào một tài khoản để đổi tên, bấm Dùng, hoặc kéo ⠿ để xếp thứ tự đổi.",
+          "codex": "Hạn mức gói Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% 1 tài khoản · đang đăng nhập <redacted-account> <redacted-account> Pro Đang dùng Tuần 5% đặt lại T7 19/12 11:01 Thêm tài khoản Codex",
+          "ag": "Hạn mức gói Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% 1 tài khoản · model đang chọn: Claude Sonnet 5.5 <redacted-account> Google AI Pro Đang dùng Claude Sonnet 5.5 0% đặt lại lúc 10:04 Claude Opus 5.5 0% đặt lại lúc 10:04 Quota theo số Antigravity IDE lưu lại: tài khoản không dùng thì hiện lần đọc gần nhất. Thêm tài khoản Antigravity"
+        }
+      },
+      "chatInfo": {
+        "opened": true,
+        "isList": true,
+        "hasList": true,
+        "channelCount": 5,
+        "channels": [
+          {
+            "name": "Cty Hypexus",
+            "tag": "15 thành viên",
+            "avatarClass": "zc-av zc-hq-company",
+            "avatarMediaCount": 1,
+            "avatarMedia": [
+              "svg"
+            ],
+            "avatarChars": []
+          },
+          {
+            "name": "Kiểm tra Antigravity",
+            "tag": "",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "bot_page",
+            "tag": "Phòng ban 1",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "Hypexus",
+            "tag": "Đội khẩn cấp",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "Văn phòng Claude Code",
+            "tag": "6 phiên",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          }
+        ]
+      }
+    },
+    "office-390-en": {
+      "url": "http://127.0.0.1:4320/?lang=en",
+      "viewport": {
+        "name": "390",
+        "width": 390,
+        "height": 844
+      },
+      "navMetrics": {
+        "htmlLang": "en",
+        "isPhoneClass": true,
+        "hqLink": {
+          "hidden": true,
+          "display": "none"
+        },
+        "toolbar": {
+          "hidden": false,
+          "left": 29,
+          "top": 722,
+          "right": 361,
+          "bottom": 776,
+          "width": 332,
+          "height": 54
+        },
+        "phTabs": {
+          "hidden": false,
+          "left": 0,
+          "top": 786,
+          "right": 390,
+          "bottom": 844,
+          "width": 390,
+          "height": 58
+        },
+        "btnPlanHidden": false,
+        "planMiniText": "Tuần 45%"
+      },
+      "overlaps": {
+        "hqVsToolbar": null,
+        "hqVsPhTabs": null
+      },
+      "planInfo": {
+        "opened": true,
+        "tabs": [
+          {
+            "idx": 0,
+            "key": "claude",
+            "text": "ClaudeTuần 45%",
+            "selected": "false"
+          },
+          {
+            "idx": 1,
+            "key": "codex",
+            "text": "CodexWeek 5%",
+            "selected": "false"
+          },
+          {
+            "idx": 2,
+            "key": "ag",
+            "text": "AntigravityClaude 0%",
+            "selected": "true"
+          }
+        ],
+        "panes": {
+          "claude": "Plan limits 1 min ago Claude Tuần 45% Codex Week 5% Antigravity Claude 0% <redacted-account> Pro In use 5 giờ 34% resets at 18:50 Tuần 45% resets Fri 12/18 00:00 Add a Claude account What eats your plan? › What Anthropic reports for each account: the 5-hour limit, the week, and a model's own week (shown once used). Hover an account to rename it, click Use, or drag ⠿ to set the switching order.",
+          "codex": "Plan limits Claude Tuần 45% Codex Week 5% Antigravity Claude 0% 1 account · signed in as <redacted-account> <redacted-account> Pro In use Week 5% resets Sat 12/19 11:01 Add a Codex account",
+          "ag": "Plan limits Claude Tuần 45% Codex Week 5% Antigravity Claude 0% 1 account · model in use: Claude Sonnet 5.5 <redacted-account> Google AI Pro In use Claude Sonnet 5.5 0% resets at 10:04 Claude Opus 5.5 0% resets at 10:04 Quotas as Antigravity IDE last saved them: an account not in use shows its last reading. Add an Antigravity account"
+        }
+      },
+      "chatInfo": {
+        "opened": true,
+        "isList": true,
+        "hasList": true,
+        "channelCount": 5,
+        "channels": [
+          {
+            "name": "Cty Hypexus",
+            "tag": "15 members",
+            "avatarClass": "zc-av zc-hq-company",
+            "avatarMediaCount": 1,
+            "avatarMedia": [
+              "svg"
+            ],
+            "avatarChars": []
+          },
+          {
+            "name": "Kiểm tra Antigravity",
+            "tag": "",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "bot_page",
+            "tag": "Phòng ban 1",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "Hypexus",
+            "tag": "Đội khẩn cấp",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          },
+          {
+            "name": "My Office team",
+            "tag": "6 sessions",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": []
+          }
+        ]
+      }
+    },
+    "office-390-th": {
+      "url": "http://127.0.0.1:4320/?lang=th",
+      "viewport": {
+        "name": "390",
+        "width": 390,
+        "height": 844
+      },
+      "navMetrics": {
+        "htmlLang": "th",
+        "isPhoneClass": true,
+        "hqLink": {
+          "hidden": true,
+          "display": "none"
+        },
+        "toolbar": {
+          "hidden": false,
+          "left": 29,
+          "top": 722,
+          "right": 361,
+          "bottom": 776,
+          "width": 332,
+          "height": 54
+        },
+        "phTabs": {
+          "hidden": false,
+          "left": 0,
+          "top": 786,
+          "right": 390,
+          "bottom": 844,
+          "width": 390,
+          "height": 58
+        },
+        "btnPlanHidden": false,
+        "planMiniText": "Tuần 45%"
+      },
+      "overlaps": {
+        "hqVsToolbar": null,
+        "hqVsPhTabs": null
+      },
+      "planInfo": {
+        "opened": true,
+        "tabs": [
+          {
+            "idx": 0,
+            "key": "claude",
+            "text": "ClaudeTuần 45%",
+            "selected": "false"
+          },
+          {
+            "idx": 1,
+            "key": "codex",
+            "text": "Codexสัปดาห์ 5%",
+            "selected": "false"
+          },
+          {
+            "idx": 2,
+            "key": "ag",
+            "text": "AntigravityClaude 0%",
+            "selected": "true"
+          }
+        ],
+        "panes": {
+          "claude": "ลิมิตแพลน 1 นาที ที่แล้ว Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% <redacted-account> Pro ใช้อยู่ 5 giờ 34% รีเซ็ต เวลา 18:50 Tuần 45% รีเซ็ต ศ. 18/12 00:00 เพิ่มบัญชี Claude อะไรกินโควตาของคุณ? › ข้อมูลที่ Anthropic รายงานของแต่ละบัญชี: ลิมิต 5 ชั่วโมง รายสัปดาห์ และรายสัปดาห์ของแต่ละโมเดล (แสดงเมื่อเริ่มใช้) ชี้ที่บัญชีเพื่อเปลี่ยนชื่อ คลิก ใช้ หรือลาก ⠿ เพื่อตั้งลำดับการสลับ",
+          "codex": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% 1 บัญชี · ล็อกอินเป็น <redacted-account> <redacted-account> Pro ใช้อยู่ สัปดาห์ 5% รีเซ็ต ส. 19/12 11:01 เพิ่มบัญชี Codex",
+          "ag": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% 1 บัญชี · โมเดลที่ใช้: Claude Sonnet 5.5 <redacted-account> Google AI Pro ใช้อยู่ Claude Sonnet 5.5 0% รีเซ็ต เวลา 10:04 Claude Opus 5.5 0% รีเซ็ต เวลา 10:04 โควตาตามที่ Antigravity IDE บันทึกล่าสุด: บัญชีที่ไม่ได้ใช้จะแสดงค่าที่อ่านครั้งสุดท้าย เพิ่มบัญชี Antigravity"
+        }
+      },
+      "chatInfo": {
+        "opened": false,
+        "isList": false,
+        "hasList": false,
+        "channelCount": 0,
+        "channels": []
+      }
+    },
+    "hq-teams-1440": {
+      "url": "http://127.0.0.1:4320/hq#teams",
+      "viewport": {
+        "name": "1440",
+        "width": 1440,
+        "height": 900
+      },
+      "hqTeamInfo": {
+        "htmlLang": "vi",
+        "budgetCount": 3,
+        "budgetKinds": [
+          {
+            "text": "1 Codex <redacted-account>@hotmail.com ← → Tuần 5%",
+            "bars": [
+              {
+                "text": "Tuần 5%",
+                "title": "Tuần: đã dùng 5%, đặt lại 11:01 19-12"
+              }
+            ]
+          },
+          {
+            "text": "2 Antigravity <redacted-account>@gmail.com ← → Chưa đọc được hạn mức",
+            "bars": []
+          },
+          {
+            "text": "3 Claude Code ← → 5 giờ 34% Tuần 45%",
+            "bars": [
+              {
+                "text": "5 giờ 34%",
+                "title": "5 giờ: đã dùng 34%, đặt lại 18:50 12-12"
+              },
+              {
+                "text": "Tuần 45%",
+                "title": "Tuần: đã dùng 45%, đặt lại 00:00 18-12"
+              }
+            ]
+          }
+        ],
+        "budgetRect": {
+          "x": 251.984375,
+          "y": 274.34375,
+          "width": 1159.21875,
+          "height": 202.421875
+        }
+      }
+    },
+    "hq-teams-390": {
+      "url": "http://127.0.0.1:4320/hq#teams",
+      "viewport": {
+        "name": "390",
+        "width": 390,
+        "height": 844
+      },
+      "hqTeamInfo": {
+        "htmlLang": "vi",
+        "budgetCount": 3,
+        "budgetKinds": [
+          {
+            "text": "1 Codex <redacted-account>@hotmail.com ↑ ↓ Tuần 5%",
+            "bars": [
+              {
+                "text": "Tuần 5%",
+                "title": "Tuần: đã dùng 5%, đặt lại 11:01 19-12"
+              }
+            ]
+          },
+          {
+            "text": "2 Antigravity <redacted-account>@gmail.com ↑ ↓ Chưa đọc được hạn mức",
+            "bars": []
+          },
+          {
+            "text": "3 Claude Code ↑ ↓ 5 giờ 34% Tuần 45%",
+            "bars": [
+              {
+                "text": "5 giờ 34%",
+                "title": "5 giờ: đã dùng 34%, đặt lại 18:50 12-12"
+              },
+              {
+                "text": "Tuần 45%",
+                "title": "Tuần: đã dùng 45%, đặt lại 00:00 18-12"
+              }
+            ]
+          }
+        ],
+        "budgetRect": {
+          "x": 16,
+          "y": 391.84375,
+          "width": 358,
+          "height": 484.171875
+        }
+      }
+    }
+  },
+  "screenshots": [
+    "office-nav-1440-vi.png",
+    "office-usage-1440-vi-claude.png",
+    "office-usage-1440-vi-codex.png",
+    "office-usage-1440-vi-ag.png",
+    "office-channels-1440-vi.png",
+    "office-nav-1440-en.png",
+    "office-usage-1440-en-claude.png",
+    "office-usage-1440-en-codex.png",
+    "office-usage-1440-en-ag.png",
+    "office-channels-1440-en.png",
+    "office-nav-1440-th.png",
+    "office-usage-1440-th-claude.png",
+    "office-usage-1440-th-codex.png",
+    "office-usage-1440-th-ag.png",
+    "office-channels-1440-th.png",
+    "office-nav-390-vi.png",
+    "office-usage-390-vi-claude.png",
+    "office-usage-390-vi-codex.png",
+    "office-usage-390-vi-ag.png",
+    "office-channels-390-vi.png",
+    "office-nav-390-en.png",
+    "office-usage-390-en-claude.png",
+    "office-usage-390-en-codex.png",
+    "office-usage-390-en-ag.png",
+    "office-channels-390-en.png",
+    "office-nav-390-th.png",
+    "office-usage-390-th-claude.png",
+    "office-usage-390-th-codex.png",
+    "office-usage-390-th-ag.png",
+    "office-channels-390-th.png",
+    "hq-teams-1440.png",
+    "hq-budget-1440.png",
+    "hq-teams-390.png",
+    "hq-budget-390.png"
+  ]
+}
