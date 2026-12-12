@@ -42,9 +42,7 @@
     ".next-e2e/types/**/*.ts",
     ".next-e2e/dev/types/**/*.ts",
     ".next-verify-T58/types/**/*.ts",
-    ".next-verify-T58/dev/types/**/*.ts",
-    ".next-verify-t-165-d0f2152b8b1dcfd285005a64de147d6ca1bbbb78288b83eb329e0a67cc8f9861/types/**/*.ts",
-    ".next-verify-t-165-d0f2152b8b1dcfd285005a64de147d6ca1bbbb78288b83eb329e0a67cc8f9861/dev/types/**/*.ts"
+    ".next-verify-T58/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
