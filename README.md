@@ -205,7 +205,7 @@ diff --git a/server/hq/example.mjs b/server/hq/example.mjs
 node scripts/check-drive.mjs --path "<đường dẫn tuyệt đối tới Hypexus-Bridge>"
 ```
 
-Script dùng một store tạm nằm ngoài Drive với mã dự án fixture riêng được cho phép để chạy đủ một vòng (xuất `brief.md`/câu hỏi, kiểm tra lọc bí mật, nhập trả lời và kế hoạch qua 2 lượt quét), không chạm dữ liệu thật và chỉ dọn các tệp do chính nó tạo ra. Báo cáo JSON ghi rõ kết quả kiểm trên thư mục Mirror cục bộ; bước xác nhận đồng bộ đám mây vẫn cần tự kiểm tra trực tiếp trên Drive web.
+Script tạo một dự án mẫu trong thư mục `Hypexus-Bridge` đã có và một store tạm bên ngoài Drive. Store này chỉ cho phép dự án mẫu, nên bạn không cần chọn thêm dự án trong Cài đặt để chạy script. Script xuất `brief.md` và câu hỏi mẫu, kiểm tra bộ lọc, rồi nhập câu trả lời và kế hoạch qua hai lượt quét. Script giữ lại cả hai thư mục và ghi đường dẫn vào báo cáo JSON. Để xác nhận đồng bộ lên đám mây, mở thư mục dự án mẫu trên Drive web.
 
 #### 5. Tắt cầu nối và xử lý lỗi thường gặp
 
@@ -315,7 +315,7 @@ diff --git a/server/hq/example.mjs b/server/hq/example.mjs
 node scripts/check-drive.mjs --path "<absolute path to Hypexus-Bridge>"
 ```
 
-The script runs one bridge cycle against a temporary store outside Drive using a specifically allowed fixture project ID (exporting `brief.md`/questions, verifying secret filtering, and importing a synthetic answer and plan across two scans) without touching real user data and cleans up only files it created. Its JSON report distinguishes local mirror verification from manual cloud confirmation on Drive web.
+The script creates a sample project in the existing `Hypexus-Bridge` folder and a temporary store outside Drive. The store allows only that project, so you can run the script without selecting any additional projects in Settings. It exports `brief.md` and a sample question, checks the filter, and imports a sample answer and plan over two scans. It keeps both folders and records their locations in its JSON report. To confirm cloud sync, open the sample project folder in Drive on the web.
 
 #### 5. Disabling the bridge and troubleshooting
 
