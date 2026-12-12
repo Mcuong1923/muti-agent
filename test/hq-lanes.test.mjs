@@ -471,16 +471,26 @@ test('lỗi trước spawn và lỗi khởi chạy CLI không kẹt scope khi th
     assert.equal(ticket.lock, null);
     fs.rmSync(path.join(repo, 'future.js'), { recursive: true });
     await engine.commanderAction(ticket.id, 'retry');
-    await until(() => ticket.status === 'blocked' && !ticket.lock);
+    await until(() => ticket.status === 'blocked' && ticket.lock === null);
     assert.equal(ticket.attempts, 2);
-    assert.ok(store.db.runs.length > 0);
-    assert.ok(store.db.runs.every((r) => r.status === 'error' && /Không chạy được:/.test(r.summary)));
+    assert.equal(store.db.runs.length, 2);
+    for (const run of store.db.runs) {
+      assert.equal(run.status, 'error');
+      if (process.platform === 'win32') {
+        // Supervisor khởi động được và chuyển lỗi CreateProcess của CLI qua stderr.
+        assert.ok(Number.isInteger(run.exitCode) && run.exitCode !== 0);
+        assert.ok(run.tail.some((line) => /^⚠️\s+\S/u.test(line)), JSON.stringify(run.tail));
+      } else {
+        assert.match(run.summary, /Không chạy được:/);
+      }
+    }
     store.db.settings.bins.codex = writeAgent(dir, 'fake', `
       await readPrompt();
       emit({ type: 'item.completed', item: { type: 'agent_message', text: 'Đã thử lại' } });
     `);
     await engine.commanderAction(ticket.id, 'retry');
-    await until(() => ticket.merged && !ticket.lock);
+    await until(() => ticket.merged && ticket.lock === null);
+    assert.deepEqual(store.db.runs.map((run) => run.status), ['error', 'error', 'ok']);
     assert.equal(ticket.result, 'Đã thử lại');
   } finally {
     store.db.settings.autoRun = false;
