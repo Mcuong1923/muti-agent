@@ -1253,16 +1253,16 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     return ticketAction(id, op, options, 'commander');
   }
 
-  async function ticketAction(id, op, { note: text = '', to } = {}, by) {
+  async function ticketAction(id, op, { note: text = '', to, dependsOn, scope } = {}, by) {
     const t = store.ticket(id);
     if (!t) throw new Error('Không có ticket');
     if (commanderActions.has(id)) throw new Error('Ticket đang xử lý yêu cầu khác');
     commanderActions.add(id);
-    try { return await applyCommanderAction(t, op, text, to, by); }
+    try { return await applyCommanderAction(t, op, text, to, by, dependsOn, scope); }
     finally { commanderActions.delete(id); kick(); }
   }
 
-  async function applyCommanderAction(t, op, text, to, by) {
+  async function applyCommanderAction(t, op, text, to, by, dependsOn, scope) {
     if (t.recoveryHold) {
       if (op !== 'retry' || text.trim() !== 'đã kiểm tra tiến trình' || groupExists(t.groupPid, platform) ||
           (t.windowsJob && await windows.inspect(t.windowsJob))) throw new Error('Cần xác minh nhóm tiến trình cũ trước khi chạy lại');
@@ -1273,6 +1273,38 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const busy = Boolean(t.lock && live.has(t.lock));
     if (t.replacedBy && op !== 'cancel') throw new Error('Ticket đã có vé thay thế');
     switch (op) {
+      case 'depends': {
+        if (t.lock || db().runs.some(r => r.ticketId === t.id) ||
+            t.notes?.some(n => /^Bắt đầu (làm|review) \(R-\d+\)$/.test(n.text))) throw new Error('Ticket đã có lượt chạy');
+        if (!Array.isArray(dependsOn)) throw new Error('Danh sách phụ thuộc không hợp lệ');
+        const next = [...new Set(dependsOn)];
+        const ancestors = new Set();
+        for (let parent = store.ticket(t.parentId); parent && !ancestors.has(parent.id); parent = store.ticket(parent.parentId)) ancestors.add(parent.id);
+        for (const id of next) {
+          if (store.ticket(id)?.projectId !== t.projectId) throw new Error(`Không có ticket ${id} trong dự án này`);
+          if (ancestors.has(id)) throw new Error(`Ticket con không thể chờ ticket cấp trên ${id}`);
+          const pending = [id], seen = new Set();
+          while (pending.length) {
+            const current = pending.pop();
+            if (current === t.id) throw new Error('Phụ thuộc tạo vòng');
+            if (seen.has(current)) continue;
+            seen.add(current);
+            pending.push(...(store.ticket(current)?.dependsOn || []));
+          }
+        }
+        note(t, by, `Đổi phụ thuộc: ${JSON.stringify(t.dependsOn || [])} → ${JSON.stringify(next)}`);
+        t.dependsOn = next;
+        break;
+      }
+      case 'scope': {
+        if (t.lock || db().runs.some(r => r.ticketId === t.id) ||
+            t.notes?.some(n => /^Bắt đầu (làm|review) \(R-\d+\)$/.test(n.text))) throw new Error('Ticket đã có lượt chạy');
+        if (!Array.isArray(scope)) throw new Error('Scope phải là mảng tối đa 64 đường dẫn');
+        const next = normalizeScope(store.project(t.projectId).repoPath, scope);
+        note(t, by, `Đổi scope: ${JSON.stringify(t.scope || [])} → ${JSON.stringify(next)}`);
+        t.scope = next;
+        break;
+      }
       case 'approve':
         if (t.status !== 'review' && t.status !== 'blocked' && t.status !== 'waiting') throw new Error('Ticket không ở trạng thái chờ duyệt');
         if (busy) throw new Error('Đang có lượt chạy');
