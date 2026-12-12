@@ -890,20 +890,21 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         store.save();
       },
     });
-    const tail = (line) => { run.tail.push(line.slice(0, 300)); if (run.tail.length > 40) run.tail.shift(); };
     const sanitizeDiagnostic = account ? safeAccountText : maskEmails;
+    const tail = (line) => { run.tail.push(sanitizeDiagnostic(line).slice(0, 300)); if (run.tail.length > 40) run.tail.shift(); };
     const onEvent = (e) => {
       if (account) {
         e = safeAccountRecord(e);
         logFile.write(JSON.stringify(e) + '\n');
-      } else if ((e.t === 'result' && !e.ok) || e.t === 'warning') {
-        e = { ...e, text: maskEmails(e.text || '') };
-      } else if (e.t === 'toolDone' && e.failed) {
-        e = { ...e, ...(e.error ? { error: maskEmails(e.error) } : {}), ...(e.result ? { result: maskEmails(e.result) } : {}) };
+      } else {
+        if (typeof e.text === 'string') e = { ...e, text: maskEmails(e.text) };
+        if (e.t === 'toolDone') {
+          e = { ...e, ...(e.error ? { error: maskEmails(e.error) } : {}), ...(e.result ? { result: maskEmails(e.result) } : {}) };
+        }
       }
       if (e.t === 'text') { L.lastText = e.text; tail(`💬 ${e.text.replace(/\s+/g, ' ').slice(0, 280)}`); }
       if (e.t === 'warning') tail(`⚠️ ${e.text.replace(/\s+/g, ' ').slice(0, 280)}`);
-      if (e.t === 'tool') { run.tools++; L.lastTool = e.name; tail(`🔧 ${e.name} ${JSON.stringify(e.input || {}).slice(0, 200)}`); hook('PreToolUse', { tool_name: e.name, tool_input: e.input || {} }); }
+      if (e.t === 'tool') { run.tools++; L.lastTool = e.name; tail(`🔧 ${e.name} ${sanitizeDiagnostic(JSON.stringify(e.input || {})).slice(0, 200)}`); hook('PreToolUse', { tool_name: e.name, tool_input: e.input || {} }); }
       if (e.t === 'toolDone' && L.lastTool) hook('PostToolUse', { tool_name: L.lastTool, tool_input: {}, tool_response: {} });
       if (e.t === 'quota') {
         markQuota(L, e.resetsAt);
