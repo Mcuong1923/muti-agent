@@ -16,7 +16,9 @@ import { LIBRARIAN_POSITION, canDelegate, companyCto, ticketPlans, effectiveTick
 import { MODEL_ALIASES } from './catalog.mjs';
 import { createDriveBridge } from './drive.mjs';
 import { createDesk } from './desk.mjs';
-import { normalizeUsage, isOut, kindOrder, TIGHT_PCT, pickBackup, budgetBrief, projectKinds } from './budget.mjs';
+import { normalizeUsage, isOut, kindOrder, TIGHT_PCT, pickBackup, budgetBrief, projectKinds, accountBudget, accountReset, profileLimits } from './budget.mjs';
+import { readAccountUsage } from './accounts-usage.mjs';
+import { guardCommitMessage } from './accounts-guard.mjs';
 import { backgroundVerify } from './verify-background.mjs';
 import { reserveVerify, releaseVerify } from './verify.mjs';
 import { normalizeScope, reservationScope, scopesOverlap, relatedRoots } from './lanes.mjs';
@@ -30,6 +32,38 @@ const CONFIG_ERROR = /invalid model selection|(?:unknown|unsupported|invalid|unr
 const RESOLVED = new Set(['done', 'cancelled']);
 const MAX_HOPS = 6;
 const PEER_ROLES = new Set(['dev', 'frontend', 'backend', 'data', 'devops', 'sre', 'tester', 'reviewer', 'security']);
+
+// Giữ mã lỗi để watchdog vẫn nhận ra 429 nếu chẩn đoán của CLI kèm credential.
+function safeAccountText(value) {
+  const text = value.replace(/\bBearer\s+[^\s"']+/gi, 'Bearer [ẩn]')
+    .replace(/(\b(?:[\w-]*api[_-]?key|(?:access|refresh|id|oauth)[_-]?token|client[_-]?secret|password|token)["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[ẩn]');
+  try { guardCommitMessage(text); return text; }
+  catch { return isQuotaError(text) ? 'HTTP 429 · [đã ẩn thông tin đăng nhập]' : '[đã ẩn thông tin đăng nhập]'; }
+}
+
+function safeAccountRecord(record) {
+  return JSON.parse(JSON.stringify(record, (key, value) => {
+    if (/^(?:(?:access|refresh|id|oauth)?[_-]?token|(?:client[_-]?)?secret|.*api[_-]?key|authorization|password|cookie|hq_run_pass)$/i.test(key)) return '[ẩn]';
+    return typeof value === 'string' ? safeAccountText(value) : value;
+  }));
+}
+
+// Chờ hết dòng trước khi lọc vì tên khóa và giá trị có thể nằm ở hai chunk khác nhau.
+function accountLines(consume) {
+  let pending = '', truncated = false;
+  return chunk => {
+    const parts = String(chunk).split('\n');
+    for (const [i, part] of parts.entries()) {
+      const room = 64 * 1024 - pending.length;
+      pending += part.slice(0, room);
+      truncated ||= part.length > room;
+      if (i === parts.length - 1) break;
+      if (pending) consume(truncated ? (isQuotaError(pending) ? 'HTTP 429' : '[Đã lược bỏ dòng quá dài]') : safeAccountText(pending));
+      pending = '';
+      truncated = false;
+    }
+  };
+}
 
 // Manifest do agent khai báo. QA đối chiếu hash trước khi kế thừa kết quả.
 function parseEvidence(value) {
@@ -72,12 +106,50 @@ async function drainGroup(pid) {
 }
 
 export function createEngine({ store, dataDir, port, emitHook = () => {}, log = console, usage = () => null,
+  getAccounts, accountUsage = readAccountUsage,
   watchdog = {}, gitOps: G = git, platform = process.platform, windows = { spawn: spawnWindowsJob, inspect: inspectWindowsJob },
   now = Date.now, workflow = {} }) {
   // hạn mức của 3 tài khoản CLI (văn phòng đọc), và các CLI vừa báo hết hạn mức: kind -> đến khi nào
   const outMarks = {};
-  const budget = () => normalizeUsage(usage());
   const db = () => store.db;
+  let profiles = new Map();
+  function officeUsage() {
+    try { return usage(); } catch { return null; }
+  }
+  const budget = () => {
+    const limits = normalizeUsage(officeUsage(), now());
+    for (const [kind, accounts] of profiles) {
+      Object.assign(limits[kind], profileLimits(accounts, db().accountOutUntil, now()));
+    }
+    return limits;
+  };
+
+  async function refreshAccounts() {
+    const rows = await getAccounts().list();
+    const at = now();
+    const office = rows.length ? officeUsage() : null;
+    const options = { now: at, office, resolveBin: kind => resolveBin(kind, db().settings) };
+    const accounts = await Promise.all(rows.map(async row => {
+      const reading = row.enabled && row.loggedIn ? await accountUsage(row, options) : null;
+      return accountBudget(row, reading, at);
+    }));
+    const groups = new Map();
+    for (const account of accounts.sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101))) {
+      if (!groups.has(account.kind)) groups.set(account.kind, []);
+      groups.get(account.kind).push(account);
+    }
+    profiles = groups;
+  }
+
+  function markQuota(L, resetsAt) {
+    const { account, agent } = L;
+    const at = now();
+    const marks = account ? db().accountOutUntil ??= {} : outMarks;
+    const key = account?.id ?? agent.kind;
+    const known = account ? accountReset(account, marks) : Math.max(budget()[agent.kind]?.until || 0, marks[key] || 0);
+    const reset = [resetsAt, known, account?.resetsAt].find(time => time > at) ?? at + 3600_000;
+    marks[key] = Math.max(known, reset);
+  }
   const live = new Map(); // runId -> { child, run, ticket, agent, mode, decision, lastText }
   const starting = new Map(); // Giữ chỗ trong lúc Git chuẩn bị worktree, trước khi có tiến trình CLI.
   const commanderActions = new Set();
@@ -261,7 +333,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const candidates = poolMembers(ticket);
     const limits = budget();
     const ready = candidates.filter(a => hasQuota(a, limits) && hasCLI(a));
-    const idle = ready.filter(a => !runningFor(a.id));
+    const idle = ready.filter(hasFreeSeat);
     const queued = new Set(db().tickets.filter(isReady).map(t => t.status === 'review' ? t.reviewer : t.assignee));
     const to = idle.find(a => !queued.has(a.id)) || idle[0] || ready[0] || candidates[0];
     if (!to) throw new Error(`Không có người bạn được giao với kỹ năng ${ticket.skill}`);
@@ -387,6 +459,17 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   }
   const runningSlots = () => [...starting.values(), ...live.values()].filter(l => !l.processExited);
   const runningFor = agentId => runningSlots().filter(l => l.agent.id === agentId).length;
+  function selectAccount(agent) {
+    const slots = runningSlots();
+    return profiles.get(agent.kind)?.find(a => {
+      if (!a.capacity || accountReset(a, db().accountOutUntil) > now()) return false;
+      const held = slots.filter(l => l.account?.id === a.id);
+      return held.length < a.capacity && held.filter(l => l.agent.id === agent.id).length < (agent.maxParallel || 1);
+    });
+  }
+  function hasFreeSeat(agent) {
+    return profiles.has(agent.kind) ? Boolean(selectAccount(agent)) : !runningFor(agent.id);
+  }
   function fulfilled(ticket) {
     ticket = effectiveTicket(store, ticket);
     return ticket?.status === 'done' && ticket.merged;
@@ -412,7 +495,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     !a.standby && (PEER_ROLES.has(a.role) || (a.perms?.review && !['lead', 'cto'].includes(a.role))) :
     a.perms?.review && !ROLES[a.role]?.readOnly);
   function pickReviewer(t) {
-    const cands = rosterFor(t.projectId).filter((a) => canReview(a, t) && !isOut(budget(), outMarks, a.kind) && resolveBin(a.kind, db().settings));
+    const cands = rosterFor(t.projectId).filter((a) => canReview(a, t) && hasQuota(a) && hasCLI(a));
     const parentLead = t.parentId && store.ticket(t.parentId)?.assignee;
     const assignee = memberFor(t.projectId, t.assignee);
     return cands.find((a) => a.role === 'reviewer') || cands.find((a) => a.id === parentLead) ||
@@ -440,7 +523,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       const candidates = rosterFor(t.projectId).filter(a => canReview(a, t) && hasCLI(a));
       const author = memberFor(t.projectId, t.assignee) || store.agent(t.assignee) || { id: t.assignee };
       const limits = budget();
-      const available = candidates.filter(a => !runningFor(a.id) && hasQuota(a, limits));
+      const available = candidates.filter(a => hasFreeSeat(a) && hasQuota(a, limits));
       const selected = peerGate?.pickPeer(available, author);
       const peer = available.find(a => a.id === selected?.id);
       if (peer) {
@@ -460,20 +543,31 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     }
   }
 
-  function tick(polling = false) {
+  let refreshing;
+  async function tick(polling = false) {
+    if (shuttingDown || !db().settings.autoRun || !db().tickets.some(isReady)) return;
+    if (getAccounts) {
+      if (refreshing) return;
+      try { await (refreshing = refreshAccounts()); }
+      catch { log.error('[hq] Chưa đọc được kho tài khoản. Sẽ thử lại ở lần lập lịch sau.'); return; }
+      finally { refreshing = null; }
+    }
     if (shuttingDown) return;
     const s = db().settings;
     if (!s.autoRun) return;
     const queue = db().tickets
       .filter(isReady)
-      .sort((a, b) => (b.priority - a.priority) || Number(isPeer(b)) - Number(isPeer(a)) || (a.createdAt - b.createdAt));
+      .sort((a, b) => (b.priority - a.priority) || Number(isPeer(b)) - Number(isPeer(a)) ||
+        Number(Boolean(b.quotaRetryKind)) - Number(Boolean(a.quotaRetryKind)) || (a.createdAt - b.createdAt));
     const waitingWriters = [];
     for (const t of queue) {
       const mode = t.status === 'review' ? 'review' : 'work';
       let member = memberFor(t.projectId, mode === 'review' ? t.reviewer : t.assignee);
       if (mode === 'work' && member) member = scheduleAssignee(t, member);
       if (t.status === 'blocked') continue;
-      if (isPeer(t) && (!canReview(member, t) || !hasQuota(member) || !hasCLI(member) || runningFor(member.id))) {
+      if (isPeer(t) && member && t.quotaRetryKind === member.kind && canReview(member, t) &&
+          hasQuota(member) && hasCLI(member) && !hasFreeSeat(member)) continue;
+      if (isPeer(t) && (!canReview(member, t) || !hasQuota(member) || !hasCLI(member) || !hasFreeSeat(member))) {
         if (t.reviewer) { t.reviewer = ''; store.save(); }
         if (peerGate === undefined) {
           if (!loadingPeerGate) {
@@ -488,10 +582,10 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         if (!member) continue;
       }
       const agent = structuredClone(member);
-      if (runningSlots().length >= (s.maxConcurrent || 3)) continue;
       if (mode === 'review' && (!canReview(agent, t) || !hasQuota(agent) || !hasCLI(agent))) {
         t.reviewer = pickReviewer(t)?.id || '';
         if (!t.reviewer) requestCommanderReview(t);
+        else kick();
         store.save();
         continue;
       }
@@ -502,7 +596,13 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         continue;
       }
       if (!resolveBin(agent.kind, s)) continue;
-      if (runningFor(agent.id) >= (agent.maxParallel || 1)) continue;
+      const account = selectAccount(agent);
+      if (profiles.has(agent.kind)) {
+        if (!account) continue;
+      } else {
+        const legacy = runningSlots().filter(l => !l.account);
+        if (legacy.length >= (s.maxConcurrent || 3) || runningFor(agent.id) >= (agent.maxParallel || 1)) continue;
+      }
       const reader = Boolean(ROLES[agent.role]?.readOnly || (isDirect(t.projectId) && mode === 'review'));
       if (reader && agent.kind === 'agy' && !t.peerReview) {
         t.status = 'blocked';
@@ -530,14 +630,14 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       // nhận việc ngay (đồng bộ, trước mọi await): không ai khác lấy được ticket này nữa
       const runId = `R-${store.next('run')}`;
       t.lock = runId;
-      const queued = { agent, ticket: t, lane };
+      const queued = { agent, ticket: t, lane, account };
       starting.set(runId, queued);
       if (mode === 'work') {
         t.status = 'doing';
         delete t.poolWaitSince;
         delete t.commanderReviewRequested;
       }
-      queued.done = Promise.resolve().then(() => start(runId, t, agent, mode, lane)).catch((err) => {
+      queued.done = Promise.resolve().then(() => start(runId, t, agent, mode, lane, account)).catch((err) => {
         log.error('[hq] start', err);
         note(t, 'hệ thống', `Không chạy được: ${err.message}`, 'error');
         const running = live.get(runId);
@@ -566,6 +666,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     return shuttingDown ||= (async () => {
       clearInterval(poll);
       clearTimeout(kickTimer);
+      if (refreshing) await refreshing.catch(() => {});
       await Promise.all([...starting.values()].map(l => l.done));
       const runs = [...live.values()].filter(l => l.done);
       for (const l of runs) if (!l.finishing || l.background) stopRun(l.run.id);
@@ -607,13 +708,13 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       .map((o) => ({ id: o.id, who: store.agent(o.assignee)?.name || o.assignee, files: o.files }));
   }
 
-  function resumeContext(t, project, agent, bin, readOnly) {
+  function resumeContext(t, project, agent, bin, readOnly, env, account) {
     const cwd = fs.realpathSync(t.worktree);
     const folder = fs.statSync(cwd);
     const exe = fs.statSync(bin);
     const args = buildCommand(agent, { prompt: '', cwd, sessionId: 'session', readOnly }).args;
     const fingerprint = [cwd, folder.dev, folder.ino, fs.realpathSync(bin), exe.ino, exe.mtimeMs, args,
-      process.env.CODEX_HOME, process.env.CLAUDE_CONFIG_DIR, process.env.HOME, budget()[agent.kind]?.account,
+      env.CODEX_HOME, env.CLAUDE_CONFIG_DIR, env.HOME, account?.id ?? budget()[agent.kind]?.account,
       agent, project, teamOf(db(), project), rosterFor(project.id), t.id, t.assignee, t.title, t.body,
       t.kind, t.scope, t.branch, t.parentId, t.dependsOn, t.singleMember, t.delegatedBy, t.accept, t.skill, t.risk,
       ticketPlans(store, t).map(k => k.plan.text)];
@@ -626,7 +727,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     let reason;
     if (!source || source.status !== 'ok' || source.mode !== 'work') reason = 'thiếu lượt làm việc đã hoàn tất trước review';
     else if (source.ticketId !== t.id || source.agentId !== run.agentId || source.projectId !== run.projectId ||
-      source.kind !== run.kind) reason = 'ticket, dự án, agent hoặc CLI đã đổi';
+      source.kind !== run.kind || source.accountId !== run.accountId) reason = 'ticket, dự án, agent, CLI hoặc tài khoản đã đổi';
     else if (!source.resumeContext || source.resumeContext !== run.resumeContext) reason = 'ngữ cảnh hoặc quyền của lượt làm việc đã đổi';
     else if (!validSessionId(source.cliSession)) reason = 'thiếu mã phiên CLI hợp lệ';
     else if (db().runs.some(r => r.kind === source.kind && r.cliSession === source.cliSession &&
@@ -642,13 +743,29 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     return source.cliSession;
   }
 
-  async function start(runId, t, agent, mode, lane) {
+  async function start(runId, t, agent, mode, lane, account) {
     const project = await prepare(t);
     const scopeTracker = await trackScope(t);
     const handover = await handoverPrompt(t.handover);
     const gitDir = isDirect(project) ? '' : await G.gitDirOf(t.worktree);
     const peer = mode === 'review' && t.peerReview;
     const peerHead = peer ? (await G.git(t.worktree, ['rev-parse', 'HEAD'])).out : null;
+    let baseEnv = process.env;
+    if (account) {
+      try {
+        const repository = getAccounts();
+        const current = (await repository.list()).find(a => a.id === account.id);
+        const holders = [...live.values(), ...starting.values()].filter(l => !l.processExited && l.account?.id === account.id);
+        if (!current?.loggedIn || !current.enabled || holders.indexOf(starting.get(runId)) >= current.maxConcurrent ||
+            accountReset(account, db().accountOutUntil) > now()) {
+          t.status = mode === 'review' ? 'review' : 'todo';
+          t.lock = null;
+          store.save();
+          return;
+        }
+        baseEnv = repository.env(account.id);
+      } catch { throw new Error('Không thể mở môi trường của tài khoản đã chọn'); }
+    }
     if (JSON.stringify(memberFor(project.id, agent.id)) !== JSON.stringify(agent)) {
       throw new Error('Cấu hình hoặc quyền của agent đã đổi trong lúc chuẩn bị lượt chạy');
     }
@@ -656,10 +773,12 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const sessionId = crypto.randomUUID();
     const pass = crypto.randomBytes(18).toString('hex');
     const run = { id: runId, agentId: agent.id, ticketId: t.id, projectId: project.id, kind: agent.kind, model: agent.model || '', effort: resolveEffort(agent), role: agent.role, teamId: agent.teamId || '', mode, sessionId, pass, status: 'running', startedAt: now(), endedAt: 0, summary: '', tail: [], tools: 0, cost: 0 };
+    if (account) run.accountId = account.id;
     let resumeId;
     if (mode === 'work') {
-      run.resumeContext = resumeContext(t, project, agent, bin, lane?.reader);
-      if (Object.hasOwn(t, 'fixAfterReview')) resumeId = reviewSession(t, run);
+      run.resumeContext = resumeContext(t, project, agent, bin, lane?.reader, baseEnv, account);
+      if (handover) delete t.fixAfterReview;
+      else if (Object.hasOwn(t, 'fixAfterReview')) resumeId = reviewSession(t, run);
     }
     run.timeBoxMin = timeBox(t, agent, mode, db().settings);
     run.intent = runIntent(t, run.role, mode);
@@ -672,6 +791,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     if (gitDir) fs.writeFileSync(path.join(gitDir, 'hq-run.json'), JSON.stringify({ url: `http://127.0.0.1:${port}`, pass, run: runId }));
     const inbox = takeInbox(agent.id, project.id);
     let prompt = buildPrompt({ store, handover, timeBoxMin: run.timeBoxMin, agent, ticket: t, project, mode, cwd: t.worktree, branch: t.branch, inbox, hqBin, overlaps: overlapsFor(t), budget: mode === 'work' && ROLES[agent.role]?.commandPriority ? budgetBrief(budget(), outMarks, db().settings, now(), projectKinds(project, teamOf(db(), project))) : '' });
+    if (account) prompt = prompt.split('\n').map(safeAccountText).join('\n');
     if (peer) prompt += '\nGiữ nguyên worktree khi rà soát. Nếu không gọi được hq review, dùng một dòng DUYỆT: <lý do> hoặc TRẢ LẠI: <lý do>.';
     let tempDir;
     if (agent.kind === 'codex') {
@@ -681,7 +801,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       starting.get(runId).tempDir = tempDir;
     }
     const { args, stdin, endStdin } = buildCommand(agent, { prompt, cwd: t.worktree, sessionId, resumeId, tempDir, readOnly: peer || lane?.reader });
-    const env = { ...prependPath(process.env, binDir, platform), HQ_URL: `http://127.0.0.1:${port}`, HQ_RUN_PASS: pass, HQ_RUN: runId, HQ_AGENT: agent.id, HQ_TICKET: t.id, OFFICE_DIST_DIR: '.next-verify-' + t.id.toLowerCase(), E2E_OUT: 'test-results-' + t.id.toLowerCase() };
+    const env = { ...prependPath(baseEnv, binDir, platform), HQ_URL: `http://127.0.0.1:${port}`, HQ_RUN_PASS: pass, HQ_RUN: runId, HQ_AGENT: agent.id, HQ_TICKET: t.id, OFFICE_DIST_DIR: '.next-verify-' + t.id.toLowerCase(), E2E_OUT: 'test-results-' + t.id.toLowerCase() };
     if (tempDir) {
       if (platform === 'win32') for (const key of Object.keys(env)) if (/^(tmpdir|tmp|temp)$/i.test(key)) delete env[key];
       Object.assign(env, { TMPDIR: tempDir, TMP: tempDir, TEMP: tempDir });
@@ -699,26 +819,27 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       : spawn(command.file, command.args, { ...options, ...command.options, detached: true });
     if ((lane || windowsJob) && child.pid) t.groupPid = child.pid;
     const tree = windowsJob && windowsJobLifecycle(child, windowsJob, err => log.error('[hq] Windows Job', err), windows.inspect);
-    const logFile = fs.createWriteStream(path.join(runsDir, `${runId}.log`), { flags: 'a' });
-    const L = { scopeTracker, lane, child, tree, run, ticket: t, agent, mode, peer, peerHead, decision: null, lastText: '', result: null, lastTool: '' };
+    const logFile = fs.createWriteStream(path.join(runsDir, `${runId}.log`), { flags: 'a', mode: 0o600 });
+    const L = { scopeTracker, lane, account, child, tree, run, ticket: t, agent, mode, peer, peerHead, decision: null, lastText: '', result: null, lastTool: '' };
     logFile.on('error', (err) => { L.logError = err; });
     const logClosed = new Promise(resolve => logFile.once('close', resolve));
     logFile.write(`### ${new Date().toISOString()} ${agent.kind} ${bin} ${args.filter((a) => a !== prompt).join(' ')}\n### PROMPT\n${prompt}\n### OUTPUT\n`);
     starting.delete(runId);
     live.set(runId, L);
+    delete t.quotaRetryKind;
     if (mode === 'review') finishReviewWait(t);
 
     // văn phòng 3D: lượt chạy hiện thành một nhân viên ngồi ở bàn của dự án
     const hook = (ev, extra = {}) => { try { emitHook({ hook_event_name: ev, session_id: sessionId, cwd: t.worktree, permission_mode: 'bypassPermissions', hq_name: `${agent.name} · ${t.id}`, hq_agent: agent.id, hq_kind: agent.kind, ...extra }); } catch (err) { log.error('[hq] 3d', err.message); } };
     const parse = createParser(agent.kind);
     let buf = '';
-    L.writeLog = chunk => logFile.write(chunk);
+    L.writeLog = account ? accountLines(line => logFile.write(line + '\n')) : chunk => logFile.write(chunk);
     L.watch = monitorRun({ ...watchdog, run, workerPid: () => L.background?.pid, pid: child.pid, idleMin: db().settings.runTimeoutMin,
       changed: scopeTracker.changed,
       warn(reason) { note(t, 'hệ thống', 'B1 · chậm · ' + reason, 'warning'); store.save(); },
       stop() {
         if (run.stopReason.cause === 'quota' && !L.quotaRejected) {
-          outMarks[agent.kind] = Math.max(outMarks[agent.kind] || 0, budget()[agent.kind]?.until || now() + 60 * 60e3);
+          markQuota(L);
         }
         if (!L.finishing || L.background) stopRun(runId);
         store.save();
@@ -726,13 +847,16 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     });
     const tail = (line) => { run.tail.push(line.slice(0, 300)); if (run.tail.length > 40) run.tail.shift(); };
     const onEvent = (e) => {
+      if (account) {
+        e = safeAccountRecord(e);
+        logFile.write(JSON.stringify(e) + '\n');
+      }
       if (e.t === 'text') { L.lastText = e.text; tail(`💬 ${e.text.replace(/\s+/g, ' ').slice(0, 280)}`); }
       if (e.t === 'warning') tail(`⚠️ ${e.text.replace(/\s+/g, ' ').slice(0, 280)}`);
       if (e.t === 'tool') { run.tools++; L.lastTool = e.name; tail(`🔧 ${e.name} ${JSON.stringify(e.input || {}).slice(0, 200)}`); hook('PreToolUse', { tool_name: e.name, tool_input: e.input || {} }); }
       if (e.t === 'toolDone' && L.lastTool) hook('PostToolUse', { tool_name: L.lastTool, tool_input: {}, tool_response: {} });
       if (e.t === 'quota') {
-        const until = e.resetsAt || now() + 60 * 60e3;
-        outMarks[agent.kind] = Math.max(outMarks[agent.kind] || 0, until);
+        markQuota(L, e.resetsAt);
         if (e.rejected) L.quotaRejected = true;
       }
       if (e.t === 'result') {
@@ -746,25 +870,35 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       if (!L.stopped) L.watch.event(e);
       store.save();
     };
+    const readOutput = line => {
+      if (!line) return;
+      if (line.startsWith('{')) {
+        for (const e of parse(line)) onEvent(e);
+      } else {
+        const message = account ? safeAccountText(line) : line;
+        if (account) logFile.write(message + '\n');
+        L.watch.stderr(message);
+      }
+    };
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
-      logFile.write(chunk);
+      if (!account) logFile.write(chunk);
       buf += chunk;
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-        if (line) {
-          if (!line.startsWith('{')) L.watch.stderr(line);
-          else for (const e of parse(line)) onEvent(e);
-        }
+        readOutput(line);
       }
     });
     let stderr = '';
     const diagnostic = line => {
+      if (account && line) logFile.write(line + '\n');
       if (line && !L.stopped) { tail('⚠️ ' + line); L.watch.stderr(line); }
     };
+    const accountStderr = account && accountLines(diagnostic);
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', chunk => {
+      if (accountStderr) return accountStderr(chunk);
       logFile.write(chunk);
       const lines = (stderr + chunk).split(/\r?\n/);
       stderr = lines.pop().slice(-4000);
@@ -781,8 +915,9 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     L.done = new Promise(resolve => child.once('close', resolve)).then(async (code) => {
       L.finishing = true;
       try {
-        diagnostic(stderr.trim());
-        if (buf.trim()) for (const e of parse(buf.trim())) onEvent(e);
+        if (accountStderr) accountStderr('\n');
+        else diagnostic(stderr.trim());
+        readOutput(buf.trim());
       } finally {
         if (code !== 0) L.background?.stop('agent thoát ' + (child.signalCode || code));
         await L.background?.done;
@@ -792,6 +927,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         if (L.verifyOwner) {
           try { releaseVerify(); } catch (err) { log.error('[hq] Nhả khóa verify', err); }
         }
+        if (account) L.writeLog('\n');
         logFile.end(`\n### EXIT ${code}\n`);
         await logClosed;
         hook('Stop');
@@ -835,21 +971,34 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   async function handoff(L, end) {
     const { run, ticket: t } = L;
     const { code, cause, reason, minutes } = run.stopReason;
-    t.b2Count = (t.b2Count || 0) + 1;
+    const rotate = cause === 'quota' && (Boolean(L.account) || profiles.size > 0);
+    // 429 kết thúc lượt của profile này. Các lần luân chuyển tài khoản không
+    // phải các lần thử lại cùng lỗi của watchdog trên phần việc đang dở.
+    const attempt = rotate ? 1 : (t.b2Count || 0) + 1;
+    if (!rotate) t.b2Count = attempt;
     if (cause === 'exit') t.attempts++;
     delete t.fixAfterReview;
     run.summary = `${code} · ${reason} · ${minutes.toFixed(2)} phút`;
-    const diagnosis = `B2 lần ${t.b2Count} · ${run.id} · ${run.summary}`;
+    const diagnosis = `B2 ${rotate ? 'hết hạn mức' : 'lần ' + attempt} · ${run.id} · ${run.summary}`;
     note(t, 'hệ thống', diagnosis, 'error');
     try {
-      run.handover = await writeHandover(dataDir, L, isDirect(t.projectId) ? null : G.git);
+      const source = L.account || rotate ? { ...L, ticket: safeAccountRecord({ ...t, b2Count: attempt }), scopeTracker: {
+        report: async git => (await L.scopeTracker.report(git)).split('\n').map(safeAccountText).join('\n'),
+      } } : L;
+      run.handover = await writeHandover(dataDir, source, isDirect(t.projectId) ? null : G.git);
       t.handover = run.handover;
     } catch (err) {
       notifyCommander(t, diagnosis + ' · Không ghi được bàn giao: ' + err.message);
       throw err;
     }
     // Công bố kết quả cùng lượt với thông báo và người nhận, sau khi file đã ghi xong.
-    t.status = routeHandover(L, diagnosis + '\n' + run.handover);
+    if (rotate) {
+      // Tick đọc lại quota sau khi file đã sẵn sàng. Ghế đang bận vẫn có thể tiếp sức.
+      t.quotaRetryKind = L.agent.kind;
+      note(t, 'hệ thống', 'Đã ghi bàn giao. Ưu tiên tài khoản còn hạn mức của ' + KINDS[L.agent.kind].label, 'reroute');
+      if (L.mode === 'review') startReviewWait(t);
+      t.status = L.mode === 'review' ? 'review' : 'todo';
+    } else t.status = routeHandover(L, diagnosis + '\n' + run.handover);
     Object.assign(run, end);
   }
 
@@ -961,7 +1110,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       const cause = L.denied ? 'permission' : quota ? 'quota' : config ? 'config' : empty ? 'empty' : 'exit';
       const reason = L.denied || quota || config || (empty ? 'CLI kết thúc nhưng không có báo cáo bằng văn bản hoặc qua HQ.'
         : 'CLI thoát lỗi (mã ' + code + '): ' + (L.spawnError ? run.summary : diagnostics.at(-1) || run.summary));
-      if (quota) outMarks[agent.kind] = Math.max(outMarks[agent.kind] || 0, budget()[agent.kind]?.until || now() + 60 * 60e3);
+      if (quota) markQuota(L);
       run.stopReason = { code: 'S4', cause, reason, at: end.endedAt, minutes: (end.endedAt - run.startedAt) / 60000 };
     }
     if (run.stopReason) {
@@ -1002,7 +1151,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       }
     } else {
       try {
-        await G.commitAll(t.worktree, `${t.id}: ${t.title}\n\n${agent.name} (${agent.kind})${mode === 'review' ? ' — review' : ''}`);
+        await G.commitAll(t.worktree, `${t.id}: ${t.title}\n\n${agent.name} (${agent.kind})${mode === 'review' ? ' — review' : ''}`, { scope: t.scope });
         if (mode === 'work' && ok) delete t.reportOnlyViolation;
       }
       catch (err) {
@@ -1220,25 +1369,31 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       if (!replacement) blockQuota(t, member, 'trước khi bắt đầu');
       return replacement;
     }
-    if (!t.skill || t.delegatedBy || !runningFor(member.id)) {
+    if (!t.skill || t.delegatedBy || t.quotaRetryKind === member.kind || hasFreeSeat(member)) {
       if (t.poolWaitSince !== undefined) { delete t.poolWaitSince; store.save(); }
       return member;
     }
     if (t.poolWaitSince === undefined) { t.poolWaitSince = now(); store.save(); }
     if (now() - t.poolWaitSince < STEAL_AFTER_MS) return member;
-    const next = poolMembers(t).find(a => a.id !== member.id && !runningFor(a.id) && hasQuota(a, limits) && hasCLI(a));
+    const next = poolMembers(t).find(a => a.id !== member.id && hasFreeSeat(a) && hasQuota(a, limits) && hasCLI(a));
     if (!next) return member;
     return assignFromPool(t, next, `Chờ ${member.name} hơn 5 phút → chuyển ${t.id} cho ${next.name}`);
   }
 
-  // Hạn mức dùng chung theo CLI. Vé có skill chỉ chuyển sang người cùng kỹ năng.
+  // Chỉ đổi CLI khi tất cả tài khoản của CLI hiện tại đều không dùng được.
   function reroute(t, member, when) {
     const limits = budget();
-    const choices = !t.skill || t.delegatedBy ? [] : poolMembers(t).filter(a =>
-      a.kind !== member.kind && hasQuota(a, limits) && hasCLI(a));
+    const eligible = a => a.kind !== member.kind && hasQuota(a, limits) && hasCLI(a) &&
+      !(a.kind === 'agy' && ROLES[a.role]?.readOnly) &&
+      (!t.quotaRetryKind || !db().settings.bins?.[member.kind] || db().settings.bins[a.kind] || profiles.has(a.kind) || limits[a.kind]?.known);
+    const choices = !t.skill || t.delegatedBy ? [] : poolMembers(t).filter(eligible);
     const backup = !t.skill && !t.delegatedBy && pickBackup(db(), member, limits, outMarks, now(),
-      a => memberFor(t.projectId, a.id) && hasCLI(a));
-    const next = choices.find(a => !runningFor(a.id)) || choices[0] || (backup && memberFor(t.projectId, backup.agent.id));
+      a => memberFor(t.projectId, a.id) && eligible(a));
+    const order = kindOrder(db().settings);
+    const sameRole = (profiles.has(member.kind) || t.quotaRetryKind) && !t.skill && !t.delegatedBy && rosterFor(t.projectId)
+      .filter(a => a.role === member.role && eligible(a))
+      .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))[0];
+    const next = choices.find(hasFreeSeat) || choices[0] || (backup && memberFor(t.projectId, backup.agent.id)) || sameRole;
     if (!next) return null;
     const text = `⏳ ${member.name} (${KINDS[member.kind]?.label || member.kind}) hết hạn mức ${when} → chuyển ${t.id} cho ${next.name} (${KINDS[next.kind]?.label || next.kind}${next.standby ? ', Nhóm dự phòng' : ''})`;
     assignFromPool(t, next, text);
@@ -1403,6 +1558,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const L = runByPass(pass);
     if (!L || L.stopped || L.cancelled || L.finishing) throw new Error('Phiên hq không hợp lệ hoặc đã kết thúc');
     const { agent, ticket: t, mode } = L;
+    if (L.account) a = safeAccountRecord(a);
     const role = ROLES[agent.role];
     const readOnly = L.peer || (L.lane?.reader ?? role?.readOnly);
     const p = agent.perms || {};

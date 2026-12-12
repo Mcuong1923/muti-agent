@@ -2,8 +2,7 @@
 // thứ tự ưu tiên khi chia việc (mặc định Codex → Antigravity → Claude: Codex là gói Pro, dư token nhất), và "Nhóm dự phòng"
 // tự nhận việc thay khi tài khoản của người đang làm hết hạn mức.
 //
-// Hạn mức tính theo tài khoản của từng CLI chứ không theo agent: mọi agent Codex dùng chung một tài khoản. Vì thế người
-// thay thế luôn là agent chạy bằng CLI khác còn hạn mức.
+// Khi chưa cấu hình profile HQ cho một CLI, dùng đồng hồ tài khoản Office như trước.
 import { randomUUID } from 'node:crypto';
 import { ROLES, KINDS, defaultPerms } from './roles.mjs';
 
@@ -38,7 +37,33 @@ export function normalizeUsage(raw, now = Date.now()) {
 
 /** Tài khoản của CLI này đang hết hạn mức (theo đồng hồ đọc được, hoặc vì vừa bị CLI báo hết) */
 export function isOut(usage, outMarks, kind, now = Date.now()) {
+  if (usage?.[kind]?.profiled) return usage[kind].unavailable || usage[kind].until > now;
   return (usage?.[kind]?.until || 0) > now || (outMarks?.[kind] || 0) > now;
+}
+
+// Chỉ giữ số liệu cần cho lịch. Email, đường dẫn và nhãn tùy ý từ CLI không vào DB/prompt.
+export function accountBudget({ id, kind, enabled, loggedIn, maxConcurrent }, reading, now) {
+  const windows = (reading?.windows || []).filter(w => live(w, now));
+  const top = windows.reduce((a, w) => !a || Number(w.pct) > Number(a.pct) ? w : a, null);
+  const until = windows.reduce((end, w) => w.pct >= OUT_PCT
+    ? Math.max(end, w.resetsAt || now + 3600_000) : end, reading?.until || 0);
+  return { id, kind, capacity: enabled && loggedIn ? maxConcurrent : 0,
+    pct: top ? Math.max(0, Math.min(100, Number(top.pct))) : null, resetsAt: top?.resetsAt || 0, until };
+}
+
+export function accountReset(account, marks) {
+  const mark = marks?.[account.id];
+  return Math.max(account.until, Number.isFinite(mark) ? mark : 0);
+}
+
+// Lịch đã xếp các profile theo phần trăm sử dụng tăng dần.
+export function profileLimits(accounts, marks, now) {
+  const reset = a => accountReset(a, marks);
+  const active = accounts.filter(a => a.capacity > 0);
+  const best = active.find(a => reset(a) <= now);
+  return { profiled: true, unavailable: !active.length, known: !best || best.pct !== null, windows: [], account: '',
+    pct: best?.pct ?? null, resetsAt: best?.resetsAt || null,
+    until: best || !active.length ? 0 : Math.min(...active.map(reset)) };
 }
 
 export const kindOrder = (settings) => {
