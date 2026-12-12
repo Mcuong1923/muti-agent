@@ -1,12 +1,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isolateHqTests } from './fake-agent.mjs';
 
 export const hqScript = fileURLToPath(new URL('../bin/hq.mjs', import.meta.url));
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 
 export { isolateHqTests as isolateHqFixtures };
+
+export async function waitForFixture(check, message = 'Hết thời gian chờ fixture') {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const value = check();
+    if (value) return value;
+    await delay(20);
+  }
+  throw new Error(message);
+}
 
 const fixtureGuard = `
 const fs = require('node:fs');

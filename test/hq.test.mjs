@@ -11,8 +11,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import http from 'node:http';
 import { createHq } from '../server/hq/api.mjs';
-import { isolateHqTests, writeFakeAgent } from './fake-agent.mjs';
+import * as agentFixtures from './fake-agent.mjs';
 
+const { isolateHqTests, writeFakeAgent, writeFakeTaskChecks } = agentFixtures;
 isolateHqTests();
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -56,6 +57,22 @@ test('luồng trưởng nhóm → 2 dev song song → review → gộp', { timeo
   const data = path.join(tmp, 'data'), repo = path.join(tmp, 'repo');
   fs.mkdirSync(repo);
   fs.writeFileSync(path.join(repo, 'README.md'), '# thử\n');
+  fs.mkdirSync(path.join(repo, 'scripts'));
+  fs.writeFileSync(path.join(repo, 'scripts', 'module-map.mjs'), `
+    if (process.argv[2] !== '--check') throw new Error('Thiếu --check');
+  `);
+  fs.mkdirSync(path.join(repo, 'test'));
+  fs.writeFileSync(path.join(repo, 'test', 'hq-example.test.mjs'), String.raw`
+    import assert from 'node:assert/strict';
+    import fs from 'node:fs';
+    import { test } from 'node:test';
+    test('agent giả ghi đầu ra trong worktree', () => {
+      const files = ['a.txt', 'b.txt'].filter(file => fs.existsSync(file));
+      assert.ok(files.length);
+      for (const file of files) assert.match(fs.readFileSync(file, 'utf8'), /^\w+ T-\d+\s*$/m);
+    });
+  `);
+  writeFakeTaskChecks?.(repo);
   const g = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8' }).trim();
   g('init', '-b', 'main'); g('add', '-A'); g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-m', 'init');
   // agent giả cho cả 3 loại CLI
@@ -93,7 +110,7 @@ test('luồng trưởng nhóm → 2 dev song song → review → gộp', { timeo
     assert.match(root.plan?.text || '', /Duyệt từng thay đổi/);
     const kids = st.tickets.filter((t) => t.parentId === ticket.id);
     assert.equal(kids.length, 2);
-    for (const k of kids) { assert.equal(k.status, 'done', dump()); assert.ok(k.merged); assert.ok(k.notes.some((n) => n.kind === 'approve'), 'phải qua review'); }
+    for (const k of kids) { assert.equal(k.status, 'done', dump()); assert.ok(k.merged); assert.ok(k.notes.some((n) => n.kind === 'approve'), 'phải được duyệt'); }
     assert.deepEqual(kids.map((k) => k.assignee).sort(), ['antigravity', 'codex']);
     // 2 việc con chạy song song (khoảng thời gian chạy chồng lên nhau)
     const kr = st.runs.filter((r) => kids.some((k) => k.id === r.ticketId) && r.mode === 'work');

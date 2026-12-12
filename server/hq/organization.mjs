@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { ROLES, chooseCoordinator, canAssign, defaultPerms, inProject } from './roles.mjs';
+import { ROLES, chooseCoordinator, canAssign, defaultPerms, inProject, reportsTo } from './roles.mjs';
 import { CLAUDE_MODELS, CODEX_FALLBACK } from './catalog.mjs';
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const MODELS = { codex: CODEX_FALLBACK, claude: CLAUDE_MODELS, agy: [] };
 
 export const LIBRARIAN_POSITION = { id: 'librarian', title: 'Tra cứu & Tạo ảnh', role: 'librarian', duties: 'Trả lời câu hỏi tài liệu, kiến thức và tạo ảnh cho cả phòng ban để tiết kiệm token của CLI lập trình.' };
+const DEPUTY_TITLE = 'Tech Lead phụ';
 
 const STANDARD_POSITIONS = [
   { id: 'lead', title: 'Tech Lead', role: 'lead', duties: 'Chia việc, sắp thứ tự phụ thuộc, theo dõi tiến độ và tổng hợp kết quả gửi CTO.' },
@@ -44,8 +45,11 @@ export function projectRoster(db, project) {
   if (!team) return enabled.filter((a) => a.id === cto?.id || (!a.teamOnly && inProject(a, project.id)));
 
   const byId = new Map(enabled.map((agent) => [agent.id, agent]));
-  const lead = byId.get(team.positions.find((position) => position.role === 'lead')?.agentId);
-  const leadId = lead && inProject(lead, project.id) ? lead.id : '';
+  const holder = deputy => {
+    const agent = byId.get(team.positions.find(p => p.role === 'lead' && Boolean(p.deputy) === deputy)?.agentId);
+    return agent && inProject(agent, project.id) ? agent.id : '';
+  };
+  const leadId = holder(false) || holder(true);
   const roster = cto ? [{ ...cto, reportsTo: '', teamId: team.id }] : [];
   for (const position of team.positions) {
     const base = byId.get(position.agentId);
@@ -59,6 +63,7 @@ export function projectRoster(db, project) {
       effort: position.effort || base.effort,
       teamId: team.id,
       reportsTo: position.role === 'lead' ? cto?.id || '' : leadId,
+      ...(position.deputy && leadId !== base.id ? { deputyOf: leadId } : {}),
       perms: defaultPerms(position.role),
     });
   }
@@ -87,7 +92,7 @@ export function canDelegate(from, to) {
   if (!from.teamId) return true;
   if (from.teamId !== to.teamId) return false;
   if (from.role === 'cto') return to.role === 'lead' && to.reportsTo === from.id;
-  if (from.role === 'lead') return to.id === from.id || to.reportsTo === from.id;
+  if (from.role === 'lead') return to.id === from.id || reportsTo(to, from);
   return true;
 }
 
@@ -160,8 +165,12 @@ export function changeOrganization(db, section, input) {
   }
   const { role } = input;
   if (!Object.hasOwn(ROLES, role) || role === 'cto') throw new Error('Chọn vai trò của phòng ban');
-  if (role === 'lead' && team.positions.some((p) => p !== current && p.role === 'lead')) {
-    throw new Error('Mỗi phòng ban có một Tech Lead');
+  const title = String(input.title || '').trim().slice(0, 80);
+  // Form vị trí đã có vai trò và chức danh; dùng cùng vai trò Lead để giữ quyền hiện có.
+  const deputy = role === 'lead' && (typeof input.deputy === 'boolean' ? input.deputy :
+    Boolean(current?.deputy) || title.normalize('NFC').toLowerCase() === DEPUTY_TITLE.toLowerCase());
+  if (role === 'lead' && team.positions.some(p => p !== current && p.role === 'lead' && Boolean(p.deputy) === deputy)) {
+    throw new Error(deputy ? 'Mỗi phòng ban có một Tech Lead phụ' : 'Đặt chức danh “Tech Lead phụ” để thêm vị trí Lead thứ hai');
   }
   const desk = Boolean(ROLES[role].desk);
   if (desk && team.positions.some((p) => p !== current && p.role === role)) {
@@ -174,11 +183,12 @@ export function changeOrganization(db, section, input) {
     if (companyCto(db)?.id === agentId || db.settings.ctoAgentId === agentId) throw new Error('CTO phụ trách toàn công ty');
     if (team.positions.some((p) => p !== current && p.agentId === agentId)) throw new Error('Agent đã có vị trí trong phòng ban này');
   }
-  if (current && (role !== current.role || agentId !== current.agentId)) checkVacate();
+  if (current && (role !== current.role || agentId !== current.agentId || deputy !== Boolean(current.deputy))) checkVacate();
   const position = {
     id: current?.id || randomUUID(), role, agentId, effort: desk ? '' : parseEffort(input.effort),
-    title: String(input.title || '').trim().slice(0, 80) || ROLES[role].label,
+    title: title || (deputy ? DEPUTY_TITLE : ROLES[role].label),
     duties: String(input.duties || '').trim().slice(0, 4000),
+    deputy,
   };
   if (current) Object.assign(current, position);
   else team.positions.push(position);
