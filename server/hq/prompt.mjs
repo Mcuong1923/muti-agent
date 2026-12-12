@@ -34,7 +34,7 @@ export function buildPrompt({ store, agent, ticket, project, mode, cwd, branch, 
     L.push(`Phòng ban: ${department.name}. ${department.description || ''} Báo cáo cho ${agent.reportsTo || 'CEO'}.`);
     if (agent.duties) L.push(agent.duties);
     if (agent.role === 'cto') L.push('Lưu kế hoạch, giao Tech Lead chia việc và tổng hợp cho CEO.');
-    if (agent.role === 'lead') L.push('Kế thừa kế hoạch CTO, chỉ lưu phần điều chỉnh. Chia việc, nghiệm thu và tổng hợp cho CTO.');
+    if (agent.role === 'lead') L.push('Kế thừa kế hoạch CTO, chỉ lưu phần điều chỉnh. Chia việc có --scope và --accept; cổng tự động duyệt vé con (rủi ro cao chuyển peer review), bạn chỉ nghiệm thu và tổng hợp cho CTO.');
   }
   if (project.objective) L.push(`Mục tiêu dự án do CEO đặt:\n${project.objective}`);
   if (project.requirements) L.push(`Yêu cầu dự án do CEO đặt:\n${project.requirements}`);
@@ -73,12 +73,15 @@ export function buildPrompt({ store, agent, ticket, project, mode, cwd, branch, 
     L.push(`\n## Việc của bạn: REVIEW ticket ${ticket.id}`);
     L.push(`Tiêu đề: ${ticket.title}\nNgười làm: ${author}\nYêu cầu:\n${ticket.body || '(không có mô tả)'}`);
     if (ticket.result) L.push(`\nNgười làm tóm tắt: ${ticket.result}`);
+    if (ticket.risk === 'high') L.push('Vé rủi ro cao: kiểm kỹ ranh giới module, bảo mật và hồi quy.');
     L.push(readOnly ? 'Đọc tệp và kết quả của ticket để trả nhận xét.' : `\nXem thay đổi bằng: git diff ${INTEGRATION}...HEAD (và git log ${INTEGRATION}..HEAD). Chạy thử/test nếu cần. Đừng sửa code của người khác — nếu cần sửa, trả lại kèm nhận xét rõ ràng.`);
     if (direct) L.push('Nếu sandbox chặn hq, trả đúng một dòng DUYỆT: nhận xét hoặc TRẢ LẠI: lý do.');
     L.push(`Kết thúc BẮT BUỘC bằng một trong hai lệnh:\n  hq review approve "nhận xét ngắn"\n  hq review reject "cần sửa gì, ở file nào"`);
   } else {
     L.push(`\n## Việc của bạn: ticket ${ticket.id}${ticket.createdBy ? ` (giao bởi ${ticket.createdBy})` : ''}`);
     L.push(`Tiêu đề: ${ticket.title}\n${ticket.body || ''}`);
+    if (ticket.accept?.length) L.push(`Lệnh nghiệm thu bắt buộc (thoát 0):\n${ticket.accept.map((c) => `- ${c}`).join('\n')}`);
+    if (ticket.risk === 'high') L.push('Mức rủi ro: cao (qua peer review sau khi cổng tự động đạt).');
     const fb = (ticket.notes || []).filter((n) => n.kind === 'reject' || n.kind === 'conflict' || n.kind === 'commander').slice(-4);
     if (fb.length) { L.push(`\nPhản hồi cần xử lý:`); for (const n of fb) L.push(`- (${n.by}) ${n.kind === 'commander' ? n.text : oneLine(n.text, 180)}`); }
     if (ticket.dependsOn?.length) {
@@ -105,6 +108,9 @@ export function buildPrompt({ store, agent, ticket, project, mode, cwd, branch, 
     }
     if (readOnly) L.push('Đối chiếu tĩnh các tệp, hook và bằng chứng. Ghi rõ phần cần QA chạy lại.');
     else L.push('Đối chiếu SHA-256 của tệp bằng chứng và phiên bản các tệp/hook trong báo cáo với hiện trạng. Kiểm tra phần thay đổi (delta) và chạy một bộ smoke trước. Mở rộng hồi quy khi thiếu bằng chứng, baseline cũ, hash sai, ảnh hưởng vùng dùng chung hoặc smoke/delta lỗi. Giữ đủ kiểm tra bắt buộc của ticket. Ghi lệnh, kết quả và phạm vi đã xác nhận vào bằng chứng bàn giao.');
+    if (agent.role === 'tester' && mode === 'work') {
+      L.push('QA theo tầng: gửi shard E2E bằng hq verify e2e --shard i/n (server chạy song song, trả ngay), đọc báo cáo shard và chỉ kiểm bằng mắt trong giới hạn 25 phút. Xem CI bằng hq ci status.');
+    }
   }
   if (overlaps?.length) {
     L.push(`\n## Tránh sửa đè`);
@@ -122,7 +128,11 @@ export function buildPrompt({ store, agent, ticket, project, mode, cwd, branch, 
   if (agent.role === 'ba') L.push('Lấy danh sách màn hình từ Lead/Dev, đối chiếu handler và lập bảng route – form – hook – tiêu chí nghiệm thu.');
   if (mode === 'work' && ticket.kind !== 'msg') L.push('hq checkpoint ghi phạm vi, đầu ra và việc còn lại trước khi chuyển phần việc.');
   if (canPlan && !ticket.plan && !(agent.role === 'lead' && inherited.length)) L.push('hq plan save trước khi giao: mục tiêu, tiêu chí, đầu việc, người nhận, phụ thuộc.');
-  if (mayDelegate) L.push('hq task create: ghi đầu ra, --scope mảng JSON (thư mục có / cuối), --depends theo thứ tự. Verify cuối cần ticket toàn dự án sau các writer. Chỉ giao Security rà soát tĩnh. Dự phòng khi thiếu người hoặc hết hạn mức. Chuyển báo cáo: hq done --aggregate. Nghiệm thu con của người khác: --accept-children kèm --evidence khi có quyền duyệt.');
+  if (mayDelegate) L.push('hq task create: bắt buộc --scope mảng JSON (thư mục có / cuối) và --accept "<lệnh>" (lặp được, thoát 0) — không tạo vé thiếu accept; dùng --skill ui|server|test|docs|ci (bỏ --to để giao theo pool), --risk high cho vé rủi ro cao, --depends theo thứ tự. Verify cuối cần ticket toàn dự án sau các writer. Chỉ giao Security rà soát tĩnh. Dự phòng khi thiếu người hoặc hết hạn mức. Chuyển báo cáo: hq done --aggregate. Nghiệm thu con của người khác: --accept-children kèm --evidence khi có quyền duyệt.');
+  if (!readOnly && mode === 'work' && ticket.kind !== 'msg' && ['dev', 'frontend', 'backend', 'data', 'devops', 'sre'].includes(agent.role)) {
+    L.push('Chạy đủ lệnh --accept trong phạm vi ticket trước hq done; cổng tự động chạy lại lệnh accept, test liên quan, eslint và module-map.');
+  }
+  if (mode === 'work' && ['cto', 'lead', 'devops', 'sre'].includes(agent.role)) L.push('Xem kết quả CI bằng hq ci status.');
   if (agent.role === 'cto' && department && mode === 'work') L.push('Việc một người: lưu kế hoạch rồi hq task create --direct-to-member. Việc nhiều người qua Lead.');
   if (p.message !== false) L.push(readOnly ? 'hq msg send chỉ dùng inform.' : 'hq msg send: hỏi bằng query, trả lời bằng inform. Đọc hq inbox trước khi xong. Cần kết quả bắt buộc thì dùng ticket phụ thuộc.');
   if (deskOf(store.db, project)) {
