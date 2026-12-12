@@ -13,16 +13,21 @@ const secretAssignment = new RegExp(secretLabel + String.raw`(?::(?!:)|=)(?!=)`,
 const assignmentBreak = new RegExp(secretLabel + String.raw`\n(?:[ \t]*\n)*[ \t]*(?::(?!:)|=)(?!=)`, 'iu');
 const bearer = /\bbearer\s+[\w./+=-]{8,}/iu;
 const pinLabel = String.raw`(?:\bPIN|(?:^|[^\p{L}\p{N}_-])[Mm][Ãã][ \t]+[Pp][Ii][Nn]|^[ \t>"'\x60*_+-]*[Pp][Ii][Nn])["'\x60*_]{0,3}`;
-const pinPhrase = new RegExp(pinLabel + String.raw`[ \t]+[0-9]{3,}\b`, 'mu');
-const pinBreak = new RegExp(pinLabel + String.raw`[ \t]*\n(?:[ \t]*\n)*[ \t]*[0-9]{3,}\b`, 'mu');
+const pinCopula = String.raw`(?:[Ll][Àà]|[Ii][Ss])`;
+const pinDigits = String.raw`[0-9]{3,}\b`;
+const pinValue = String.raw`(?:${pinCopula}[ \t]+${pinDigits}|${pinDigits}(?![ \t]*(?:mAh|Ah|mWh|Wh|kWh|mV|V|mW|W)\b))`;
+const pinPhrase = new RegExp(String.raw`${pinLabel}[ \t]+${pinValue}`, 'mu');
+const pinBreak = new RegExp(String.raw`${pinLabel}(?:[ \t]+${pinCopula})?[ \t]*\n(?:[ \t]*\n)*[ \t]*${pinValue}`, 'mu');
 const sqlStart = /\b(?:(?:insert|replace|merge)\s+into\b|delete\s+from\b|update\s+\S+\s+set\b|(?:create|alter|drop|truncate)\s+(?:(?:or\s+replace|temporary|unique)\s+)?(?:table|view|index|database|schema|function|procedure|trigger)\b|with\s+(?:recursive\s+)?[\w."-]+\s+as\s*\(|copy\s+\S[^\n;]*\s+from\s+stdin\b|(?:grant|revoke)\s+.+\s+on\s+|set\s+(?:search_path|role)\b|begin\s+transaction\b)/iu;
 const sqlColumn = String.raw`(?:[\w.$*]+|"[^"]+"|\x60[^\x60]+\x60|\[[^\]]+\])`;
-const sqlField = String.raw`${sqlColumn}(?:[ \t]+as[ \t]+${sqlColumn})?`;
-const sqlSelect = new RegExp(String.raw`\bselect[ \t]+(?:distinct[ \t]+)?(?:\*|['"(0-9]|[\w.]+\s*\(|${sqlField}(?:[ \t]*,[ \t]*${sqlField})*(?:[ \t]+from\b|[ \t]*[,;]\s*$))`, 'iu');
+const sqlField = String.raw`${sqlColumn}(?:[ \t]+(?:as[ \t]+)?${sqlColumn})?`;
+const selectProse = String.raw`(?:(?:a|an|the)[ \t]+)?[\p{L}-]+[ \t]+from[ \t]+(?:a|an|the)[ \t]+[\p{L}-]+(?:(?:[ \t]+[\p{L}-]+)*[.!?])?[ \t]*$`;
+const sqlSelect = new RegExp(String.raw`\bselect[ \t]+(?!${selectProse})(?:distinct[ \t]+)?(?:\*|['"(0-9]|[\w.]+\s*\(|${sqlField}(?:[ \t]*,[ \t]*${sqlField})*(?:[ \t]+from\b|[ \t]*[,;]\s*$))`, 'iu');
 const sqlLead = /^\s*(?:select|insert|replace|merge|update|delete|with|create|alter|drop|truncate|copy)\s*$/iu;
 const sqlContinuation = /^\s*(?:[(),;'"`$]|--|\/\*|(?:from|into|values|where|set|as|join|inner|left|right|cross|full|on|and|or|order\s+by|group\s+by|having|limit|offset|union|returning|select|commit|rollback|end)\b|[\w.*]+(?:[,;)]\s*|\s*(?:=|<>|!=|<=|>=|::).*)$)/iu;
 const sqlNeedsValue = /(?:[,=]|\b(?:select|distinct|insert|into|replace|merge|update|delete|with|recursive|create|alter|drop|truncate|copy|from|where|set|as|join|on|values|by|table|view|index|function|procedure))\s*$/iu;
 const sourceLine = /(?:^|\s)(?:(?:const|let|var)\s+[\p{L}_$][\w$]*(?:\s*[:=]|;)|export\s+(?:default\s+|\{|\*\s+|type\s+\w+\s*=)|(?:async\s+)?function\s*\w*\s*\(|class\s+\w+\s*(?:extends\s+\w+\s*)?\{|from\s+[\w.]+\s+import\s+|import\s+(?:[\w.*{}, ]+\s+from\s+|[{"'])|def\s+\w+\(|return\s+[^\s].*;)|=>|^\s*(?:[\w.$-]+\s*=|\$\s+\S|#!|[\w.$]+\([^)]*\)\s*;?$|[{}\[\];]+[,;]?\s*$)|<\/?[a-z][\w.-]*(?:\s+[^>]*|\/?)>/iu;
+const pythonBlock = /^[ \t]*(?:(?:async[ \t]+)?def[ \t]+[\p{L}_][\p{L}\p{N}_]*[ \t]*\(|class[ \t]+[\p{L}_][\p{L}\p{N}_]*[ \t]*[(:])/u;
 const fence = /^\s*(`{3,}|~{3,})(.*)$/u;
 const pastedDiff = /^(?:diff --git |index [\da-f]+\.\.[\da-f]+|(?:old mode|new mode|new file mode|deleted file mode|(?:dis)?similarity index|rename from|rename to|copy from|copy to) |--- |\+\+\+ |@@ |[ +-]|\\ No newline at end of file)/u;
 const stripQuote = (line) => line.replace(/^(?:[ \t]*>[ \t]?)+/u, '');
@@ -40,11 +45,11 @@ function containsSecret(text, secrets) {
 
 // Theo dõi giá trị nhiều dòng để các dòng thân khối không lọt qua bộ lọc từng dòng.
 function scanBlock(line, state, sql = false) {
-  const tokens = sql ? /--|\/\*|\*\/|\$[\w]*\$|\\.|''|""|``|['"`(){}\[\];]/g : /\\.|['"`(){}\[\]]/g;
+  const tokens = sql ? /--|\/\*|\*\/|\$[\w]*\$|\\.|''|""|``|['"`(){}\[\];]/g : /\\.|['"`(){}\[\]#]/g;
   for (const [token] of line.matchAll(tokens)) {
     if (state.quote) {
       if (state.quote === token || (state.quote === '/*' && token === '*/')) state.quote = '';
-    } else if (token === '--') {
+    } else if (token === '--' || (token === '#' && state.pythonIndent !== undefined)) {
       break;
     } else if (/^(?:['"`]|\/\*|\$[\w]*\$)$/u.test(token)) {
       state.quote = token;
@@ -79,6 +84,14 @@ export function summary(value, secrets = []) {
       if (markdown === '\\.') copied = false;
       continue;
     }
+    if (source?.pythonIndent !== undefined) {
+      if (openBlock(source)) {
+        scanBlock(markdown, source);
+        continue;
+      }
+      if (!markdown.trim() || markdown.search(/\S/u) > source.pythonIndent) continue;
+      source = null;
+    }
     const content = stripListMarker(markdown);
     const tick = fence.exec(content);
     if (fenced) {
@@ -102,6 +115,13 @@ export function summary(value, secrets = []) {
       }
       setting = null;
     }
+    const continuingSql = sql && (openBlock(sql) || sql.needsValue || sqlContinuation.test(content));
+    if (!continuingSql && !source && pythonBlock.test(content)) {
+      sql = null;
+      source = { quote: '', depth: 0, pythonIndent: markdown.search(/\S/u) };
+      scanBlock(content, source);
+      continue;
+    }
     const label = secretAssignment.exec(markdown);
     if (nextNonblank <= index) {
       nextNonblank = index + 1;
@@ -122,7 +142,6 @@ export function summary(value, secrets = []) {
     }
 
     if (sql && !content.trim()) continue;
-    const continuingSql = sql && (openBlock(sql) || sql.needsValue || sqlContinuation.test(content));
     if (continuingSql || sqlStart.test(content) || sqlSelect.test(content) || sqlLead.test(content) ||
         (/^\s*(?:select|update|copy)\b/iu.test(content) && /^\s*(?:from|set)\b/iu.test(next))) {
       if (!continuingSql) sql = { quote: '', depth: 0, copy: /\bcopy\b/iu.test(content) };

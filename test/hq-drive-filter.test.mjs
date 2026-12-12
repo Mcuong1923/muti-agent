@@ -47,6 +47,25 @@ test('summary kiểm cấu hình trên nguyên văn và giữ thụt lề trong 
   assert.equal(output, 'Mở đầu. Kết quả công khai. Kết thúc.');
 });
 
+test('summary và reviewDiff nhận diện mã PIN trong câu và giữ mô tả pin', () => {
+  for (const value of ['Mã PIN là ' + fakePin, 'PIN is ' + fakePin, 'Mã PIN: ' + fakePin]) {
+    assert.equal(summary(lines('Đầu.', value, 'Cuối.')), 'Đầu. Cuối.', value);
+  }
+  for (const value of ['Mã PIN là ' + fakePin, 'Mã PIN: ' + fakePin]) {
+    for (const change of [{ old: value }, { next: value }]) {
+      assert.throws(() => reviewDiff(patch(change)), /bí mật/);
+    }
+  }
+  assert.equal(summary(lines('Đầu.', 'Mã PIN là', fakePin, 'Cuối.')), 'Đầu. Cuối.');
+  const split = patch().replace('+1 @@', '+1,2 @@').replace('+Giá trị mới', `+Mã PIN là\n+${fakePin}`);
+  assert.throws(() => reviewDiff(split), /bí mật/);
+
+  const battery = 'Pin 5000 mAh dùng cả ngày.';
+  assert.equal(summary(lines('Đầu.', battery, 'Cuối.')), `Đầu. ${battery} Cuối.`);
+  const diff = patch({ old: 'Pin 4000 mAh dùng nửa ngày.', next: battery });
+  assert.equal(reviewDiff(diff), diff);
+});
+
 test('summary loại SQL và mã nhiều dòng, giữ các đoạn văn xung quanh', () => {
   const output = summary(lines('Tra cứu tài liệu cập nhật', 'select', '  confidential_field,', '  email AS private_name',
     'FROM', 'internal_records', 'WHERE notes = \'dòng bí mật;', '', 'vẫn trong dấu nháy\';',
@@ -67,6 +86,26 @@ test('summary loại SQL trong danh sách, khối COPY và mã Markdown thụt l
     '    \\.', 'dòng dữ liệu giả', '\\.', 'Đã xử lý.', '',
     '    {"signoff":"nội dung ví dụ"}', '    print("nội dung ví dụ")', '', 'Kết thúc.'));
   assert.equal(output, 'Bắt đầu. Xong. Đã xử lý. Kết thúc.');
+});
+
+test('summary loại SELECT có bí danh ngầm trên một hoặc nhiều dòng', () => {
+  for (const query of ['SELECT p.name product_name FROM products p;',
+    'select name product_name from products p', 'SELECT p.name AS product_name FROM products p;',
+    lines('SELECT p.name product_name,', '  p.price item_price', 'FROM products p;')]) {
+    assert.equal(summary(lines('Đầu.', query, 'Cuối.')), 'Đầu. Cuối.', query);
+  }
+  for (const prose of ['Select a language from the menu.', 'Please select a language from the available options.']) {
+    assert.equal(summary(lines('Đầu.', prose, 'Cuối.')), `Đầu. ${prose} Cuối.`);
+  }
+});
+
+test('summary loại thân hàm Python theo thụt lề và giữ văn bản sau khối', () => {
+  for (const block of [lines('def add(x, y):', '    return x + y'),
+    lines('  async def add(', '      x, y', '  ):', '    if x:', '        return x + y', '', '    return y'),
+    lines(`def demo(password='fake'):  # Don't export the body`, '    return "ví dụ"'),
+    lines('class Example:', '\tdef add(self, x, y):', '\t\treturn x + y')]) {
+    assert.equal(summary(lines('Đầu.', block, 'Cuối.')), 'Đầu. Cuối.', block);
+  }
 });
 
 test('reviewDiff giữ nguyên diff Unicode nhiều tệp, nhiều hunk, có tệp thêm và xóa', () => {
