@@ -66,6 +66,7 @@ function mockWin32Worktree({
       if (content.includes('/node_modules')) excluded = true;
     },
   };
+  fsImpl.realpathSync.native = fsImpl.realpathSync;
 
   const runGit = async (cwd, args) => {
     gitCalls.push({ cwd, args });
@@ -105,6 +106,32 @@ test('ensureWorktree win32 tạo junction, khớp gốc khi Git trả dấu / v�
     content: '\n/node_modules\n',
   }]);
   assert.ok(fx.mkdirs.some((m) => m.target === 'C:\\work\\repo\\.git\\worktrees\\repo\\info'));
+});
+
+test('ensureWorktree win32 đối chiếu tên 8.3 của worktree và đích junction bằng tên dài', async () => {
+  const shortParent = 'C:/Users/RUNNER~1';
+  const longParent = 'C:/Users/Runner Admin';
+  const fx = mockWin32Worktree({
+    repo: shortParent + '/project',
+    dir: shortParent + '/ticket',
+    topLevelOut: longParent + '/ticket',
+    reused: true,
+    existingTargetRealpath: longParent + '/project/node_modules',
+  });
+  const calls = [];
+  fx.fsImpl.realpathSync.native = (value) => {
+    calls.push(normalizeGitPath(value, 'win32'));
+    const resolved = fx.fsImpl.realpathSync(value).replaceAll('\\', '/');
+    return resolved.replace(shortParent, longParent).toLowerCase();
+  };
+  const result = await ensureWorktree(fx.repo, fx.dir, 'hq/t-96', {
+    platform: 'win32', runGit: fx.runGit, fs: fx.fsImpl,
+  });
+  assert.equal(result.reused, true);
+  assert.deepEqual(fx.symlinks, []);
+  assert.deepEqual(new Set(calls), new Set([
+    longParent + '/ticket', fx.dir, fx.dir + '/node_modules', fx.repo + '/node_modules',
+  ].map((p) => normalizeGitPath(p, 'win32'))));
 });
 
 test('ensureWorktree win32 dùng lại junction khớp khác chữ hoa/dấu /, chặn đích sai và gốc worktree sai', async () => {
@@ -292,6 +319,9 @@ test('chuẩn hóa đường dẫn Git win32 cho topLevel, gitDirOf và checkedO
 });
 
 test('relatedRoots xử lý đúng dấu phân cách, gốc ổ đĩa, khác ổ và đường dẫn UNC trên win32', () => {
+  // Không tra các ổ đĩa và máy chủ UNC giả trên Windows CI.
+  const absent = () => { throw Object.assign(new Error('Thiếu thư mục'), { code: 'ENOENT' }); };
+  const fsImpl = { realpathSync: { native: absent } };
   for (const [a, b, expected] of [
     ['C:\\work\\repo', 'C:\\work\\repo\\sub', true],
     ['C:\\work\\repo\\sub\\deep', 'c:/Work/Repo', true],
@@ -311,14 +341,30 @@ test('relatedRoots xử lý đúng dấu phân cách, gốc ổ đĩa, khác ổ
     ['\\\\?\\UNC\\server\\share', '\\\\server\\share\\sub', true],
     ['C:\\dự-án\\café', 'c:\\DỰ-ÁN\\cafe\u0301\\src', true],
   ]) {
-    assert.equal(relatedRoots(a, b, 'win32'), expected, `${a} vs ${b}`);
-    assert.equal(relatedRoots(b, a, 'win32'), expected, `${b} vs ${a}`);
+    assert.equal(relatedRoots(a, b, 'win32', fsImpl), expected, `${a} vs ${b}`);
+    assert.equal(relatedRoots(b, a, 'win32', fsImpl), expected, `${b} vs ${a}`);
   }
 
   assert.equal(relatedRoots('/work/repo', '/work/repo/sub', 'darwin'), true);
   assert.equal(relatedRoots('/work/repo', '/work/repo2', 'darwin'), false);
   assert.equal(relatedRoots('/', '/work/repo', 'darwin'), true);
   assert.equal(relatedRoots('/work/repo', '/', 'darwin'), true);
+});
+
+test('gốc direct lưu qua junction và gốc con 8.3 giữ cùng khóa, phân biệt gốc bên cạnh', () => {
+  const paths = new Map([
+    ['D:/alias', 'C:/Runner Admin/repo'],
+    ['C:/RUNNER~1/repo/sub', 'c:\\Runner Admin\\Repo\\sub'],
+    ['C:/RUNNER~1/repo2', 'C:/Runner Admin/repo2'],
+  ]);
+  const fsImpl = { realpathSync: { native: (value) => {
+    assert.ok(paths.has(value));
+    return paths.get(value);
+  } } };
+  for (const [other, nested] of [['C:/RUNNER~1/repo/sub', true], ['C:/RUNNER~1/repo2', false]]) {
+    assert.equal(relatedRoots('D:/alias', other, 'win32', fsImpl), nested);
+    assert.equal(relatedRoots(other, 'D:/alias', 'win32', fsImpl), nested);
+  }
 });
 
 test('worktree thật kiểm tra gốc git và giữ nguyên node_modules gốc khi gỡ worktree', async (t) => {
@@ -336,7 +382,7 @@ test('worktree thật kiểm tra gốc git và giữ nguyên node_modules gốc 
   await ensureWorktree(repo, wt, 'hq/t-83');
   const wtLink = path.join(wt, 'node_modules');
   assert.equal(fs.lstatSync(wtLink).isSymbolicLink(), true);
-  assert.equal(sameGitPath(await topLevel(wt), fs.realpathSync(wt)), true);
+  assert.equal(fs.realpathSync.native(await topLevel(wt)), fs.realpathSync.native(wt));
   assert.equal((await git(wt, ['status', '--porcelain'])).out, '');
 
   await removeWorktree(repo, wt);

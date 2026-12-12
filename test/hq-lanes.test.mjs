@@ -62,7 +62,7 @@ test('worktree mới và dùng lại nạp được dependency, git giữ cây s
   await ensureIntegration(repo, 'main');
   for (const reused of [false, true]) {
     assert.equal((await ensureWorktree(repo, wt, 'hq/t-34')).reused, reused);
-    assert.equal(fs.realpathSync(path.join(wt, 'node_modules')), fs.realpathSync(path.dirname(pkg)));
+    assert.equal(fs.realpathSync.native(path.join(wt, 'node_modules')), fs.realpathSync.native(path.dirname(pkg)));
     assert.equal(execFileSync(process.execPath, ['-p', 'require("dep")'], { cwd: wt, encoding: 'utf8' }).trim(), '34');
     assert.equal((await git(wt, ['status', '--porcelain'])).out, '');
   }
@@ -88,7 +88,7 @@ test('làn direct giữ scope từ starting tới khi nhóm thoát, reader chạ
     fs.renameSync('orphan.tmp', 'orphan.pid');
     setTimeout(() => process.exit(0), 30_000);
   `);
-  const checkCwd = `if (cwd !== fs.realpathSync(${JSON.stringify(repo)})) throw new Error('Sai thư mục dự án');`;
+  const checkCwd = `if (fs.realpathSync.native(cwd) !== fs.realpathSync.native(${JSON.stringify(repo)})) throw new Error('Sai thư mục dự án');`;
   const fake = writeAgent(dir, 'fake', `
     ${checkCwd}
     await readPrompt();
@@ -371,8 +371,10 @@ test('API chặn gốc lồng, CLI giữ nguyên JSON scope và cờ một thàn
     assert.match((await post('projects', { repoPath: path.join(repo, 'sub'), workMode: 'direct' })).error, /lồng/);
     const alias = path.join(dir, 'alias');
     linkDirectory(repo, alias);
+    assert.match((await post('projects', { repoPath: path.join(alias, 'sub'), workMode: 'direct' })).error, /lồng/);
     store.project(project.id).repoPath = alias;
     assert.match((await post('projects', { repoPath: path.join(repo, 'sub'), workMode: 'direct' })).error, /lồng/);
+    assert.equal(store.db.projects.length, 1);
     const command = { projectId: project.id, title: 'Lệnh thử' };
     assert.match((await post('command', command)).error, /Tech Lead/);
     assert.match((await post('command', { ...command, directToMember: true, to: dev })).error, /CTO/);

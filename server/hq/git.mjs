@@ -41,6 +41,11 @@ export function normalizeGitPath(value, platform = process.platform) {
   return path.posix.isAbsolute(raw) ? path.posix.resolve(raw) : path.posix.normalize(raw);
 }
 
+// realpathSync trên Windows có thể giữ tên 8.3, kể cả khi đi qua junction.
+export function existingRealPath(value, platform = process.platform, fsImpl = fs) {
+  return platform === 'win32' ? fsImpl.realpathSync.native(value) : fsImpl.realpathSync(value);
+}
+
 export function sameGitPath(a, b, platform = process.platform) {
   const x = normalizeGitPath(a, platform);
   const y = normalizeGitPath(b, platform);
@@ -109,7 +114,10 @@ export const ensureWorktree = (repo, dir, branch, { platform = process.platform,
       else await runGit(repo, ['worktree', 'add', '-b', branch, dir, INTEGRATION]);
     }
     const worktreeRoot = await topLevel(dir, { platform, runGit });
-    if (!sameGitPath(fsImpl.realpathSync(worktreeRoot), fsImpl.realpathSync(dir), platform)) {
+    const sameDirectory = (a, b) => sameGitPath(
+      existingRealPath(a, platform, fsImpl), existingRealPath(b, platform, fsImpl), platform,
+    );
+    if (!sameDirectory(worktreeRoot, dir)) {
       throw new Error(`Thư mục worktree không khớp gốc git: ${worktreeRoot}`);
     }
     // Chỉ chia sẻ phụ thuộc cài sẵn. Cache build và dữ liệu chạy thuộc từng lượt.
@@ -121,7 +129,7 @@ export const ensureWorktree = (repo, dir, branch, { platform = process.platform,
       if ((await runGit(dir, ['ls-files', '--', name])).out) continue;
       const existing = fsImpl.lstatSync(target, { throwIfNoEntry: false });
       if (existing && !existing.isSymbolicLink()) continue;
-      if (existing && !sameGitPath(fsImpl.realpathSync(target), fsImpl.realpathSync(source), platform)) {
+      if (existing && !sameDirectory(target, source)) {
         throw new Error('Worktree liên kết sai thư mục phụ thuộc');
       }
       if (!existing) {

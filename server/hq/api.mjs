@@ -204,7 +204,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
     }
     if (!fs.statSync(repoPath).isDirectory()) throw new Error('Đường dẫn cần là thư mục');
     const isRepo = await G.isRepo(repoPath);
-    const root = await fs.promises.realpath(isRepo ? await G.topLevel(repoPath) : repoPath);
+    const root = G.existingRealPath(isRepo ? await G.topLevel(repoPath) : repoPath);
     const commonGitDir = (dir) => G.git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { allowFail: true })
       .then((r) => r.code === 0 ? r.out : '');
     const gitDir = isRepo ? await commonGitDir(root) : '';
@@ -212,11 +212,9 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
     if (branch === 'HEAD') branch = 'main';
     const aliases = gitDir ? await Promise.all(s.projects.map(async (p) => [p.id, await commonGitDir(p.repoPath).catch(() => '')])) : [];
     if (existing && store.project(existing.id) !== existing) throw new Error('Dự án đã được xóa');
-    if (workMode === 'direct' && s.projects.some((p) => {
-      if (p === existing || p.workMode !== 'direct') return false;
-      if (relatedRoots(p.repoPath, root)) return true;
-      return fs.existsSync(p.repoPath) && relatedRoots(fs.realpathSync(p.repoPath), root);
-    })) throw new Error('Thư mục direct trùng hoặc lồng với dự án đã đăng ký');
+    if (workMode === 'direct' && s.projects.some((p) =>
+      p !== existing && p.workMode === 'direct' && relatedRoots(p.repoPath, root)
+    )) throw new Error('Thư mục direct trùng hoặc lồng với dự án đã đăng ký');
     const duplicate = s.projects.find((p) => p !== existing && (p.repoPath === root || (gitDir && (p.gitCommonDir === gitDir || aliases.some(([id, dir]) => id === p.id && dir === gitDir)))));
     if (duplicate) throw new Error(`Thư mục đã được đăng ký cho dự án "${duplicate.name}"`);
     const name = String(b.name || '').trim().slice(0, 60) || path.basename(root).slice(0, 60);
