@@ -1,106 +1,100 @@
-# T-121 — Rà soát bảo vệ tài khoản ở cổng nghiệm thu T-117
+# T-121 — Bảo vệ tài khoản ở cổng nghiệm thu T-117
 
-Ngày kiểm: 12/12/2026, macOS arm64, Node **24.22.2**. Người thực hiện: `gpt-6-1-sol`, lượt R-209.
-Chỉ sửa `test/hq-accounts-gate.test.mjs` và báo cáo này trong worktree T-121.
+Ngày kiểm: 12/12/2026, macOS arm64, Node **24.22.2**. Người thực hiện: `gpt-6-1-sol`, lượt sửa **R-239** theo phản hồi R-230.
+Chỉ sửa `test/hq-accounts-gate.test.mjs` và báo cáo này. Commander đồng bộ nền T-105/T-124 theo **M-622**, giữ hai tệp của ticket; agent không dùng Git để đồng bộ.
 
-**Chưa đạt nghiệm thu bảo mật tích hợp.** Đã thêm 26 ca: 11 ca chạy được, 15 ca chờ mã T-124.
-Toàn suite cuối có **375 đạt, 1 lỗi, 16 bỏ qua**. Không coi test bị bỏ qua hoặc log đã che là bằng chứng cổng chặn commit.
-Không gọi `hq done` khi suite còn đỏ. Cần Lead ghép đúng các phụ thuộc và kiểm lại.
+**Đã xử lý lỗi test báo đạt giả ở R-230.** Bộ T-121 đạt **28/28, không skip**: giữ đủ 26 ca gốc và thêm hai ca đối chứng helper.
+Toàn suite cuối: **508 ca, 507 đạt, 0 lỗi, 1 bỏ qua Windows native trên macOS**. ESLint, module-map và build Webpack đều exit 0.
+Kết quả này xác nhận phạm vi kiểm scanner/commit của T-121; không phải nghiệm thu toàn bộ T-117 hoặc production.
 
-## Phát hiện trên bản đang kiểm
+## Sửa lỗi test theo review
 
-| Mức | Phát hiện | Bằng chứng và nơi xử lý |
-| --- | --- | --- |
-| Cao | Chưa có quét nội dung trước commit | `server/hq/git.mjs:213`: `commitAll` chỉ gọi status, add và commit. `server/hq/engine.mjs:837` gọi commit trước cổng `runGate` ở dòng 966; chưa truyền scope. Cần T-124 nối guard, T-123 truyền scope. Đã báo Astra qua M-508. |
-| Cao | Không thể xác nhận bảo vệ kho tài khoản mới | Worktree chưa có `server/hq/accounts.mjs`, `accounts-login.mjs`, `accounts-guard.mjs`; cũng chưa có scanner CI trong `server/hq/ci.mjs` của T-105. Không đọc kho tài khoản thật để kiểm thay thế. Chờ T-118/T-124 và nền T-105. |
-| Cao | Bộ che log bỏ sót tên trường token với giá trị ngắn | `server/redact.mjs` chưa nhận đầy đủ `access_token`, `refresh_token`, `id_token`, `accessToken`, `refreshToken`. Đã tái hiện bằng dữ liệu tổng hợp, chỉ in kết quả boolean, không in giá trị. Chuỗi opaque dài có thể được che bởi quy tắc chung nên test dài không chứng minh các tên trường đều an toàn. Đã báo Astra M-515; không sửa redact ngoài scope. |
-| Giới hạn | Ignore và đánh dấu rủi ro chưa phải hàng rào commit | `.gitignore` có `data/`; `gate.mjs` kiểm scope, liên kết, tên file nhạy cảm và chạy kiểm tra. Hàm này không đọc nội dung file để tìm credential. Ignore không chứng minh từ chối file đã được theo dõi hoặc credential sao chép ra ngoài data. |
+Trước sửa, `rejectedSafely` nhận mọi `Error`; runner sai giao thức có thể bị tính thành guard chặn credential. Bản mới:
 
-Vì module kho tài khoản chưa vào bản này, **chưa kiểm chứng** quyền 0700/0600, metadata trả API, cô lập login hoặc bảo đảm không ghi credential vào database/prompt. Các phần đó cần kiểm trên mã T-118/T-122 sau tích hợp, chỉ dùng fixture giả.
+- Runner giả ghi lỗi giao thức vào danh sách riêng trước khi ném lỗi. Helper kiểm danh sách **ngoài khối catch**, kể cả guard đã bọc lỗi runner.
+- Chỉ nhận đúng lớp công khai `CommitGuardError`, đúng nguyên văn lý do từ chối đã đối chiếu từ T-124/M-626, không nhận lỗi quét thay cho lỗi credential.
+- Kiểm error stack và console không chứa giá trị giả, không giữ `cause` nhạy cảm. Assertion chỉ đưa boolean/thông báo chung vào TAP.
+- Mọi ca kiểm nội dung đều xác nhận đã đọc **đúng OID và nội dung blob fixture**, gồm ba CLI ở scanner/commit và cả năm tên trường token ngắn.
+- Runner kiểm Buffer, đối số blob, và index snapshot dùng chung ở read-tree, scan, commit. Lỗi fake protocol không được coi là kết quả bảo mật.
+- Bỏ toàn bộ skip do thiếu module: thiếu guard hoặc import hỏng phải làm test lỗi. `HQ_ACCOUNTS_GUARD_REQUIRED=1` vẫn dùng trong lệnh nghiệm thu theo review.
 
-## Test đã bổ sung
+Hai ca đối chứng mới chứng minh helper từ chối: runner lỗi bị bọc thành thông báo credential; Error sai lớp; sai lý do; không đọc blob; console in credential giả.
+Những tình huống này phải làm assertion helper lỗi, và các ca đối chứng kiểm đúng lỗi assertion tương ứng.
 
-Tệp `test/hq-accounts-gate.test.mjs` sinh dữ liệu giả trong lúc chạy, không đọc credential hoặc gọi CLI tài khoản của người dùng.
+Trong khi xác minh R-239, phát hiện mock trực tiếp stdout/stderr có thể nuốt sự kiện báo cáo của `node:test`, gây đếm thiếu ca. Đã bỏ mock stream, chỉ bắt các phương thức console trong lúc gọi guard.
+Đọc log tiến trình độc lập sau khi chạy xác nhận không có marker credential tổng hợp. **Chỉ dùng số 28/28 và 507 đạt của các lượt cuối sau sửa này làm bằng chứng.**
 
-- 1 ca kiểm cấu hình ignore có `data/`; không gọi Git để suy diễn trạng thái tracked.
-- 9 ca kiểm log gate với cấu trúc credential giả dài của Codex, Claude và Antigravity: output lỗi, exception runner, output exit 0. Kiểm giá trị không xuất hiện trong kết quả; lệnh lỗi dừng ngay; log nằm trong giới hạn.
-- 1 ca kiểm allowlist env của tiến trình nghiệm thu: không truyền các biến profile, API key, phiên HQ, HOME và USERPROFILE. Khôi phục mọi biến đã đặt sau ca thử.
-- 15 ca theo hợp đồng T-124: blob sạch; commit sạch và thứ tự scan trước commit; credential ba CLI sao chép vào docs bị từ chối ở scanner và ở commit; năm tên trường token có giá trị ngắn; kho tài khoản/đường dẫn nhạy cảm/tạm; ngoài scope và lỗi đọc blob phải từ chối, không echo credential.
+## Phạm vi 28 ca
 
-Các assertion kiểm rò rỉ dùng boolean và thông báo chung, tránh để TAP in giá trị credential khi test thất bại. Ca từ chối guard còn bắt stdout/stderr trong lúc chạy và kiểm không có giá trị nhạy cảm, rồi khôi phục stream. Fixture chỉ chứa giá trị tổng hợp.
-`execFile` native bị mock thành lỗi trong toàn bộ tệp test này, nên quên nối hook cũng không thể gọi Git thật.
-Test sạch và kiểm đã gọi `cat-file` ngăn ca từ chối vô tình đạt chỉ vì fake runner sai giao thức.
+| Nhóm | Số ca | Nội dung |
+| --- | ---: | --- |
+| Cấu hình ignore | 1 | Có `data/`; không suy diễn trạng thái tracked từ cấu hình ignore. |
+| Log gate ba CLI | 9 | Credential giả dài trong output lỗi, exception runner và output exit 0; lỗi dừng cổng. |
+| Env nghiệm thu | 1 | Không kế thừa biến profile/API key/phiên HQ/HOME/USERPROFILE; khôi phục env fixture. |
+| Scanner và commit sạch | 2 | Blob sạch được phép; scan xảy ra trước commit và dùng cùng index tạm. |
+| Credential ba CLI | 6 | Codex/Claude/Antigravity sao chép vào docs bị scanner từ chối, commit không được gọi. |
+| Tên trường ngắn | 5 | `access_token`, `refresh_token`, `id_token`, `accessToken`, `refreshToken` bị chặn đúng lý do credential sau khi đọc đúng blob. |
+| Đường dẫn cấm | 1 | Kho tài khoản ba CLI, .env, vapid, thư mục E2E tạm và office-data bị chặn dù scope rộng. |
+| Scope và lỗi đọc blob | 1 | Phân biệt lý do ngoài scope với lỗi quét; lỗi cat-file có dữ liệu giả trong stderr vẫn trả lỗi an toàn. |
+| Đối chứng helper | 2 | Không nhận lỗi runner, sai lớp/lý do/thiếu blob hoặc console lộ giá trị làm kết quả đạt. |
 
-Hợp đồng do Sol Lead xác nhận ở **M-519**:
+Chỉ sinh credential giả khi test chạy. Runner dùng raw diff NUL và Buffer từ blob staged giả; không đọc kho tài khoản thật, không gọi CLI tài khoản hoặc Git thật trong tệp test này.
+`execFile` native bị mock thành lỗi để quên truyền hook cũng không thể rơi về Git thật.
 
-```js
-guardStagedCommit(dir, { scope, runGit }) // server/hq/accounts-guard.mjs
-commitAll(dir, message, { scope, runGit }) // server/hq/git.mjs
-// runGit(dir, args, options) -> { code, out, err }
-// options.encoding === 'buffer': out là Buffer
-```
+## Rà tĩnh trên nền đã đồng bộ
 
-Runner giả trả diff raw NUL và blob tương ứng; mọi nội dung kiểm scanner đến từ blob staged, không từ file credential thật.
-Khi module chưa có, 15 ca được ghi **skip có lý do**, không dùng mock scanner để thay bằng kết quả giả đạt.
-Khi module xuất hiện, test tự chạy; lỗi import của module hiện hữu không bị che.
-Hợp đồng fake runner chưa thể đối chiếu với triển khai T-124 trong worktree này. Sol Lead báo M-531 rằng hợp đồng giữ nguyên và 10/10 ca riêng T-124 đã đạt; đây là thông tin bàn giao, không thay thế chạy độc lập 15 ca tại T-121.
+- `accounts-guard.mjs` xuất `CommitGuardError`, `guardStagedCommit(dir, { scope, runGit })`; chặn đường dẫn trước đọc blob, nhận Buffer, tìm credential ba CLI và trả thông báo cố định khi quét lỗi.
+- `git.mjs` nối guard vào `commitAll(dir, message, { scope, runGit })`: kiểm status/path trước stage, tạo snapshot, quét blob và commit cùng `GIT_INDEX_FILE` tạm. Các ca sạch và credential đã thực thi hợp đồng này bằng runner giả.
+- `accounts.mjs` tạo/sửa quyền thư mục 0700, metadata 0600 trên POSIX, ghi metadata qua tệp tạm độc quyền; chỉ nhận các trường metadata cho phép. `accounts-login.mjs` kiểm tệp thường/liên kết cứng, kích thước, inode/device và O_NOFOLLOW trước đọc credential, áp dụng 0600 cho profile HQ.
+- `.gitignore` có `data/`; đây là lớp cấu hình, không thay thế guard chặn nội dung.
+- Không đọc credential thật hoặc gọi login để chứng minh các nhận xét trên; quyền Windows/native login/Keychain và hợp đồng API/prompt/database đầy đủ cần QA chuyên biệt của T-117.
 
-Để QA tích hợp không bỏ sót phụ thuộc, dùng chế độ bắt buộc:
+Các giới hạn ngoài scope còn được bàn giao Lead, **không sửa gate/redact/CI/engine trong T-121**:
 
-```sh
-HQ_ACCOUNTS_GUARD_REQUIRED=1 node --test test/hq-accounts-gate.test.mjs
-```
+1. `redact.mjs` vẫn để nguyên giá trị OAuth JSON ngắn ở các tên trường token đã báo M-515. Guard T-124 chặn credential trước commit, nhưng điều đó không chứng minh mọi nguồn log được che.
+2. Scanner CI `scanCIDiff` hiện chưa phát hiện trường OAuth JSON ngắn. Đã chạy hàm thuần với fixture giả: `ciBlocksShortOAuth=false`, `redactMasksShortOAuth=false`; không in giá trị. Báo Astra **M-635** để xử lý riêng.
+3. Điểm gọi `G.commitAll` trong engine hiện chưa truyền scope; phần nối thuộc T-123. Test T-121 truyền scope trực tiếp, chưa chứng minh luồng engine thực tế đã có scope.
+4. CI live ba hệ điều hành, tài khoản thật, chuyển quota/429 và production không thuộc bằng chứng này.
 
-Đã chạy đối chứng trên bản thiếu guard: **exit 1, 11 đạt, 15 lỗi, 0 bỏ qua**, đúng dự kiến.
-Đây là phép thử âm xác nhận chế độ bắt buộc không báo xanh khi thiếu module; không phải kết quả nghiệm thu guard.
-Sau T-124, lệnh này phải đạt đủ **26/26**, không bỏ qua.
+## Lệnh và kết quả cuối
 
-## Kết quả xác minh
+Tất cả Node/npm/npx dùng `PATH=/opt/homebrew/opt/node@24/bin:$PATH`.
+Thư mục tạm riêng: `.next-verify/cache/t-121/r239/tmp`; đặt `TMPDIR`, `TEMP`, `TMP` về đường dẫn tuyệt đối trước các lệnh test.
+Các fixture cũ của toàn suite được phép dùng Git chỉ trong cây tạm cô lập theo M-520; agent không chạy Git trên repo/worktree công việc.
 
-Các lệnh Node/npm/npx đều dùng `PATH=/opt/homebrew/opt/node@24/bin:$PATH`.
-Thư mục tạm của test: `.next-verify/cache/t-121/tmp`; đặt `TMPDIR`, `TEMP`, `TMP` về đường dẫn tuyệt đối này.
-Astra M-520 xác nhận các fixture cũ trong toàn suite được phép dùng Git trong cây tạm cô lập; không chạy Git trên repo hay worktree công việc.
-
-| Kiểm tra | Kết quả |
+| Lệnh | Kết quả |
 | --- | --- |
-| `node --test test/hq-accounts-gate.test.mjs test/hq-gate.test.mjs test/hq-gate-flow.test.mjs` | Exit 0; 40 ca, 25 đạt, 15 bỏ qua vì thiếu T-124. Lượt cuối toàn suite cũng chạy bản test hoàn chỉnh cùng kết quả cho các ca này. |
-| `node --test test/*.test.mjs tests/unit/*.test.mjs` — lượt cuối | **Exit 1; 392 ca, 375 đạt, 1 lỗi, 16 bỏ qua**, 0 hủy, 0 TODO. 15 ca bỏ qua thuộc T-124; 1 ca Windows native có sẵn bỏ qua trên macOS. |
-| `node --test test/hq-verify.test.mjs` — chạy riêng | Exit 1; tái hiện timeout độc lập, không chỉ do tải khi build đồng thời. |
-| `npx eslint .` | Exit 0, không có output cảnh báo/lỗi. Đã chạy lại sau thay đổi test cuối. |
-| `node scripts/module-map.mjs --check` | Exit 0; module map còn đồng bộ. Không sửa `docs/ARCHITECTURE.md`. |
-| `env -u TURBOPACK OFFICE_DIST_DIR=.next-verify npm run build -- --webpack` | Exit 0; BUILD_ID `wgviEDo8lqF3cGtImHlKb`. Giữ nguyên thư mục `.next-verify`. |
+| `HQ_ACCOUNTS_GUARD_REQUIRED=1 node --test test/hq-accounts-gate.test.mjs` | **Exit 0; 28/28, 0 skip, 0 TODO**, gồm đủ 26 ca gốc. |
+| `node --test test/hq-accounts-gate.test.mjs test/hq-accounts-guard.test.mjs test/hq-gate.test.mjs test/hq-gate-flow.test.mjs` | **Exit 0; 54/54, 0 skip**. |
+| `node --test test/*.test.mjs tests/unit/*.test.mjs` | **Exit 0; 508 ca, 507 đạt, 1 bỏ qua Windows native, 0 lỗi/hủy/TODO**. |
+| `npx eslint .` | Exit 0, không cảnh báo/lỗi. |
+| `node scripts/module-map.mjs --check` | Exit 0, module map đồng bộ. |
+| `env -u TURBOPACK OFFICE_DIST_DIR=.next-verify npm run build -- --webpack` | Exit 0; BUILD_ID **647r93TvrFsHwjL7plz43**. Không xóa .next-verify. |
+| Đọc ba log bằng Node, tái tạo các marker giả rồi kiểm `includes` | Exit 0; `leaked=false` ở required-guard, target và full-final; không in marker. |
 
-Build đầu tiên với nguyên env bị từ chối vì `TURBOPACK=auto` xung đột `--webpack`; chỉ gỡ biến ở tiến trình build và chạy lại đúng Webpack. Không đổi cấu hình server.
-SHA-256 của `next.config.mjs` và `tsconfig.json` giữ nguyên trước/sau build.
+Giữ cách bỏ `TURBOPACK` chỉ trong tiến trình build vì env máy có thể đặt auto; không đổi cấu hình đang chạy.
+SHA-256 của Next config và tsconfig giữ nguyên trước/sau build. Mã guard/git/accounts/engine/CI dùng để kiểm cũng giữ nguyên trong lượt R-239 sau khi commander đồng bộ.
 
-Lỗi toàn suite: `test/hq-verify.test.mjs:20`, timeout tại dòng 66 đợi `build.started` và `ready`.
-Rà tĩnh cho thấy fixture còn yêu cầu E2E chạy trực tiếp qua CLI, trong khi `bin/hq.mjs:207–212` từ chối nhánh fallback này và đòi server hỗ trợ shard bất đồng bộ.
-Baseline chưa có `server/hq/shards.mjs`; `engine.mjs:1285` vẫn có nhánh trả thông tin fallback. Đây là các phần ngoài scope T-121, cần nền T-105 và CLI/test đồng bộ.
-Đã báo Astra M-525, M-528, M-532; không sửa hoặc bỏ qua ca lỗi để làm xanh suite. Astra M-535 xác nhận đã kiểm 57/57 trên T-105 và yêu cầu giữ scope, kiểm lại toàn bộ trên nền ghép T-105 cùng CLI/engine.
+Log cuối nằm trong `.next-verify/cache/t-121/r239/`: `required-guard.log`, `target.log`, `full-final.log`, `eslint-final.log`, `build.log`, `log-privacy.log`.
+Không dùng `full.log` của lượt trung gian để xác nhận số ca vì lượt đó còn mock stream.
+Các log là đầu ra QA được ignore; tài liệu bàn giao là báo cáo này.
 
-Log kiểm tra tại `.next-verify/cache/t-121/`: `target.log`, `full.log`, `full-final.log`, `verify-recheck.log`, `required-guard.log`, `eslint.log`, `build.log`.
-Các log là đầu ra cục bộ được ignore, không phải tài liệu phải đưa vào commit.
-
-## Dấu vân tay bản đã kiểm
+## SHA-256 bản đã kiểm
 
 | Tệp | SHA-256 |
 | --- | --- |
-| `test/hq-accounts-gate.test.mjs` | `5df1e26f1e3f6e9f8cf3754c657a4213bdf50f46c59349677e4e9b0b9b37079d` |
-| `server/hq/gate.mjs` | `a9f2410c31d64d2ad431c08509875d0cf31807b1b1aecd6c6252d01064536445` |
-| `server/hq/git.mjs` | `af248095e516c4d8dde565ef36bf80ad77bd8c9018f2d797aa537abeccec9c96` |
+| `test/hq-accounts-gate.test.mjs` | `39f05cf31c0f9d0245d93d04abd32e2aa0daab186a52de48d08c9ca6d6654704` |
+| `server/hq/accounts-guard.mjs` | `b68a14833c8c38fa723c6dc79530fc16f3651ba73001bfe81ba9227bee98e412` |
+| `server/hq/git.mjs` | `f0dd6de80c900992b69cb3df75afbcc3e60c159d13c63bd205e07bc0d6254c59` |
+| `server/hq/gate.mjs` | `7be5246e7580f8180bded4160a76a5c60eefef6b0a9e4f36e8c0ac80072cf7d9` |
+| `server/hq/accounts.mjs` | `6953908b6edcc26633bd9ff77feb6d7d5322801947c5565691a85762fe3d10ae` |
+| `server/hq/accounts-login.mjs` | `9605f66476611cec9e48cc637bd001d04d77acbb8e4396a67369a919cb98a8ae` |
+| `server/hq/ci.mjs` | `762cb32cb1be30e6c08f7432bfb05afa0c4170fc38d3a29fb8b70079a2367eeb` |
+| `server/hq/engine.mjs` | `528023f93ca894dc5578733d7402a02578e3f00cfdbd1ed334b4ddb5a361da2d` |
 | `server/redact.mjs` | `6aec68daee93200e17456b1d306551b014f4bcaca528b2c0e6163479f8d99539` |
-| `server/hq/engine.mjs` | `20b52c770e8aec12260489584a89b4d2ebcb905c395444ffb09e0e392bd9a6a7` |
-| `.gitignore` | `c1c5ea87fe6549428f00f0c2a799d14181d4602eaf125158d7b899cdb7bb43ab` |
 | `next.config.mjs` | `c671536f0c45201de3c804daefd880d9630753088cb6079f69b4b1ce29281ae5` |
 | `tsconfig.json` | `17af2672b79f270bcf558f7830a47d1fe822f76c98afc78c61cad74fe9b7ac6e` |
 
-SHA-256 của chính báo cáo được gửi riêng trong evidence sau khi ghi xong, tránh tự tham chiếu hash.
+SHA-256 của chính báo cáo được gửi trong evidence sau khi ghi xong để không tự tham chiếu.
 
-## Bàn giao và việc còn lại
-
-1. T-124 nối guard vào commit, giữ lỗi an toàn, đóng khi quét lỗi; đối chiếu các ca và fake runner theo M-519/M-527. T-123 truyền scope từ engine.
-2. Lead xử lý khoảng trống che log các tên trường token; kiểm riêng giá trị ngắn và giá trị dài. Giới hạn này còn tồn tại trên bản đã kiểm.
-3. Ghép T-105 và CLI/test tương thích, chạy lại toàn suite tới khi exit 0; chạy guard ở chế độ bắt buộc 26/26. T-126/T-128 cần kiểm trên nền tích hợp đầy đủ, không dùng kết quả skip làm nghiệm thu.
-4. Kiểm quyền kho tài khoản/API/prompt/database trên T-118/T-122 bằng fixture tổng hợp; CI ba hệ điều hành cần commander kích hoạt sau tích hợp.
-
-Không đọc/sửa/xóa `data/` thật; không sửa dependency hoặc build đang phục vụ; không chạy start/restart, không push, không triển khai production. Không yêu cầu commander mở production cho công việc rà soát này.
+Không sửa/xóa data thật, dependency, .next-hypexus hoặc .next-e2e; không start/restart, push hoặc triển khai production. Commander/Lead tiếp tục nghiệm thu tích hợp T-117 và theo dõi các giới hạn đã báo riêng.

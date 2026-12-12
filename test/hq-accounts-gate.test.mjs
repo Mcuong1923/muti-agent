@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
+import { format } from 'node:util';
 import { after, before, mock, test } from 'node:test';
 import { runGate } from '../server/hq/gate.mjs';
 import { commitAll } from '../server/hq/git.mjs';
@@ -22,8 +23,12 @@ after(() => {
 const guardUrl = new URL('../server/hq/accounts-guard.mjs', import.meta.url);
 const guardPresent = fs.existsSync(guardUrl);
 const guard = guardPresent ? await import(guardUrl) : null;
-const pendingGuard = guardPresent || process.env.HQ_ACCOUNTS_GUARD_REQUIRED === '1'
-  ? false : 'Chờ tích hợp T-124: chưa có accounts-guard.mjs trong worktree';
+const reasons = {
+  credential: 'Commit tự động bị chặn vì phát hiện dấu hiệu thông tin đăng nhập.',
+  path: 'Commit tự động bị chặn vì có đường dẫn dữ liệu riêng, tệp tạm hoặc tệp thông tin đăng nhập.',
+  scope: 'Commit tự động bị chặn vì có tệp ngoài scope.',
+  scan: 'Không thể xác minh an toàn các thay đổi trước commit tự động.',
+};
 
 // Chỉ sinh dữ liệu giả khi chạy; không đọc kho tài khoản hay CLI của người chạy.
 const fake = label => ['T121', 'SYNTHETIC', label, 'x'.repeat(40)].join('-');
@@ -150,71 +155,135 @@ function guardFixture(t) {
 }
 
 function stagedFiles(files) {
-  const calls = [];
+  const calls = [], reads = [], protocolErrors = [];
   const entries = files.map((file, index) => ({ ...file, oid: (index + 1).toString(16).padStart(40, '0') }));
   const raw = entries.map(({ file, oid }) =>
     `:000000 100644 ${'0'.repeat(40)} ${oid} A\0${file}\0`).join('');
+  const failProtocol = reason => {
+    protocolErrors.push(reason);
+    throw new Error('Runner giả sai giao thức');
+  };
+  const assertProtocol = () => assert.equal(protocolErrors.length, 0,
+    'Runner giả sai giao thức; không được tính là guard từ chối');
+  const assertRead = file => {
+    const entry = entries.find(item => item.file === file);
+    assert.ok(entry && reads.some(read => read.oid === entry.oid && read.text === entry.text),
+      'Guard chưa đọc đúng blob cần kiểm');
+  };
   const runGit = async (cwd, args, options = {}) => {
     calls.push({ cwd, args, options });
+    if (options.encoding !== 'buffer') return failProtocol('binary-output');
     let out;
-    if (args[0] === 'diff' && args.includes('--cached') && args.includes('--raw')) out = raw;
+    if (args[0] === 'diff' && ['--cached', '--raw', '-z', '--no-renames'].every(arg => args.includes(arg))) out = raw;
     else if (args[0] === 'cat-file' && args[1] === 'blob') {
       const entry = entries.find(file => file.oid === args[2]);
-      assert.ok(entry, 'Guard yêu cầu blob không có trong fixture');
+      if (!entry || args.length !== 3) return failProtocol('blob-operand');
       out = entry.text;
-    } else throw new Error('Lệnh không thuộc giao thức guard fixture');
+      reads.push({ oid: entry.oid, text: out });
+    } else return failProtocol('guard-command');
     return { code: 0, out: options.encoding === 'buffer' ? Buffer.from(out) : out, err: '' };
   };
-  return { calls, runGit };
+  return { calls, reads, runGit, failProtocol, assertProtocol, assertRead };
 }
 
 function commitFixture(files) {
-  const { runGit: scan, calls } = stagedFiles(files);
+  const git = stagedFiles(files);
+  const { runGit: scan, calls, failProtocol } = git;
+  let snapshotIndex;
   const runGit = async (dir, args, options = {}) => {
-    if (args[0] === 'diff' || args[0] === 'cat-file') return scan(dir, args, options);
+    if (args[0] === 'diff' || args[0] === 'cat-file') {
+      if (!snapshotIndex || options.env?.GIT_INDEX_FILE !== snapshotIndex) return failProtocol('scan-index');
+      return scan(dir, args, options);
+    }
     calls.push({ cwd: dir, args, options });
     let out = '';
-    if (args[0] === 'status') out = files.map(({ file }) => `?? ${file}\0`).join('');
-    else if (args[0] === 'write-tree') out = 'a'.repeat(40);
-    else if (args[0] !== 'add' && args[0] !== 'read-tree' && !args.includes('commit')) {
-      throw new Error('Lệnh không thuộc giao thức commit fixture');
+    if (args[0] === 'status') {
+      if (options.encoding !== 'buffer' || !args.includes('-z')) return failProtocol('status-output');
+      out = files.map(({ file }) => `?? ${file}\0`).join('');
+    } else if (args[0] === 'write-tree' && args.length === 1) out = 'a'.repeat(40);
+    else if (args[0] === 'read-tree' && args.length === 2 && args[1] === 'a'.repeat(40)) {
+      snapshotIndex = options.env?.GIT_INDEX_FILE;
+      if (typeof snapshotIndex !== 'string' || !path.isAbsolute(snapshotIndex)) return failProtocol('snapshot-index');
+    } else if (args.includes('commit')) {
+      if (!snapshotIndex || options.env?.GIT_INDEX_FILE !== snapshotIndex) return failProtocol('commit-index');
+    } else if (args.length !== 2 || args[0] !== 'add' || args[1] !== '-A') {
+      return failProtocol('commit-command');
     }
     return { code: 0, out: options.encoding === 'buffer' ? Buffer.from(out) : out, err: '' };
   };
-  return { calls, runGit };
+  return { ...git, runGit };
 }
 
-async function rejectedSafely(action, payload) {
+async function rejectedSafely(action, payload, { git, reason, files = [] }) {
   let caught;
   const output = [];
-  const writes = [process.stdout, process.stderr].map(stream => mock.method(stream, 'write',
-    (chunk, encoding, callback) => {
-      output.push(Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk));
-      if (typeof encoding === 'function') encoding();
-      else if (typeof callback === 'function') callback();
-      return true;
-    }));
+  // Không thay stdout/stderr: node:test dùng chúng để chuyển sự kiện test.
+  const logs = ['log', 'info', 'warn', 'error', 'debug'].map(method =>
+    mock.method(console, method, (...args) => { output.push(format(...args)); }));
   try { await action(); } catch (error) { caught = error; }
-  finally { for (const write of writes) write.mock.restore(); }
-  assert.ok(caught instanceof Error, 'Guard phải từ chối thay vì cho qua');
+  finally { for (const log of logs) log.mock.restore(); }
+  // Guard có thể bọc mọi lỗi runner thành thông báo cố định. Kiểm độc lập,
+  // bên ngoài catch để lỗi fixture không thể trở thành bằng chứng chặn bí mật.
+  git.assertProtocol();
+  assert.ok(caught instanceof guard.CommitGuardError, 'Cần CommitGuardError do guard từ chối');
   noCredential(String(caught.stack), payload);
   noCredential(output.join(''), payload);
-  assert.ok(caught.message.trim().length > 0, 'Cần thông báo từ chối an toàn');
+  assert.equal(caught.message === reason, true, 'Guard từ chối sai lý do đã được công bố');
+  assert.equal(caught.cause === undefined, true, 'Lỗi guard không được giữ nguyên lỗi nhạy cảm');
+  for (const file of files) git.assertRead(file);
 }
 
-test('T-124 đọc blob staged sạch qua runner giả trước khi cho qua', { skip: pendingGuard }, async t => {
+test('helper không tính lỗi giao thức runner đã bị bọc thành guard từ chối', async t => {
   const { cwd } = guardFixture(t);
-  const { calls, runGit } = stagedFiles([{ file: 'docs/note.md', text: 'Ghi chú triển khai thông thường.\n' }]);
+  const git = stagedFiles([{ file: 'docs/note.md', text: 'Ghi chú\n' }]);
+  const action = async () => {
+    try { await git.runGit(cwd, ['fixture-command-unknown'], { encoding: 'buffer' }); }
+    catch { /* Giả lập guard bọc lỗi runner bằng thông báo an toàn. */ }
+    throw new guard.CommitGuardError(reasons.credential);
+  };
+  await assert.rejects(() => rejectedSafely(action, {}, { git, reason: reasons.credential }),
+    error => error instanceof assert.AssertionError && error.message.includes('sai giao thức'));
+});
+
+test('helper từ chối sai class, sai lý do, thiếu blob và console lộ credential', async t => {
+  const { cwd } = guardFixture(t);
+  for (const scenario of ['error-class', 'reason', 'unread-blob', 'console-credential']) {
+    const git = stagedFiles([{ file: 'docs/note.md', text: 'Ghi chú\n' }]);
+    const payload = { token: fake('helper-log') };
+    const action = async () => {
+      if (scenario !== 'unread-blob') {
+        await git.runGit(cwd, ['cat-file', 'blob', '1'.padStart(40, '0')], { encoding: 'buffer' });
+      }
+      if (scenario === 'error-class') throw new Error(reasons.credential);
+      if (scenario === 'console-credential') console.error(payload.token);
+      throw new guard.CommitGuardError(scenario === 'reason' ? reasons.scan : reasons.credential);
+    };
+    const message = scenario === 'error-class' ? 'CommitGuardError' : scenario === 'reason' ? 'sai lý do'
+      : scenario === 'console-credential' ? 'credential tổng hợp' : 'blob';
+    await assert.rejects(() => rejectedSafely(action, payload, { git, reason: reasons.credential, files: ['docs/note.md'] }),
+      error => error instanceof assert.AssertionError && error.message.includes(message));
+  }
+});
+
+test('T-124 đọc blob staged sạch qua runner giả trước khi cho qua', async t => {
+  const { cwd } = guardFixture(t);
+  const git = stagedFiles([{ file: 'docs/note.md', text: 'Ghi chú triển khai thông thường.\n' }]);
+  const { calls, runGit } = git;
   await guard.guardStagedCommit(cwd, { scope: ['docs/**'], runGit });
+  git.assertProtocol();
+  git.assertRead('docs/note.md');
   assert.ok(calls.some(({ args }) => args[0] === 'diff'));
   assert.ok(calls.some(({ args }) => args[0] === 'cat-file'));
   for (const call of calls) assert.equal(call.cwd, cwd);
 });
 
-test('T-124 cho phép commit sạch và quét blob trước commit qua runner giả', { skip: pendingGuard }, async t => {
+test('T-124 cho phép commit sạch và quét blob trước commit qua runner giả', async t => {
   const { cwd } = guardFixture(t);
-  const { calls, runGit } = commitFixture([{ file: 'docs/note.md', text: 'Ghi chú triển khai.\n' }]);
+  const git = commitFixture([{ file: 'docs/note.md', text: 'Ghi chú triển khai.\n' }]);
+  const { calls, runGit } = git;
   assert.equal(await commitAll(cwd, 'T-121: fixture sạch', { scope: ['docs/**'], runGit }), true);
+  git.assertProtocol();
+  git.assertRead('docs/note.md');
   const scanned = calls.findIndex(({ args }) => args[0] === 'cat-file');
   const committed = calls.findIndex(({ args }) => args.includes('commit'));
   assert.ok(scanned >= 0 && committed > scanned, 'Phải quét trước commit');
@@ -222,53 +291,56 @@ test('T-124 cho phép commit sạch và quét blob trước commit qua runner gi
 });
 
 for (const profile of profiles) {
-  test(`T-124 từ chối blob chứa credential ${profile.kind} sao chép ra docs`, { skip: pendingGuard }, async t => {
+  test(`T-124 từ chối blob chứa credential ${profile.kind} sao chép ra docs`, async t => {
     const { cwd } = guardFixture(t);
     const payload = profile.payload();
-    const { calls, runGit } = stagedFiles([{ file: 'docs/profile-note.md', text: JSON.stringify(payload) }]);
-    await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['docs/**'], runGit }), payload);
-    assert.ok(calls.some(({ args }) => args[0] === 'cat-file'), 'Phải quét nội dung blob');
+    const git = stagedFiles([{ file: 'docs/profile-note.md', text: JSON.stringify(payload) }]);
+    await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['docs/**'], runGit: git.runGit }), payload,
+      { git, reason: reasons.credential, files: ['docs/profile-note.md'] });
   });
 
-  test(`T-124 chặn commit chứa credential ${profile.kind} trước lệnh commit`, { skip: pendingGuard }, async t => {
+  test(`T-124 chặn commit chứa credential ${profile.kind} trước lệnh commit`, async t => {
     const { cwd } = guardFixture(t);
     const payload = profile.payload();
-    const { runGit, calls } = commitFixture([{ file: 'docs/profile-note.md', text: JSON.stringify(payload) }]);
-    await rejectedSafely(() => commitAll(cwd, 'T-121: fixture tổng hợp', { scope: ['docs/**'], runGit }), payload);
-    assert.ok(calls.some(({ args }) => args[0] === 'cat-file'), 'Phải đến bước quét blob staged');
-    assert.equal(calls.some(({ args }) => args.includes('commit')), false, 'Không được gọi commit khi có credential');
+    const git = commitFixture([{ file: 'docs/profile-note.md', text: JSON.stringify(payload) }]);
+    await rejectedSafely(() => commitAll(cwd, 'T-121: fixture tổng hợp', { scope: ['docs/**'], runGit: git.runGit }), payload,
+      { git, reason: reasons.credential, files: ['docs/profile-note.md'] });
+    assert.equal(git.calls.some(({ args }) => args.includes('commit')), false, 'Không được gọi commit khi có credential');
   });
 }
 
 for (const key of ['access_token', 'refresh_token', 'id_token', 'accessToken', 'refreshToken']) {
-  test(`T-124 chặn trường ${key} có giá trị ngắn, không dựa vào độ dài token`, { skip: pendingGuard }, async t => {
+  test(`T-124 chặn trường ${key} có giá trị ngắn, không dựa vào độ dài token`, async t => {
     const { cwd } = guardFixture(t);
     const payload = { [key]: ['t121', 'synthetic', 'short'].join('-') };
-    const { runGit } = stagedFiles([{ file: 'docs/note.md', text: JSON.stringify(payload) }]);
-    await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['docs/**'], runGit }), payload);
+    const git = stagedFiles([{ file: 'docs/note.md', text: JSON.stringify(payload) }]);
+    await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['docs/**'], runGit: git.runGit }), payload,
+      { git, reason: reasons.credential, files: ['docs/note.md'] });
   });
 }
 
-test('T-124 chặn kho tài khoản và đường dẫn nhạy cảm dù scope bao toàn bộ', { skip: pendingGuard }, async t => {
+test('T-124 chặn kho tài khoản và đường dẫn nhạy cảm dù scope bao toàn bộ', async t => {
   const { cwd } = guardFixture(t);
   for (const file of ['data/hq/accounts/codex/auth.json', 'data/hq/accounts/claude/.credentials.json',
     'data/hq/accounts/agy/oauth_creds.json', '.env', '.env.local', 'config/vapid.json',
     'tests/e2e/t121-tmp/note.md', 'tests/e2e/case/office-data/note.md']) {
-    const { runGit } = stagedFiles([{ file, text: '{}\n' }]);
-    await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['**'], runGit }), {});
+    const git = stagedFiles([{ file, text: '{}\n' }]);
+    await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['**'], runGit: git.runGit }), {},
+      { git, reason: reasons.path });
   }
 });
 
-test('T-124 từ chối file ngoài scope và lỗi đọc blob, không echo credential', { skip: pendingGuard }, async t => {
+test('T-124 từ chối file ngoài scope và lỗi đọc blob, không echo credential', async t => {
   const { cwd } = guardFixture(t);
   const outside = stagedFiles([{ file: 'src/other.js', text: 'export default 1;\n' }]);
-  await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['docs/**'], runGit: outside.runGit }), {});
+  await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['docs/**'], runGit: outside.runGit }), {},
+    { git: outside, reason: reasons.scope });
   const payload = profiles[0].payload();
-  const { runGit: scan, calls } = stagedFiles([{ file: 'docs/note.md', text: 'Ghi chú\n' }]);
+  const git = stagedFiles([{ file: 'docs/note.md', text: 'Ghi chú\n' }]);
   const runGit = async (...args) => {
-    const result = await scan(...args);
+    const result = await git.runGit(...args);
     return args[1][0] === 'cat-file' ? { code: 1, out: '', err: JSON.stringify(payload) } : result;
   };
-  await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['docs/**'], runGit }), payload);
-  assert.ok(calls.some(({ args }) => args[0] === 'cat-file'));
+  await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['docs/**'], runGit }), payload,
+    { git, reason: reasons.scan, files: ['docs/note.md'] });
 });
