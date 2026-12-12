@@ -17,7 +17,7 @@ const readFile = (file) => new Promise((resolve, reject) => {
 
 export function lookupPage(sync) {
   let shown = '';
-  let driveRequest = false, driveCheckedAt = 0;
+  let driveRequest = false, driveCheckedAt = 0, driveTimer;
   const pending = () => (S.lookups || []).filter((l) => l.status === 'pending');
 
   async function updateDrive() {
@@ -30,10 +30,10 @@ export function lookupPage(sync) {
       if (!target.isConnected) return;
       const last = d.lastSyncAt == null ? 'Chưa đồng bộ' : new Date(d.lastSyncAt).toLocaleString('vi-VN');
       put(target, `<div class="row"><h2 class="grow">Cầu nối Drive</h2><button type="button" data-drive-open ${d.enabled ? '' : 'disabled'}>Mở thư mục</button></div>
-        <p>${d.enabled ? 'Đang bật' : 'Đang tắt'} · <a href="#settings">Cài đặt</a></p>
-        <p>Thư mục: <span class="mono">${esc(d.path || 'Chưa chọn')}</span></p>
-        <p>Đồng bộ cuối: ${esc(last)} · Tệp đầu vào đang chờ: ${esc(String(d.pendingFiles))}</p>
-        ${d.error ? `<p class="danger" role="alert">Lỗi: ${esc(d.error)}</p>` : ''}`);
+        <p><span id="drive-state">${d.enabled ? 'Đang bật' : 'Đang tắt'}</span> · <a href="#settings">Cài đặt</a></p>
+        <p style="overflow-wrap:anywhere">Thư mục: <span id="drive-path-value" class="mono">${esc(d.path || 'Chưa chọn')}</span></p>
+        <p>Đồng bộ cuối: ${esc(last)} · Tệp đầu vào đang chờ: <span id="drive-pending">${esc(String(d.pendingFiles ?? 0))}</span></p>
+        ${d.error ? `<p class="danger" role="alert" style="overflow-wrap:anywhere">Lỗi: ${esc(d.error)}</p>` : ''}`);
     } catch (e) {
       if (target.isConnected) put(target, `<h2>Cầu nối Drive</h2><p role="alert">Không tải được trạng thái: ${esc(e.message)}</p>`);
     } finally { driveRequest = false; }
@@ -69,9 +69,37 @@ export function lookupPage(sync) {
       driveCheckedAt = 0;
       return `<div class="row page-head"><div class="grow"><h1>Tra cứu</h1><p class="sub">Yêu cầu tra tài liệu và tạo ảnh của agent. Gemini API xử lý tự động; phần còn lại chờ bạn chuyển tay qua web chat hoặc cầu nối Drive.</p></div>
         <a class="button" href="#settings">${icon('settings')} Gemini API</a></div>
-        <div id="desk-status" class="card"></div><section id="drive-status" class="card" aria-live="polite">Đang tải trạng thái cầu nối Drive…</section><h2>Đang chờ bạn</h2><div id="lookup-pending"></div><h2>Đã xử lý</h2><div id="lookup-history"></div>`;
+        <div id="desk-status" class="card"></div><section id="drive-status" class="card" aria-live="polite">Đang tải trạng thái cầu nối Drive…</section>
+        <section class="card" aria-labelledby="drive-review-heading"><h2 id="drive-review-heading">Gửi yêu cầu rà soát qua Drive</h2>
+          <p class="faint">Chọn ticket và chỉ dán unified diff đã kiểm tra, không chứa bí mật. Mỗi yêu cầu tạo một tệp Markdown bất biến trong Hypexus-Bridge; chỉ chia sẻ tệp cần rà soát.</p>
+          <form id="drive-review-form"><label for="drive-review-ticket">Ticket cần rà soát</label><select id="drive-review-ticket" required><option value="">Chọn ticket</option>${(S.tickets || []).map((t) => `<option value="${esc(t.id)}">${esc(t.id)} · ${esc(t.title)}</option>`).join('')}</select>
+            <label for="drive-review-diff">Unified diff đã kiểm tra</label><textarea id="drive-review-diff" rows="10" required spellcheck="false" aria-describedby="drive-review-help" placeholder="diff --git a/... b/...&#10;--- a/...&#10;+++ b/...&#10;@@ ... @@"></textarea>
+            <p id="drive-review-help" class="faint">Diff cần có các dòng diff --git, ---, +++ và @@. Kiểm tra nội dung và quyền truy cập trước khi gửi.</p>
+            <label class="inline"><input type="checkbox" id="drive-review-confirm" required> Tôi đã kiểm tra diff và đồng ý xuất tệp để rà soát.</label>
+            <div class="row"><button type="submit" class="primary" id="drive-review-submit">Gửi yêu cầu rà soát</button></div>
+          </form><p id="drive-review-result" role="status" aria-live="polite" style="overflow-wrap:anywhere"></p></section>
+        <h2>Đang chờ bạn</h2><div id="lookup-pending"></div><h2>Đã xử lý</h2><div id="lookup-history"></div>`;
     },
     bind() {
+      clearInterval(driveTimer);
+      driveTimer = setInterval(() => { if (!document.hidden) void updateDrive(); }, 15000);
+      const form = $('#drive-review-form'), ticket = $('#drive-review-ticket'), diff = $('#drive-review-diff'), checked = $('#drive-review-confirm');
+      ticket.onchange = diff.oninput = () => { checked.checked = false; };
+      form.onsubmit = act(async (event) => {
+        event.preventDefault();
+        const value = diff.value;
+        if (!/^diff --git a\/.+ b\/.+\r?$/m.test(value) || !/^--- .+$/m.test(value) || !/^\+\+\+ .+$/m.test(value) || !/^@@ .+ @@/m.test(value)) {
+          throw new Error('Unified diff cần có các dòng diff --git, ---, +++ và @@.');
+        }
+        const button = $('#drive-review-submit'), result = $('#drive-review-result');
+        button.disabled = true;
+        try {
+          const response = await api('/hq/api/drive/review', { ticketId: ticket.value, diff: value });
+          if (!/^R-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(response.id || '')) throw new Error('Máy chủ không trả về mã rà soát hợp lệ. Hãy kiểm tra trạng thái trước khi gửi lại.');
+          result.textContent = `Đã gửi ${response.id} · duyet/${response.id}.md. Trả lời tại hoi/${response.id}.md.`;
+          if (diff.value === value) { diff.value = ''; checked.checked = false; }
+        } finally { button.disabled = false; }
+      });
       $('#drive-status').onclick = act(async (event) => {
         const button = event.target.closest('[data-drive-open]');
         if (!button) return;
@@ -105,6 +133,7 @@ export function lookupPage(sync) {
         }
       });
     },
+    leave() { clearInterval(driveTimer); },
     update() {
       void updateDrive();
       const d = S.desk || {};
