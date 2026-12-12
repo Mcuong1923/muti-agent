@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { OUT_PCT } from './budget.mjs';
 import { prepareCommand } from './process.mjs';
 import { resolveEffort, ROLES } from './roles.mjs';
+import { isQuotaError } from './watchdog.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -334,7 +335,10 @@ export function createParser(kind) {
       }
       if (f.type === 'turn.completed') out.push({ t: 'result', ok: true, text: '' });
       if (f.type === 'turn.failed' || f.type === 'error') {
-        out.push({ t: 'result', ok: false, text: cliErrorText(f, f.message || 'Codex lỗi') });
+        const text = cliErrorText(f, f.message || 'Codex lỗi');
+        if (f.type === 'error' && typeof f.message === 'string' && /^Reconnecting\b/i.test(f.message) && !isQuotaError(text)) {
+          out.push({ t: 'warning', text });
+        } else out.push({ t: 'result', ok: false, text });
       }
       return out;
     }
