@@ -78,7 +78,7 @@ test('S2 vẫn dừng khi CLI liên tục phát sự kiện', async t => {
 
 const loop = String.raw`
 for (let i = 0; i < 4; i++) {
-  const item = {id: 'c' + i, type:'command_execution', command: i % 2 ? "/bin/zsh -lc 'npm  test'" : 'npm test'};
+  const item = {id: 'c' + i, type:'command_execution', command: i % 2 ? "/bin/zsh -lc 'node  repair.mjs'" : 'node repair.mjs'};
   emit({type:'item.started', item});
   emit({type:'item.completed', item:{...item, exit_code:1, aggregated_output:'failed ' + i}});
 }
@@ -117,7 +117,11 @@ test('S3 → B2 không commit, có đủ 8 mục, B3 giữ nhánh, file và mở
     fs.mkdirSync('src');
     fs.writeFileSync('src/result.js', 'progress');
     fs.writeFileSync('outside', 'outside-scope');
+    await waitForFile('run-loop');
     ${loop} `, { relay: true, gitOps, workflow });
+  await until(() => f.engine.live.has(f.ticket.lock));
+  f.engine.live.get(f.ticket.lock).run.startedAt -= 5 * 60_000;
+  fs.writeFileSync(path.join(worktree, 'run-loop'), '');
   await until(() => worktree && fs.existsSync(path.join(worktree, 'received')));
   assert.equal(commits, 0);
   await f.engine.agentOp(f.engine.live.get(f.ticket.lock).run.pass, 'done', { text: 'Đã tiếp sức' });
@@ -132,7 +136,7 @@ test('S3 → B2 không commit, có đủ 8 mục, B3 giữ nhánh, file và mở
   const file = path.join(f.dataDir, 'handover', f.ticket.id, r.id + '.md');
   const report = fs.readFileSync(file, 'utf8');
   assert.equal(report.match(/^## \d\./gm).length, 8);
-  for (const value of ['npm test', 'exit 1', 'failed 2', '+progress', '1 insertion(+)', f.ticket.branch]) assert.ok(report.includes(value), value);
+  for (const value of ['node repair.mjs', 'exit 1', 'failed 2', '+progress', '1 insertion(+)', f.ticket.branch]) assert.ok(report.includes(value), value);
   assert.ok(!report.includes('outside-scope'));
   assert.ok(fs.readFileSync(path.join(worktree, 'received'), 'utf8').startsWith(report.trim()));
   assert.equal(fs.readFileSync(path.join(worktree, 'src/result.js'), 'utf8'), 'progress');
@@ -308,21 +312,103 @@ test('S3 · không tính lời nói, đối số chứa retry hoặc đếm đô
   }
   await watch.close();
   assert.equal(run.stopReason, undefined);
-  assert.equal(checks, 2);
+  assert.equal(checks, 0);
 });
 
-test('S3 ba lần chạy lại không đổi scope, lệnh có kết quả khác nhau', async t => {
-  const f = fixture(t, `
-    for (const [id, command] of ['npm test', 'npm run lint', 'npm test', 'npm run lint', 'npm test'].entries()) {
-      const item = {id, type:'command_execution', command};
-      emit({type:'item.started',item});
-      emit({type:'item.completed',item:{...item,exit_code:0,aggregated_output:'passed '+id}});
-    }
-    setInterval(() => {}, 1000);`);
-  await f.wait();
-  assert.equal(f.db.runs[0].tools, 5);
-  assert.equal(f.db.runs[0].stopReason.code, 'S3');
-  assert.match(f.db.runs[0].stopReason.reason, /3 lần không đổi/);
+function commandMonitor(minutes, changed = async () => false) {
+  const run = { startedAt: Date.now() - minutes * 60_000, timeBoxMin: 30 };
+  const watch = monitorRun({ run, stop() {}, warn() {}, changed });
+  let nextId = 0;
+  function start(command) {
+    const id = ++nextId;
+    watch.event({ t: 'tool', id, input: { command } });
+    return (failed = false, error = 'kết quả ' + id) => watch.event({ t: 'toolDone', id, failed, error });
+  }
+  return { run, watch, start };
+}
+
+test('R-256 · sửa lookups.js, kiểm tra và thử Chromium hai lần ở phút 2,03', async () => {
+  const { run, watch, start } = commandMonitor(2.03);
+  const prefix = 'PATH=/opt/homebrew/opt/node@24/bin:$PATH ';
+  const lint = "/bin/zsh -lc '" + prefix + "npx eslint server/hq/ui/app.js server/hq/ui/lookups.js'";
+  const inbox = '/project/data/hq/bin/hq inbox';
+  const chromium = prefix + `node --input-type=module -e 'import { chromium } from "@playwright/test"; await chromium.launch()'`;
+  start(inbox)();
+  watch.event({ t: 'tool', name: 'Edit', input: { file_path: 'server/hq/ui/lookups.js' } });
+  start(lint)();
+  start(prefix + 'node --test test/hq-drive.test.mjs')(true, 'failed');
+  start('ls "$HOME/Library/Caches/ms-playwright"')();
+  start("ls /Applications | grep -E 'Chrome|Chromium|Safari'")();
+  start(inbox)();
+  start(lint)();
+  start('shasum -a 256 server/hq/ui/app.js server/hq/ui/lookups.js')();
+  start(chromium)(true, 'browserType.launch: EPERM: operation not permitted, mkdtemp');
+  // Lần thử thứ hai trong log R-256 chỉ có trạng thái failed.
+  start(chromium)(true, 'failed');
+  start(inbox)();
+  await watch.close();
+  assert.equal(run.stopReason, undefined);
+});
+
+test('S3 · lệnh đọc và kiểm tra được lặp sau năm phút', async () => {
+  let snapshots = 0;
+  const { run, watch, start } = commandMonitor(6, async () => { snapshots++; return false; });
+  for (const command of [
+    "/bin/zsh -lc 'PATH=/node/bin:$PATH npx eslint src'", 'node --test test/a.mjs', 'npm test',
+    'npm run lint', 'npx tsc --noEmit', 'git status', 'git diff', 'git log', 'shasum -a 256 src/a',
+    'ls', 'cat src/a', "sed -n '1,5p' src/a", 'grep x src/a', 'rg x 2>&1 | head', 'head src/a', 'tail src/a',
+    '/project/bin/hq inbox', 'hq msg send --body "x; y"', 'hq checkpoint ok',
+  ]) for (let i = 0; i < 4; i++) start(command)(true);
+  await watch.close();
+  assert.equal(snapshots, 0);
+  assert.equal(run.stopReason, undefined);
+});
+
+for (const minutes of [4, 5]) test('S3 · cùng lệnh lỗi 4 lần ở phút ' + minutes, async () => {
+  const { run, watch, start } = commandMonitor(minutes);
+  for (let i = 0; i < 4; i++) start('node repair.mjs')(true);
+  await watch.close();
+  if (minutes < 5) assert.equal(run.stopReason, undefined);
+  else assert.match(run.stopReason.reason, /Cùng lệnh 4 lần/);
+});
+
+for (const minutes of [4, 5]) test('S3 · ba lần chạy lại xen kẽ ở phút ' + minutes, async () => {
+  const { run, watch, start } = commandMonitor(minutes);
+  for (const command of ['a', 'b', 'a', 'b', 'a']) start(command)(true);
+  await watch.close();
+  if (minutes < 5) assert.equal(run.stopReason, undefined);
+  else assert.match(run.stopReason.reason, /3 lần không đổi/);
+});
+
+test('S3 · lệnh thành công và các lần còn đang chạy không phải retry', async () => {
+  const { run, watch, start } = commandMonitor(6);
+  for (let i = 0; i < 5; i++) start('repair')();
+  const jobs = Array.from({ length: 4 }, () => start('repair'));
+  jobs.pop()();
+  for (const done of jobs.reverse()) done(true);
+  start('repair')(true);
+  await watch.close();
+  assert.equal(run.stopReason, undefined);
+});
+
+test('S3 · đổi scope trong khi chạy lệnh khác đặt lại cả hai bộ đếm', async () => {
+  const scopes = [false, false, false, true, false, false, false];
+  const { run, watch, start } = commandMonitor(6, async () => scopes.shift());
+  for (let i = 0; i < 3; i++) start('repair')(true);
+  start('generate')();
+  for (let i = 0; i < 3; i++) start('repair')(true);
+  await watch.close();
+  assert.deepEqual(scopes, []);
+  assert.equal(run.stopReason, undefined);
+});
+
+test('S3 · lệnh sửa sau lệnh đọc và eslint --fix vẫn được theo dõi', async () => {
+  for (const cmd of ['cat src/a && node repair.mjs', 'npx eslint --fix src/a']) {
+    const { run, watch, start } = commandMonitor(6);
+    for (let i = 0; i < 4; i++) start(cmd)(true);
+    await watch.close();
+    assert.match(run.stopReason.reason, /Cùng lệnh 4 lần/);
+  }
 });
 
 test('B0 · từ CLI qua server giả: ETA, nhiều accept, checkpoint, verify nền và Cài đặt', async t => {
