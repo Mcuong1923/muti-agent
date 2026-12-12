@@ -17,7 +17,7 @@ const readFile = (file) => new Promise((resolve, reject) => {
 
 export function lookupPage(sync) {
   let shown = '';
-  let driveRequest = false, driveCheckedAt = 0, driveTimer;
+  let driveRequest = false, driveCheckedAt = 0, driveTimer, ticketSignature = '';
   const pending = () => (S.lookups || []).filter((l) => l.status === 'pending');
 
   async function updateDrive() {
@@ -67,12 +67,13 @@ export function lookupPage(sync) {
     build() {
       shown = '';
       driveCheckedAt = 0;
+      ticketSignature = '';
       return `<div class="row page-head"><div class="grow"><h1>Tra cứu</h1><p class="sub">Yêu cầu tra tài liệu và tạo ảnh của agent. Gemini API xử lý tự động; phần còn lại chờ bạn chuyển tay qua web chat hoặc cầu nối Drive.</p></div>
         <a class="button" href="#settings">${icon('settings')} Gemini API</a></div>
         <div id="desk-status" class="card"></div><section id="drive-status" class="card" aria-live="polite">Đang tải trạng thái cầu nối Drive…</section>
         <section class="card" aria-labelledby="drive-review-heading"><h2 id="drive-review-heading">Gửi yêu cầu rà soát qua Drive</h2>
-          <p class="faint">Chọn ticket và chỉ dán unified diff đã kiểm tra, không chứa bí mật. Mỗi yêu cầu tạo một tệp Markdown bất biến trong Hypexus-Bridge; chỉ chia sẻ tệp cần rà soát.</p>
-          <form id="drive-review-form"><label for="drive-review-ticket">Ticket cần rà soát</label><select id="drive-review-ticket" required><option value="">Chọn ticket</option>${(S.tickets || []).map((t) => `<option value="${esc(t.id)}">${esc(t.id)} · ${esc(t.title)}</option>`).join('')}</select>
+          <p class="faint">Chỉ hiện ticket thuộc dự án đã chọn trong Cài đặt → Cầu nối Drive. Chọn ticket và chỉ dán unified diff đã kiểm tra, không chứa bí mật. Mỗi yêu cầu tạo một tệp Markdown bất biến trong Hypexus-Bridge; chỉ chia sẻ tệp cần rà soát.</p>
+          <form id="drive-review-form"><label for="drive-review-ticket">Ticket cần rà soát</label><select id="drive-review-ticket" required><option value="">Chọn ticket</option></select>
             <label for="drive-review-diff">Unified diff đã kiểm tra</label><textarea id="drive-review-diff" rows="10" required spellcheck="false" aria-describedby="drive-review-help" placeholder="diff --git a/... b/...&#10;--- a/...&#10;+++ b/...&#10;@@ ... @@"></textarea>
             <p id="drive-review-help" class="faint">Diff cần có các dòng diff --git, ---, +++ và @@. Kiểm tra nội dung và quyền truy cập trước khi gửi.</p>
             <label class="inline"><input type="checkbox" id="drive-review-confirm" required> Tôi đã kiểm tra diff và đồng ý xuất tệp để rà soát.</label>
@@ -136,6 +137,16 @@ export function lookupPage(sync) {
     leave() { clearInterval(driveTimer); },
     update() {
       void updateDrive();
+      const allowed = Array.isArray(S.settings?.driveBridge?.projectIds) ? S.settings.driveBridge.projectIds : [];
+      const tickets = (S.tickets || []).filter((t) => allowed.includes(t.projectId));
+      const signatureTickets = JSON.stringify(tickets.map((t) => [t.id, t.title]));
+      if (signatureTickets !== ticketSignature) {
+        ticketSignature = signatureTickets;
+        const select = $('#drive-review-ticket'), previous = select.value;
+        select.innerHTML = `<option value="">Chọn ticket</option>${tickets.map((t) => `<option value="${esc(t.id)}">${esc(t.id)} · ${esc(t.title)}</option>`).join('')}`;
+        select.value = tickets.some((t) => t.id === previous) ? previous : '';
+        if (previous && !select.value) $('#drive-review-confirm').checked = false;
+      }
       const d = S.desk || {};
       put($('#desk-status'), d.hasKey && d.mode !== 'manual'
         ? `${icon('check')} Gemini API đang bật${d.textModel ? ` · tra cứu: <span class="mono">${esc(d.textModel)}</span>` : ''}${d.imageModel ? ` · ảnh: <span class="mono">${esc(d.imageModel)}</span>` : ''}. Chỉ khi API lỗi hoặc hết quota yêu cầu mới vào đây.`

@@ -549,6 +549,7 @@ let unmountAccounts = () => {};
 const settings = {
   build() {
     const s = S.settings;
+    const driveProjects = Array.isArray(s.driveBridge?.projectIds) ? s.driveBridge.projectIds : [];
     return `<h1>Cài đặt</h1><p class="sub">Thiết lập quy trình làm việc của đội agent.</p><section class="card accounts-card" id="accounts-settings"></section><div class="card settings"><h2>Điều phối</h2>
     <label class="inline"><input type="checkbox" id="s-auto" ${s.autoRun ? 'checked' : ''}> Tự chạy ticket (tắt để tạm dừng cả đội)</label><br>
     <label class="inline"><input type="checkbox" id="s-review" ${s.requireReview !== false ? 'checked' : ''}> Yêu cầu reviewer hoặc trưởng nhóm duyệt ticket có thay đổi code</label><br>
@@ -580,6 +581,9 @@ const settings = {
     <label class="inline"><input type="checkbox" id="drive-enabled" ${s.driveBridge?.enabled ? 'checked' : ''}> Bật cầu nối Drive</label>
     <label for="drive-path">Đường dẫn thư mục Drive</label><input id="drive-path" value="${esc(s.driveBridge?.path || '')}" placeholder="/đường/dẫn/tuyệt/đối" aria-describedby="drive-path-help">
     <p id="drive-path-help" class="faint">Nhập đường dẫn tuyệt đối tới thư mục Hypexus-Bridge riêng trên máy chạy Hypexus khi bật cầu nối.</p>
+    <fieldset aria-describedby="drive-project-help"><legend>Dự án được trao đổi qua Drive</legend>
+    <p id="drive-project-help" class="faint">Chỉ chọn dự án bạn định chia sẻ; không có dự án nào được tự chọn. Để trống để không trao đổi dự án nào. Thay đổi quyền không xóa các tệp đã xuất trước đó.</p>
+    ${(S.projects || []).map((p) => `<label class="inline"><input type="checkbox" name="drive-project" value="${esc(p.id)}" ${driveProjects.includes(p.id) ? 'checked' : ''}> ${esc(p.name)} · ${esc(p.id)}</label>`).join('') || '<p class="faint">Chưa có dự án.</p>'}</fieldset>
     <div class="row" style="margin-top:14px"><span class="grow"></span><button class="primary" id="s-save">Lưu cài đặt</button></div></div>`;
   },
   bind() {
@@ -587,7 +591,7 @@ const settings = {
     $('#s-save').onclick = act(async () => {
       const bins = {}; for (const i of document.querySelectorAll('[data-bin]')) if (i.value.trim()) bins[i.dataset.bin] = i.value.trim();
       const gemini = { apiKey: $('#g-key').value, mode: $('#g-mode').value, textModel: $('#g-text').value, imageModel: $('#g-image').value };
-      const driveBridge = { enabled: $('#drive-enabled').checked, path: $('#drive-path').value.trim() };
+      const driveBridge = { enabled: $('#drive-enabled').checked, path: $('#drive-path').value.trim(), projectIds: [...document.querySelectorAll('[name=drive-project]:checked')].map((input) => input.value) };
       const timeBoxes = Object.fromEntries([...document.querySelectorAll('[data-box]')].map(el => [el.dataset.box, Number(el.value)]));
       await api('/hq/api/settings', { timeBoxes, autoRun: $('#s-auto').checked, requireReview: $('#s-review').checked, autoMerge: $('#s-merge').checked, ciAutoPush: $('#s-ci').value === 'auto' ? null : $('#s-ci').value === 'on', maxConcurrent: Number($('#s-max').value), runTimeoutMin: Number($('#s-timeout').value), bins, gemini, driveBridge });
       toast('Đã lưu'); await update();
