@@ -8,7 +8,7 @@ Ngày 13/12/2026 (GMT+7), lượt `R-382`, worktree `<repo>`. Node **24.22.2** (
 - **Kiểm tra bắt buộc trên fixture:** `node --test test/hq-drive-check.test.mjs` (Node 24.22.2) **exit 0**, **8/8 đạt**, 0 lỗi, 0 bỏ qua. Đây là kiểm thử trên fixture tạm, tách biệt với Mirror thật.
 - **Trạng thái cầu nối HQ (`GET /hq/api/drive/status`):**
   - Trước smoke (`00:17:26 GMT+7`, `2026-12-12T17:17:26.539Z`): `ok=true`, `enabled=true`, `projectIds=["hypexus"]`, `pendingFiles=0`, `error=""`, gốc `Hypexus-Bridge` đúng thư mục thuộc `Drive của tôi` (không liên kết tượng trưng, có quyền đọc/ghi).
-  - Sau smoke (`00:18:06 GMT+7`, `2026-12-12T17:18:06.544Z`): `ok=true`, `enabled=true`, `projectIds=["hypexus"]`, `pendingFiles=0`, `error=""` — không thêm dự án cho HQ.
+  - Lần đọc thứ hai, vẫn trước smoke (`00:18:06 GMT+7`, `2026-12-12T17:18:06.544Z`; smoke bắt đầu `00:18:09`): `ok=true`, `enabled=true`, `projectIds=["hypexus"]`, `pendingFiles=0`, `error=""` — không thêm dự án cho HQ.
 
 ## Kết quả smoke Mirror thật (`local-mirror`)
 
@@ -25,6 +25,8 @@ Ngày 13/12/2026 (GMT+7), lượt `R-382`, worktree `<repo>`. Node **24.22.2** (
 
 - **12/12/2026 lúc 23:56 GMT+7:** trên Drive web tại thư mục được chỉ định đã thấy `hypexus/brief.md` và 4 thư mục con.
 - **13/12/2026 lúc 00:03 GMT+7:** tạo thư mục trống `kiem-tra-dc9a15f4fd` dưới `hoi` từ Drive web, đồng bộ xuất hiện trên máy Mac và đã dọn cả hai đầu.
+- **13/12/2026 lúc 00:23 GMT+7 (CEO tạm Astra):** trên Drive web đã đối chiếu mẫu `smoke-edfa08668bb2782e93c2cace`: cùng tên thư mục, kích thước tệp tóm tắt, mã phản hồi và kích thước ba tệp trong `hoi/da-giao`.
+- **13/12/2026 lúc 00:35 GMT+7 (CEO, đối chiếu trên Mirror Mac):** mẫu có đủ 8 tệp `.md`; `brief.md` 426 byte, SHA-256 khớp `3dc28b7b…0ea0`; `hoi/da-giao` gồm 3 tệp 122, 85 và 75 byte; `duyet/R-7846b380-….md` 278 byte.
 - **Giới hạn bằng chứng web:** kết quả trên chứng minh đồng bộ tệp/thư mục hai chiều giữa Drive web và Mirror Mac cho `hypexus`; **chưa có bằng chứng xác nhận ứng dụng Gemini đã đọc tệp trên web**.
 
 ## Kết luận riêng local / web
