@@ -1,6 +1,7 @@
 // CI do server điều khiển: gom merge, quét toàn bộ diff và chỉ push ref CI đã cho phép.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { hasOAuthCredential, redact } from '../redact.mjs';
 
 const BRANCH = 'hq/integration';
 const SHA = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
@@ -24,7 +25,7 @@ export function scanCIDiff(files, diff) {
     return !inert(line) && !(/^[+ -]/.test(line) && inert(line.slice(1)));
   }).join('\n');
   // Không đưa dòng chứa bí mật vào log/tin nhắn.
-  return blocked ? 'Diff có đường dẫn data/ hoặc .env' : SECRET.test(content) ? 'Diff có dấu hiệu bí mật' : '';
+  return blocked ? 'Diff có đường dẫn data/ hoặc .env' : SECRET.test(content) || hasOAuthCredential(content) ? 'Diff có dấu hiệu bí mật' : '';
 }
 
 function runCommand(file, args, { cwd, input } = {}) {
@@ -44,8 +45,8 @@ function githubRepo(url) {
   return match?.[1] || '';
 }
 function safeLog(text) {
-  return String(text).replace(/AIza[\w-]+|sk-[\w-]+|gh[opsu]_[\w]+|AKIA[A-Z0-9]+/g, '[đã ẩn]')
-    .replace(/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g, '[đã ẩn khóa riêng]');
+  return redact(String(text).replace(/AIza[\w-]+|sk-[\w-]+|gh[opsu]_[\w]+|AKIA[A-Z0-9]+/g, '[đã ẩn]')
+    .replace(/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g, '[đã ẩn khóa riêng]'));
 }
 
 export function createCI({ store, note = () => {}, notifyCommander = () => {}, createTicket = () => {},

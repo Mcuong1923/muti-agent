@@ -5,6 +5,7 @@ import path from 'node:path';
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { format } from 'node:util';
+import { randomBytes } from 'node:crypto';
 import { after, before, mock, test } from 'node:test';
 import { runGate } from '../server/hq/gate.mjs';
 import { commitAll } from '../server/hq/git.mjs';
@@ -23,6 +24,18 @@ after(() => {
 const guardUrl = new URL('../server/hq/accounts-guard.mjs', import.meta.url);
 const guardPresent = fs.existsSync(guardUrl);
 const guard = guardPresent ? await import(guardUrl) : null;
+
+test('guard cho qua mã nguồn T-184 với fixture chỉ sinh lúc chạy', () => {
+  assert.equal(typeof guard?.guardCommitMessage, 'function');
+  for (const file of ['server/redact.mjs', 'server/hq/ci.mjs', 'tests/unit/redact.test.mjs',
+    'test/hq-ci.test.mjs', 'test/hq-accounts-gate.test.mjs']) {
+    const source = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+    let blocked = false;
+    try { guard.guardCommitMessage(source); } catch { blocked = true; }
+    assert.equal(blocked, false, `Fixture trong ${file} phải sạch`);
+  }
+});
+
 const reasons = {
   credential: 'Commit tự động bị chặn vì phát hiện dấu hiệu thông tin đăng nhập.',
   path: 'Commit tự động bị chặn vì có đường dẫn dữ liệu riêng, tệp tạm hoặc tệp thông tin đăng nhập.',
@@ -126,6 +139,33 @@ for (const profile of profiles) {
     assert.ok(result.log.length <= 16_384);
   });
 }
+
+for (const key of ['access_token', 'refresh_token', 'id_token', 'oauth_token', 'client_secret',
+  'accessToken', 'refreshToken', 'idToken', 'oauthToken', 'clientSecret',
+  'access-token', 'refresh-token', 'id-token', 'oauth-token', 'client-secret', 'ACCESS_TOKEN']) {
+  test(`gate che OAuth JSON ngắn ${key} trong output thành công, lỗi và exception`, async t => {
+    const { gate } = fixture(t);
+    const marker = randomBytes(2).toString('hex');
+    const payload = { profile: { [key]: marker }, status: 'ready' };
+    for (const mode of ['success', 'failure', 'throw']) {
+      const result = await gate({ runner: async () => {
+        if (mode === 'throw') throw new Error(JSON.stringify(payload));
+        return { code: mode === 'success' ? 0 : 7, output: JSON.stringify(payload) };
+      } });
+      noCredential(JSON.stringify(result), { marker });
+      assert.equal(result.ok, mode === 'success');
+      assert.ok(result.log.includes('ready'), 'Giữ nội dung log sạch');
+    }
+  });
+}
+
+test('gate giữ nguyên đối chứng log JSON sạch có metadata OAuth', async t => {
+  const { gate } = fixture(t);
+  const output = JSON.stringify({ accessTokenExpiresAt: 123, status: 'ready', fields: ['access_token'] });
+  const result = await gate({ runner: async () => ({ code: 0, output }) });
+  assert.equal(result.ok, true);
+  assert.ok(result.log.includes(output));
+});
 
 test('gate không truyền env tài khoản và khóa vào runner nghiệm thu', async t => {
   const { gate, calls } = fixture(t);
@@ -309,10 +349,12 @@ for (const profile of profiles) {
   });
 }
 
-for (const key of ['access_token', 'refresh_token', 'id_token', 'accessToken', 'refreshToken']) {
+for (const key of ['access_token', 'refresh_token', 'id_token', 'oauth_token', 'client_secret',
+  'accessToken', 'refreshToken', 'idToken', 'oauthToken', 'clientSecret',
+  'access-token', 'refresh-token', 'id-token', 'oauth-token', 'client-secret', 'ACCESS_TOKEN']) {
   test(`T-124 chặn trường ${key} có giá trị ngắn, không dựa vào độ dài token`, async t => {
     const { cwd } = guardFixture(t);
-    const payload = { [key]: ['t121', 'synthetic', 'short'].join('-') };
+    const payload = { [key]: randomBytes(2).toString('hex') };
     const git = stagedFiles([{ file: 'docs/note.md', text: JSON.stringify(payload) }]);
     await rejectedSafely(() => guard.guardStagedCommit(cwd, { scope: ['docs/**'], runGit: git.runGit }), payload,
       { git, reason: reasons.credential, files: ['docs/note.md'] });
