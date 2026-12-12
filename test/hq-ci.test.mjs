@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createCI, allowedCIRef, scanCIDiff } from '../server/hq/ci.mjs';
@@ -62,6 +62,52 @@ test('CI scanner bắt đường dẫn cấm và các dạng bí mật, không t
     assert.match(result, /bí mật/); assert.equal(result.includes(value), false);
   }
   assert.equal(scanCIDiff(['server/a.mjs'], '+safe'), '');
+});
+
+for (const key of ['access_token', 'refresh_token', 'id_token', 'oauth_token', 'client_secret',
+  'accessToken', 'refreshToken', 'idToken', 'oauthToken', 'clientSecret',
+  'access-token', 'refresh-token', 'id-token', 'oauth-token', 'client-secret', 'ACCESS_TOKEN']) {
+  test(`CI chặn OAuth JSON ngắn ${key}, không miễn fixture test`, () => {
+    const marker = randomBytes(2).toString('hex');
+    const payload = JSON.stringify({ profile: { [key]: marker } }, null, 2);
+    for (const prefix of ['+', '-', ' ', '']) {
+      const result = scanCIDiff(['test/oauth.test.mjs'], payload.split('\n').map(line => prefix + line).join('\n'));
+      assert.equal(result === 'Diff có dấu hiệu bí mật', true, 'Phải chặn trường OAuth');
+      assert.equal(result.includes(marker), false, 'Không được trả marker');
+    }
+  });
+}
+
+test('CI giữ đối chứng JSON sạch có metadata và tên trường OAuth', () => {
+  const clean = JSON.stringify({ status: 'ready', accessTokenExpiresAt: 123,
+    fields: ['access_token', 'refreshToken', 'client_secret'], access_token: '', refreshToken: null });
+  assert.equal(scanCIDiff(['docs/oauth.md'], '+' + clean), '');
+});
+
+test('CI cho qua mã nguồn T-184 với fixture chỉ sinh lúc chạy', () => {
+  for (const file of ['server/redact.mjs', 'server/hq/ci.mjs', 'tests/unit/redact.test.mjs',
+    'test/hq-ci.test.mjs', 'test/hq-accounts-gate.test.mjs']) {
+    const source = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+    assert.equal(scanCIDiff([file], source) === '', true, `Fixture trong ${file} phải sạch`);
+  }
+});
+
+test('CI chặn OAuth JSON ngắn qua runner giả và che log vé sửa', async t => {
+  const marker = randomBytes(6).toString('hex');
+  const payload = JSON.stringify({ access_token: marker, refreshToken: marker, client_secret: marker });
+  const blocked = fixture(t, { diff: '+' + payload });
+  blocked.ci.merged(blocked.ticket);
+  await until(() => blocked.ci.status('p').state === 'blocked');
+  assert.equal(blocked.calls.some(call => call.args.includes('push')), false);
+  assert.equal(JSON.stringify([blocked.notes, blocked.alerts, blocked.ci.status('p')]).includes(marker), false,
+    'Trạng thái và thông báo không được chứa marker');
+
+  const failed = fixture(t, { conclusion: 'failure', logs: 'error: ' + payload + '\nerror: build failed' });
+  failed.ci.merged(failed.ticket);
+  await until(() => failed.created.length > 0);
+  assert.equal(JSON.stringify([failed.created, failed.notes, failed.alerts]).includes(marker), false,
+    'Vé sửa và thông báo không được chứa marker');
+  assert.ok(failed.created[0].body.includes('build failed'));
 });
 test('CI gom merge, mặc định bật GitHub, quét lịch sử trước push đúng snapshot, gh xanh ghi cha', async (t) => {
   const f = fixture(t);
