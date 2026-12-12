@@ -95,7 +95,6 @@ function extractTestFilesFromLine(line) {
 }
 function extractCITestScope(logs) {
   const priority = new Set();
-  const fallback = new Set();
   let tapState = 'none';
   let lastSubtestFiles = [];
   for (const line of String(logs || '').split(/\r?\n/)) {
@@ -116,18 +115,16 @@ function extractCITestScope(logs) {
       lastSubtestFiles = extractTestFilesFromLine(trimmed);
       continue;
     }
-    if (trimmed === '...') { tapState = 'none'; continue; }
+    if (trimmed === '...') { tapState = 'none'; lastSubtestFiles = []; continue; }
     if (tapState === 'ok') continue;
-    const files = extractTestFilesFromLine(trimmed);
-    if (!files.length) continue;
+    if (/^(?:#|[$>+]\s|Run\s|(?:node|npm|npx|pnpm|yarn)\s)/i.test(trimmed)) continue;
     const isFailureLine = tapState === 'fail' ||
       /^(?:at\s+|location:\s*|test at\s+|✖|×|✗|FAIL\b|\d+\)\s)/i.test(trimmed) ||
       trimmed.includes('›');
-    const target = isFailureLine ? priority : fallback;
-    for (const f of files) target.add(f);
+    if (!isFailureLine) continue;
+    for (const f of extractTestFilesFromLine(trimmed)) priority.add(f);
   }
-  const chosen = priority.size ? [...priority] : [...fallback];
-  return chosen.length ? chosen.slice(0, 20) : ['test/', '.github/'];
+  return priority.size ? [...priority].slice(0, 20) : ['test/', '.github/'];
 }
 
 function escapeRegExp(s) {
@@ -152,6 +149,7 @@ function hasRunId(text, runId, runUrl) {
   if (!/^\d+$/.test(id)) return false;
   return new RegExp(`(?:\\bci\\s+run\\s+#?|\\/actions\\/runs\\/)${id}(?![0-9])`, 'i').test(text);
 }
+const FIX_CI_TITLE = /(?<![\p{L}\p{N}_])sửa\s+ci(?![\p{L}\p{N}_])/iu;
 function findOpenCITicket(store, projectId, sha, runUrl, runId) {
   const open = (store.db?.tickets || []).filter(
     (t) => t && t.projectId === projectId && t.status !== 'done' && t.status !== 'cancelled',
@@ -160,7 +158,7 @@ function findOpenCITicket(store, projectId, sha, runUrl, runId) {
   return open.find((t) => {
     const text = textOf(t);
     return hasSha(text, sha) || hasRunUrl(text, runUrl) || hasRunId(text, runId, runUrl);
-  }) || open.find((t) => String(t.title || '').toLowerCase().includes('sửa ci')) || null;
+  }) || open.find((t) => FIX_CI_TITLE.test(String(t.title || '').normalize('NFC'))) || null;
 }
 
 export function createCI({ store, note = () => {}, notifyCommander = () => {}, createTicket = () => {},
