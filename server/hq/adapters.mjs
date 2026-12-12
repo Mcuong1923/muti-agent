@@ -262,6 +262,14 @@ export function runUsage(cli, raw = null) {
   return { raw: record, status, I, C, W, U, O };
 }
 
+// Mã HTTP có thể nằm cạnh trạng thái dạng chữ, còn message chỉ ghi "Request rejected".
+function cliErrorText({ error, status }, fallback) {
+  const quota = [error?.code, error?.status, status].some(value => value === 429 || value === '429');
+  const code = quota ? 'HTTP 429' : error?.status ?? error?.code ?? status;
+  const message = error?.message || (typeof error === 'string' && error) || fallback;
+  return [code, message].filter(Boolean).join(' ');
+}
+
 /** Bộ đọc output: nhận từng dòng JSON, trả mảng sự kiện chung */
 export function createParser(kind) {
   const agySteps = new Map(); // step_index -> { name, text }
@@ -326,9 +334,7 @@ export function createParser(kind) {
       }
       if (f.type === 'turn.completed') out.push({ t: 'result', ok: true, text: '' });
       if (f.type === 'turn.failed' || f.type === 'error') {
-        const code = f.error?.status ?? f.error?.code ?? f.status;
-        const status = String(code) === '429' ? 'HTTP 429' : code;
-        out.push({ t: 'result', ok: false, text: [status, f.error?.message || f.message || 'Codex lỗi'].filter(Boolean).join(' ') });
+        out.push({ t: 'result', ok: false, text: cliErrorText(f, f.message || 'Codex lỗi') });
       }
       return out;
     }
@@ -359,7 +365,11 @@ export function createParser(kind) {
         }
       }
       if (k === 'step_update' && !out.length) out.push({ t: 'progress' });
-      if (k === 'result') out.push({ t: 'result', ok: !(pl.is_error || pl.error || (pl.status && pl.status !== 'SUCCESS')), text: String(pl.error?.message || pl.error || pl.response || pl.result || pl.text || '') });
+      if (k === 'result') {
+        const ok = !(pl.is_error || pl.error || (pl.status && pl.status !== 'SUCCESS'));
+        const response = String(pl.response || pl.result || pl.text || '');
+        out.push({ t: 'result', ok, text: ok ? response : cliErrorText(pl, response) });
+      }
       return out;
     }
     return out;

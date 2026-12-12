@@ -21,7 +21,7 @@ async function until(condition) {
   assert.fail('Quá hạn chờ watchdog');
 }
 
-function fixture(t, source, { minute = 60000, cpu, eta, relay = false, gitOps, lead = false } = {}) {
+function fixture(t, source, { minute = 60000, cpu, eta, assignee = 'codex', relay = false, gitOps, lead = false } = {}) {
   const dir = fs.mkdtempSync(path.resolve('watch-'));
   const repo = path.join(dir, 'repo'), dataDir = path.join(dir, 'data');
   fs.mkdirSync(repo);
@@ -34,7 +34,7 @@ function fixture(t, source, { minute = 60000, cpu, eta, relay = false, gitOps, l
   db.settings.bins = { codex: bin, agy: bin, claude: bin };
   store.agent('antigravity').enabled = relay;
   if (lead) store.agent('sol-lead').teamOnly = false;
-  const ticket = engine.createTicket({ projectId: 'p', assignee: 'codex', title: 'Thử treo', scope: ['src/'], eta, accept: ['npm test'] });
+  const ticket = engine.createTicket({ projectId: 'p', assignee, title: 'Thử treo', scope: ['src/'], eta, accept: ['npm test'] });
   return { ticket, engine, db, repo, dataDir, wait: () => until(() => !ticket.lock && ['done', 'blocked'].includes(ticket.status)) };
 }
 
@@ -144,6 +144,45 @@ test('S4 · 429 chuyển ngay sang CLI khác dù CLI cũ chưa thoát', async t 
   assert.equal(f.db.runs[1].kind, 'agy');
   assert.equal(f.ticket.status, 'done');
   assert.ok(f.engine.quota().outMarks.codex > Date.now());
+});
+
+for (const [field, value] of [['code', 429], ['status', '429']]) {
+  test('S4 · Antigravity → Codex khi error.' + field + ' là 429', async t => {
+    const error = { [field]: value, message: 'Request rejected' };
+    const f = fixture(t, `
+      if (process.env.HQ_AGENT === 'antigravity') {
+        emit({event:'result', result:{status:'ERROR', error:${JSON.stringify(error)}}});
+        ${field === 'status' ? 'setInterval(() => {}, 1000);' : ''}
+      } else {
+        fs.writeFileSync('received', prompt);
+        emit({type:'item.completed',item:{type:'agent_message',text:'Đã nhận'}});
+        emit({type:'turn.completed'});
+      }`, { assignee: 'antigravity', relay: true });
+    await f.wait();
+    assert.deepEqual(f.db.runs.map(r => [r.kind, r.stopReason?.cause]), [['agy', 'quota'], ['codex', undefined]]);
+    const first = f.db.runs[0];
+    assert.equal(first.stopReason.code, 'S4');
+    assert.match(first.stopReason.reason, /HTTP 429.*Request rejected/);
+    assert.ok(fs.readFileSync(path.join(f.repo, 'received'), 'utf8').startsWith(fs.readFileSync(first.handover, 'utf8').trim()));
+    assert.equal(f.ticket.status, 'done');
+    assert.equal(f.ticket.assignee, 'codex');
+    const { outMarks } = f.engine.quota();
+    assert.ok(outMarks.agy > Date.now());
+    assert.equal(outMarks.codex, undefined);
+  });
+}
+
+test('S4 · Antigravity báo lỗi 503 có số thứ tự 429 vẫn được thử lại cùng CLI', async t => {
+  const f = fixture(t, `
+    if (!fs.existsSync('attempted')) {
+      fs.writeFileSync('attempted', '');
+      emit({event:'result',result:{status:'ERROR',error:{code:503,message:'Failed indexing file 429 of 600'}}});
+    } else emit({event:'result',result:{status:'SUCCESS',response:'Đã thử lại'}});`,
+  { assignee: 'antigravity', relay: true });
+  await f.wait();
+  assert.deepEqual(f.db.runs.map(r => [r.kind, r.stopReason?.cause]), [['agy', 'exit'], ['agy', undefined]]);
+  assert.deepEqual(f.engine.quota().outMarks, {});
+  assert.equal(f.ticket.status, 'done');
 });
 
 test('S4 · số thứ tự 429 và thông tin hạn mức không khóa CLI', async t => {
