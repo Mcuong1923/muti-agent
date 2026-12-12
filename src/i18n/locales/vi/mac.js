@@ -125,6 +125,8 @@ export default {
     plan: 'Gói · {label}',
     planSub: 'hạn mức gói Claude',
     aiSub: 'hạn mức tài khoản đang dùng',
+    noData: 'Chưa có dữ liệu',
+    resetUnknown: 'Chưa có giờ đặt lại',
   },
   tips: {
     title: 'Nên giải phóng',
