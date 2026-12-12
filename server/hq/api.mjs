@@ -27,11 +27,11 @@ import {
 const UI_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 
-export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => null }) {
+export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => null, watchdog = {} }) {
   const dir = path.join(dataDir, 'hq');
   const store = createStore(dir);
   const accounts = createAccountsApi({ dir, resolveBin: kind => resolveBin(kind, store.db.settings), usage });
-  const engine = createEngine({ store, dataDir: dir, port, emitHook, usage, getAccounts: accounts.getAccounts });
+  const engine = createEngine({ store, dataDir: dir, port, emitHook, usage, watchdog, getAccounts: accounts.getAccounts });
   const chat = createChat({ store, engine });
   const db = () => store.db;
 
