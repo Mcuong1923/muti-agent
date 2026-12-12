@@ -7,6 +7,14 @@ const words = {
 };
 const names = { codex: 'Codex', claude: 'Claude', agy: 'Antigravity' };
 const locales = { vi: 'vi-VN', en: 'en-US', th: 'th-TH' };
+const windowWords = { vi: ['5 giờ', 'Tuần', 'Hạn mức'], en: ['5 h', 'Week', 'Quota'], th: ['5 ชม.', 'สัปดาห์', 'โควตา'] };
+function windowLabel(w, lang) {
+  const labels = windowWords[lang] || windowWords.vi;
+  if (w.key === 'session') return labels[0];
+  if (w.key === 'weekly') return labels[1];
+  const quota = typeof w.key === 'string' && /^quota-(\d+)$/.exec(w.key);
+  return quota ? `${labels[2]} ${quota[1]}` : w.label || w.key || '';
+}
 const date = (value, lang) => Number.isFinite(value) && value > 0 && !Number.isNaN(new Date(value).getTime()) ? new Date(value).toLocaleString(locales[lang]) : '';
 // Never display an address unless the local part is visibly masked.
 export function safeEmail(value) {
@@ -20,7 +28,8 @@ export function renderAccounts(accounts, lang = 'vi') {
     const windows = (Array.isArray(a.windows) ? a.windows : []).map((w) => {
       const pct = Number.isFinite(w.pct) && w.pct >= 0 && w.pct <= 100 ? w.pct : null;
       const reset = date(w.resetsAt, lang);
-      return `<div class="account-window"><div class="account-window-head"><span>${esc(w.label || w.key || '')}</span><span>${pct === null ? esc(t.unavailable) : `${esc(pct)}% ${esc(t.used)}`}</span></div>${pct === null ? '' : `<progress max="100" value="${pct}" aria-label="${esc(w.label || w.key || name)}"></progress>`}${reset ? `<small>${esc(t.reset)}: ${esc(reset)}</small>` : ''}</div>`;
+      const label = windowLabel(w, lang);
+      return `<div class="account-window"><div class="account-window-head"><span>${esc(label)}</span><span>${pct === null ? esc(t.unavailable) : `${esc(pct)}% ${esc(t.used)}`}</span></div>${pct === null ? '' : `<progress max="100" value="${pct}" aria-label="${esc(label || name)}"></progress>`}${reset ? `<small>${esc(t.reset)}: ${esc(reset)}</small>` : ''}</div>`;
     }).join('');
     const until = date(a.until, lang);
     return `<article class="account-item"><div class="account-head"><div><h3>${esc(name)}</h3>${safeEmail(a.maskedEmail) ? `<div class="faint">${esc(safeEmail(a.maskedEmail))}</div>` : ''}<div class="account-state">${esc(state)}</div></div><button type="button" data-login="${i}" ${a.loginState === 'pending' ? 'disabled' : ''}>${esc(a.loginState === 'failed' ? t.retry : t.login)}</button></div>${until && a.until > Date.now() ? `<p class="warn">${esc(t.until)} ${esc(until)}</p>` : ''}<div class="account-windows">${windows || `<span class="faint">${esc(t.unavailable)}</span>`}</div><div class="account-controls"><label class="inline"><input type="checkbox" data-enabled="${i}" ${a.enabled ? 'checked' : ''}> ${esc(t.enabled)}</label><label>${esc(t.concurrent)}<input type="number" min="1" max="8" step="1" value="${Number.isInteger(a.maxConcurrent) && a.maxConcurrent >= 1 && a.maxConcurrent <= 8 ? a.maxConcurrent : 1}" data-max="${i}"></label><button type="button" data-save="${i}">${esc(t.save)}</button></div></article>`;

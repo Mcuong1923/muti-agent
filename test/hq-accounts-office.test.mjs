@@ -18,6 +18,25 @@ globalThis.location = { search: '' };
 const { hqSection, safeHqEmail, renderAi } = await import('../src/office/ui/ai-accounts.js');
 const text = (node) => [node.textContent || '', ...node.children.map(text)].join(' ');
 
+test('HQ quota localizes API window keys while preserving safe model labels', () => {
+  const windows = [
+    { key: 'session', label: '5 giờ', pct: 40, resetsAt: 0 },
+    { key: 'weekly', label: 'Tuần', pct: 50, resetsAt: 0 },
+    { key: 'quota-2', label: 'Hạn mức 2', pct: 60, resetsAt: 0 },
+    { key: 'Opus', label: 'Opus <model>', pct: 70, resetsAt: 0 },
+    { key: 'safe-model', label: 'secret@example.test', pct: 80, resetsAt: 0 },
+  ];
+  for (const [lang, labels] of Object.entries({ vi: ['5 giờ', 'Tuần', 'Hạn mức 2'], en: ['5 h', 'Week', 'Quota 2'], th: ['5 ชม.', 'สัปดาห์', 'โควตา 2'] })) {
+    document.documentElement.lang = lang;
+    const content = text(hqSection([{ kind: 'claude', windows }]));
+    for (const label of labels) assert.ok(content.includes(label));
+    assert.ok(content.includes('Opus <model>'));
+    assert.ok(content.includes('safe-model'));
+    assert.doesNotMatch(content, /secret@example\.test/);
+    if (lang !== 'vi') assert.doesNotMatch(content, /5 giờ|Tuần|Hạn mức 2/);
+  }
+});
+
 test('HQ quota renders masked identities, valid windows and localized missing data', () => {
   assert.equal(safeHqEmail('real@example.test'), '');
   assert.equal(safeHqEmail('r***@example.test'), 'r***@example.test');

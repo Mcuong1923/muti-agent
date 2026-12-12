@@ -8,7 +8,7 @@ import { icon } from './icons.js';
 import { toast } from './activity.js';
 import { liveWindows, renderUsageMeters, resetText } from './mac-drawer.js';
 import { aiAccountName as nameOf, antigravityRows, codexRows, currentAiAccount } from './usage-meters.js';
-import { t as tr } from '../../i18n/index.js';
+import { t as tr, lang as currentLang } from '../../i18n/index.js';
 
 export { currentAiAccount };
 const post = (url, body = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({ ok: false }));
@@ -292,7 +292,9 @@ export function hqSection(accounts) {
     for (const w of windows) {
       const pct = Number.isFinite(w.pct) && w.pct >= 0 && w.pct <= 100 ? w.pct : null;
       const reset = Number.isFinite(w.resetsAt) && w.resetsAt > 0 && Number.isFinite(new Date(w.resetsAt).getTime()) ? w.resetsAt : null;
-      const label = typeof w.label === 'string' && !w.label.includes('@') ? w.label : typeof w.key === 'string' && !w.key.includes('@') ? w.key : name;
+      const quota = typeof w.key === 'string' && /^quota-(\d+)$/.exec(w.key);
+      const quotaWord = { vi: 'Hạn mức', en: 'Quota', th: 'โควตา' }[currentLang()];
+      const label = w.key === 'session' ? tr('mac.plan.fiveHour') : w.key === 'weekly' ? tr('mac.plan.week') : quota ? `${quotaWord} ${quota[1]}` : typeof w.label === 'string' && !w.label.includes('@') ? w.label : typeof w.key === 'string' && !w.key.includes('@') ? w.key : name;
       bar(b, label, pct, reset);
     }
     if (!windows.length) b.append(el('small', 'plan-other-note', tr('mac.meter.noData')));
