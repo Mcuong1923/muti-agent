@@ -60,7 +60,14 @@ async function fakeCli(root) {
     if (Date.now() > deadline) throw new Error('Thiếu tín hiệu fixture');
     await sleep(15);
   }
-  if (fs.readFileSync(control, 'utf8') === '429') {
+  const outcome = fs.readFileSync(control, 'utf8');
+  if (agy && outcome === 'third-party' && e.HQ_AGENT === 'opus') {
+    process.stderr.write('ERROR Third-party quota reached. Resets in 99h27m53s.\n');
+    process.exitCode = 1;
+    return;
+  }
+  if (outcome === '429') {
+    if (agy) return emit({ event: 'result', result: { status: 'ERROR', error: { code: 429, message: 'Quota exhausted' } } });
     const auth = JSON.parse(fs.readFileSync(path.join(home, 'auth.json')));
     emit({ type: 'thread.started', thread_id: 'old-account-session' });
     emit({ type: 'item.completed', item: { type: 'agent_message', text: 'Đã xử lý bước đầu' } });
@@ -321,4 +328,103 @@ test('Peer bị 429 giữ reviewer và lượt review cho đến khi tài khoả
   await f.done(review);
   assert.equal(review.approved, true);
   assert.equal(review.commanderReviewRequested, undefined);
+});
+
+test('429 Gemini chỉ chặn Gemini, Claude và GPT vẫn chạy trên cùng profile Antigravity', async t => {
+  const f = fixture(t, [{ id: 'shared', kind: 'agy' }], {
+    allowedKinds: ['agy'], accountUsage: async () => ({ windows: [], until: 0 }),
+  });
+  const gemini = f.store.agent('antigravity');
+  gemini.model = 'gemini-4-neon-high';
+  const first = f.create({ assignee: gemini.id });
+  f.release(first, 'shared', '429');
+  f.go();
+  await waitForFixture(() => first.status === 'blocked' && !first.lock, 'Gemini chưa bị chặn');
+  assert.deepEqual(f.runs(first).map(r => [r.accountId, r.stopReason?.cause]), [['shared', 'quota']]);
+  const stillBlocked = f.create({ assignee: gemini.id });
+  await waitForFixture(() => stillBlocked.status === 'blocked' && !stillBlocked.lock);
+  assert.equal(f.runs(stillBlocked).length, 0);
+  for (const model of ['claude-opus-5-5-high', 'gpt-oss-120b']) {
+    f.store.db.agents.push({ ...gemini, id: model, model });
+    const next = f.create({ assignee: model });
+    f.release(next, 'shared');
+    await f.done(next);
+    assert.deepEqual(f.runs(next).map(r => [r.accountId, r.model]), [['shared', model]]);
+  }
+});
+
+test('Opus hết hạn mức 99 giờ thì Sonnet chờ đúng mốc, Gemini nhận việc ngay', async t => {
+  const at = Date.now();
+  const f = fixture(t, [{ id: 'shared', kind: 'agy' }], {
+    allowedKinds: ['agy'], now: () => at, accountUsage: async () => ({ windows: [], until: 0 }),
+  });
+  const gemini = f.store.agent('antigravity');
+  gemini.model = 'gemini-4-neon-high';
+  f.store.db.agents.push({ ...gemini, id: 'opus', model: 'claude-opus-5-5-high' },
+    { ...gemini, id: 'sonnet', model: 'claude-sonnet-5-5-high' });
+  const first = f.create({ assignee: 'opus' });
+  f.release(first, 'shared', 'third-party');
+  f.go();
+  await f.done(first);
+  assert.deepEqual(f.runs(first).map(r => r.agentId), ['opus', gemini.id]);
+  assert.equal(f.store.db.accountOutUntil['shared:agy:claude'], at + (99 * 3600 + 27 * 60 + 53) * 1000);
+  const second = f.create({ assignee: 'sonnet' });
+  f.release(second, 'shared');
+  await f.done(second);
+  assert.deepEqual(f.runs(second).map(r => r.agentId), [gemini.id]);
+});
+
+test('Antigravity xếp profile theo họ model, kể cả khi họ còn lại hết hạn mức', async t => {
+  const reset = Date.now() + 3600_000;
+  const usage = { first: [5, 81], second: [65, 14] };
+  const f = fixture(t, [{ id: 'first', kind: 'agy' }, { id: 'second', kind: 'agy' }], {
+    allowedKinds: ['agy'],
+    accountUsage: async ({ id }) => {
+      const [gemini, claude] = usage[id];
+      return {
+        windows: [
+          { key: 'Gemini', pct: gemini, resetsAt: reset },
+          { key: 'other', label: 'Claude and GPT models', pct: claude, resetsAt: reset },
+        ],
+        until: Math.max(gemini, claude) >= 97 ? reset : 0,
+      };
+    },
+  });
+  const gemini = f.store.agent('antigravity');
+  gemini.model = 'gemini-4-neon-high';
+  const opus = { ...gemini, id: 'opus-agy', model: 'claude-opus-5-5-high' };
+  f.store.db.agents.push(opus);
+  f.go();
+  async function checkProfile(agent, expected) {
+    const ticket = f.create({ assignee: agent.id });
+    for (const id of Object.keys(usage)) f.release(ticket, id);
+    await f.done(ticket);
+    assert.deepEqual(f.runs(ticket).map(r => [r.accountId, r.model]), [[expected, agent.model]]);
+  }
+  await checkProfile(gemini, 'first');
+  await checkProfile(opus, 'second');
+  usage.first = [100, 16];
+  usage.second = [11, 99];
+  await checkProfile(gemini, 'second');
+  await checkProfile(opus, 'first');
+});
+
+test('Hai họ model Antigravity dùng chung giới hạn số lượt của profile', async t => {
+  const f = fixture(t, [{ id: 'single', kind: 'agy', maxConcurrent: 1 }], {
+    allowedKinds: ['agy'], accountUsage: async () => ({ windows: [], until: 0 }),
+  });
+  const gemini = f.store.agent('antigravity');
+  gemini.model = 'gemini-4-neon-high';
+  const opus = { ...gemini, id: 'opus-agy', model: 'claude-opus-5-5-high' };
+  f.store.db.agents.push(opus);
+  const first = f.create({ assignee: gemini.id });
+  const second = f.create({ assignee: opus.id });
+  f.go();
+  await f.turn(first);
+  assert.equal(second.lock, null);
+  assert.equal(f.runs(second).length, 0);
+  f.release(first, 'single');
+  assert.equal((await f.turn(second)).account, 'single');
+  f.release(second, 'single');
+  await Promise.all([f.done(first), f.done(second)]);
 });

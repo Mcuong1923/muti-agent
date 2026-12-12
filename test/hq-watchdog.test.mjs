@@ -207,7 +207,9 @@ for (const [field, value] of [['code', 429], ['status', '429']]) {
     assert.equal(f.ticket.status, 'done');
     assert.equal(f.ticket.assignee, 'codex');
     const { outMarks } = f.engine.quota();
-    assert.ok(outMarks.agy > Date.now());
+    assert.ok(outMarks['agy:gemini'] > Date.now());
+    assert.equal(outMarks['agy:claude'], undefined);
+    assert.equal(outMarks.agy, undefined);
     assert.equal(outMarks.codex, undefined);
   });
 }
