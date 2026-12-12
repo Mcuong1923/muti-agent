@@ -21,8 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        # Kiểm tra cả bản tối thiểu đã công bố; fixture không dùng import.meta.filename.
-        node: [20.9.0, 22]
+        # Suite đầy đủ dùng API test runner mới trong mỗi dòng Node được hỗ trợ.
+        node: ['20.x', '22.x']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,10 +40,29 @@ jobs:
       - run: npm run build -- --webpack
       - run: npm run smoke
 
+  hq-minimum:
+    name: ${{ matrix.os }} / HQ minimum Node 20.9.0
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.9.0'
+          cache: npm
+      - run: npm ci
+      # Kiểm tương thích HQ tối thiểu riêng; các test khác cần API Node mới hơn.
+      - run: node --test test/hq.test.mjs
+      - run: node test/hq-smoke.mjs
+
   e2e:
     name: End-to-end (demo office in a browser)
     runs-on: ubuntu-24.04   # (ubuntu-latest is Ubuntu 26.04 since 19/10/2026, which Playwright 1.56 has no browsers for)
-    needs: check
+    needs: [check, hq-minimum]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

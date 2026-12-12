@@ -74,7 +74,7 @@ try {
   assert.equal(fs.readFileSync(path.join(repo, 'smoke.txt'), 'utf8'), `codex ${ticket.id}\n`);
   assert.match(fs.readFileSync(path.join(repo, 'hq-shim.txt'), 'utf8'), /codex/);
   if (process.platform === 'win32') assert.ok(fs.existsSync(path.join(fixture.dir, 'state/hq/bin/hq.cmd')));
-  for (const event of ['SessionStart', 'PreToolUse', 'PostToolUse', 'SessionEnd']) {
+  for (const event of ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SessionEnd']) {
     assert.ok(hooks.some(hook => hook.hook_event_name === event), `Thiếu hook ${event}`);
   }
   console.log(`✓ HQ ${process.platform} / Node ${process.versions.node}: cổng tạm → dự án tạm → fake-agent → ${process.platform === 'win32' ? 'hq.cmd' : 'hq'} → done; đủ hook 3D.`);
