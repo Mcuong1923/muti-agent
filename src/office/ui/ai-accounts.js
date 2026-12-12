@@ -273,7 +273,10 @@ export function safeHqEmail(value) {
   return typeof value === 'string' && /^[^@\s]*[*•●…][^@\s]*@[^@\s]+$/.test(value) ? value : '';
 }
 export function hqSection(accounts) {
-  const s = section('HQ', tr('ai.count', { n: accounts.length }));
+  const s = el('section', 'ai-sec'), hqHead = el('div', 'ai-head'), title = el('span');
+  title.append(el('b', null, 'HQ'));
+  hqHead.append(title, el('span', 'ai-sub', tr('ai.count', { n: accounts.length })));
+  s.append(hqHead);
   for (const a of accounts) {
     const b = el('div', 'acct-block ai-acct');
     const name = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' }[a.kind] || 'CLI';
@@ -304,7 +307,7 @@ function drawHq(box) {
 function loadHq(box) {
   if (!state.isLocal || $('pop-plan')?.hidden !== false || hqLoading || Date.now() - hqLastAttempt < HQ_REFRESH_MS) return;
   hqLoading = true; hqLastAttempt = Date.now();
-  fetch('/hq/api/accounts').then((r) => { if (!r.ok) throw new Error('HQ unavailable'); return r.json(); })
+  fetch('/hq/api/accounts', { headers: { 'X-HQ': '1' }, cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error('HQ unavailable'); return r.json(); })
     .then((data) => { hqAccounts = data?.ok === true && Array.isArray(data.accounts) ? data.accounts.filter((a) => a && typeof a === 'object') : []; })
     .catch(() => { hqAccounts = []; })
     .finally(() => { hqLoading = false; drawHq(box); });
