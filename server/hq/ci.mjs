@@ -79,54 +79,6 @@ function safeLog(text) {
     .replace(/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g, '[đã ẩn khóa riêng]'));
 }
 
-const CI_TEST_FILE = /(?:^|[\s/\\('"`[\]])((?:tests?|__tests__)(?:[\\/][A-Za-z0-9._-]+)+\.(?:[cm]?[jt]sx?))(?=$|[:)\s'"`\]\r\n,])/g;
-function extractTestFilesFromLine(line) {
-  const files = [];
-  CI_TEST_FILE.lastIndex = 0;
-  for (let m; (m = CI_TEST_FILE.exec(line));) {
-    const before = line.slice(0, m.index + 1);
-    if (/(?:^|[\s/\\('"`[\]])node_modules[\\/][^)\s'"`\]\r\n]*$/i.test(before)) continue;
-    const rel = m[1].replaceAll('\\', '/');
-    const parts = rel.split('/');
-    if (parts.some((seg) => !seg || seg === '.' || seg === '..' || seg.includes('**'))) continue;
-    files.push(rel);
-  }
-  return files;
-}
-function extractCITestScope(logs) {
-  const priority = new Set();
-  let tapState = 'none';
-  let lastSubtestFiles = [];
-  for (const line of String(logs || '').split(/\r?\n/)) {
-    const raw = line.includes('\t') ? line.slice(line.lastIndexOf('\t') + 1) : line;
-    const trimmed = raw.trim().replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s+/, '');
-    if (!trimmed) continue;
-    if (/^(?:✔|✓|PASS\b)/.test(trimmed)) { lastSubtestFiles = []; continue; }
-    if (/^ok\s+\d+\b/.test(trimmed)) { tapState = 'ok'; lastSubtestFiles = []; continue; }
-    if (/^not ok\s+\d+\b/.test(trimmed)) {
-      tapState = 'fail';
-      for (const f of lastSubtestFiles) priority.add(f);
-      lastSubtestFiles = [];
-      for (const f of extractTestFilesFromLine(trimmed)) priority.add(f);
-      continue;
-    }
-    if (/^#\s*Subtest:/i.test(trimmed)) {
-      tapState = 'none';
-      lastSubtestFiles = extractTestFilesFromLine(trimmed);
-      continue;
-    }
-    if (trimmed === '...') { tapState = 'none'; lastSubtestFiles = []; continue; }
-    if (tapState === 'ok') continue;
-    if (/^(?:#|[$>+]\s|Run\s|(?:node|npm|npx|pnpm|yarn)\s)/i.test(trimmed)) continue;
-    const isFailureLine = tapState === 'fail' ||
-      /^(?:at\s+|location:\s*|test at\s+|✖|×|✗|FAIL\b|\d+\)\s)/i.test(trimmed) ||
-      trimmed.includes('›');
-    if (!isFailureLine) continue;
-    for (const f of extractTestFilesFromLine(trimmed)) priority.add(f);
-  }
-  return priority.size ? [...priority].slice(0, 20) : ['test/', '.github/'];
-}
-
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -144,21 +96,16 @@ function hasRunUrl(text, runUrl) {
   if (!url) return false;
   return new RegExp(`(?<![A-Za-z0-9_/-])${escapeRegExp(url)}(?![A-Za-z0-9_-])`).test(text);
 }
-function hasRunId(text, runId, runUrl) {
-  const id = String(runId ?? '').trim() || /\/actions\/runs\/(\d+)(?![0-9])/.exec(String(runUrl || ''))?.[1] || '';
-  if (!/^\d+$/.test(id)) return false;
-  return new RegExp(`(?:\\bci\\s+run\\s+#?|\\/actions\\/runs\\/)${id}(?![0-9])`, 'i').test(text);
-}
-const FIX_CI_TITLE = /(?<![\p{L}\p{N}_])sửa\s+ci(?![\p{L}\p{N}_])/iu;
-function findOpenCITicket(store, projectId, sha, runUrl, runId) {
+const FIX_CI_PREFIX = 'Sửa CI sau ';
+function findOpenCITicket(store, projectId, sha, runUrl) {
   const open = (store.db?.tickets || []).filter(
     (t) => t && t.projectId === projectId && t.status !== 'done' && t.status !== 'cancelled',
   );
   const textOf = (t) => `${t.title || ''}\n${t.body || ''}`;
   return open.find((t) => {
     const text = textOf(t);
-    return hasSha(text, sha) || hasRunUrl(text, runUrl) || hasRunId(text, runId, runUrl);
-  }) || open.find((t) => FIX_CI_TITLE.test(String(t.title || '').normalize('NFC'))) || null;
+    return hasSha(text, sha) || hasRunUrl(text, runUrl);
+  }) || open.find((t) => String(t.title || '').normalize('NFC').startsWith(FIX_CI_PREFIX)) || null;
 }
 
 export function createCI({ store, note = () => {}, notifyCommander = () => {}, createTicket = () => {},
@@ -215,14 +162,14 @@ export function createCI({ store, note = () => {}, notifyCommander = () => {}, c
             try { logs = safeLog(await command(p, 'gh', ['run', 'view', String(current.databaseId), '--repo', watch.repo, '--log-failed'])); } catch { /* vé sửa vẫn có bằng chứng run */ }
             const summary = (logs.split(/\r?\n/).filter((line) => /error|fail|not ok|exception|×/i.test(line)).slice(-30).join('\n') || logs.slice(-3000)).slice(0, 6000);
             const runUrl = view.url || current.url || '';
-            const existing = findOpenCITicket(store, p.id, sha, runUrl, current.databaseId);
+            const existing = findOpenCITicket(store, p.id, sha, runUrl);
             if (existing) {
               inform(existing, `CI đỏ trên ${BRANCH}, SHA ${sha.slice(0, 12)} (sau ${watch.ticket.id})${runUrl ? ` ${runUrl}` : ''}\n${summary}`, 'error');
               job.failedRuns.add(runKey);
             } else {
               await createTicket({ projectId: p.id, title: `Sửa CI sau ${watch.ticket.id}`, createdBy: 'hệ thống',
                 skill: 'ci', parentId: watch.ticket.parentId || null,
-                scope: extractCITestScope(logs), accept: ['node --test test/*.test.mjs tests/unit/*.test.mjs', 'npx eslint .'],
+                scope: ['test/', '.github/'], accept: ['node --test test/*.test.mjs tests/unit/*.test.mjs', 'npx eslint .'],
                 body: `CI đỏ trên ${BRANCH}, SHA ${sha}.\n${runUrl}\n\n${summary}` });
               // Đánh dấu ngay sau khi tạo thành công, trước các ghi chú có thể lỗi và khiến poll thử lại.
               job.failedRuns.add(runKey);
