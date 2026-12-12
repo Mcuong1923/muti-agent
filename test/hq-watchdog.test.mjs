@@ -151,6 +151,19 @@ test('S3 lỗi giống nhau, B4 lần 2 báo Lead, lần 3 dừng ở commander'
   assert.ok(f.db.messages.some(m => m.to === 'commander' && m.body.includes('lần 3') && m.body.includes('same failure')));
 });
 
+test('Codex nối lại rồi hoàn tất trong một lượt', async t => {
+  const f = fixture(t, `
+    emit({type:'error',message:'Reconnecting... 1/5'});
+    emit({type:'item.completed',item:{type:'agent_message',text:'Đã hoàn tất'}});
+    emit({type:'turn.completed'});`);
+  await f.wait();
+  assert.equal(f.ticket.status, 'done');
+  assert.equal(f.db.runs.length, 1);
+  assert.equal(f.db.runs[0].stopReason, undefined);
+  assert.ok(f.db.runs[0].tail.some(line => line.includes('Reconnecting... 1/5')));
+  assert.deepEqual(f.engine.quota().outMarks, {});
+});
+
 test('S4 · 429 chuyển ngay sang CLI khác dù CLI cũ chưa thoát', async t => {
   const f = fixture(t, String.raw`
     if (process.env.HQ_AGENT === 'codex') {
