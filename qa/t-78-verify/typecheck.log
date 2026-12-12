@@ -1,0 +1,6 @@
+Lệnh: npm run typecheck -- --incremental false
+Exit: 0
+
+> hypexus@0.1.0 typecheck
+> tsc --noEmit --incremental false
+
