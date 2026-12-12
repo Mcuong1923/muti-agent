@@ -9,6 +9,7 @@ import { createStore } from './store.mjs';
 import { relatedRoots } from './lanes.mjs';
 import { timeBoxes, stallMetrics } from './watchdog.mjs';
 import { createEngine } from './engine.mjs';
+import { createAccountsApi } from './accounts-api.mjs';
 import { ROLES, DEPARTMENTS, KINDS, defaultPerms, slug } from './roles.mjs';
 import { resolveBin, clearBinCache } from './adapters.mjs';
 import { modelCatalog, recommendations } from './catalog.mjs';
@@ -29,7 +30,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => null }) {
   const dir = path.join(dataDir, 'hq');
   const store = createStore(dir);
-  const engine = createEngine({ store, dataDir: dir, port, emitHook, usage });
+  const accounts = createAccountsApi({ dir, resolveBin: kind => resolveBin(kind, store.db.settings), usage });
+  const engine = createEngine({ store, dataDir: dir, port, emitHook, usage, getAccounts: accounts.getAccounts });
   const chat = createChat({ store, engine });
   const db = () => store.db;
 
@@ -250,6 +252,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
 
   async function handleCommander(req, res, url) {
     const p = url.pathname;
+    if (p === '/hq/api/accounts' || p.startsWith('/hq/api/accounts/')) return accounts.handle(req, res, url, json);
     if (req.method === 'GET') {
       if (p === '/hq/api/drive/status') return json(res, 200, engine.drive.status());
       if (p === '/hq/api/state') return json(res, 200, await state());
