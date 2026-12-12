@@ -497,6 +497,8 @@
 .zc-hq-pick:focus-visible { outline: 2px solid var(--zc-blue); }
 /* mặt thành viên: viền theo CLI */
 .zc-hq-face { position: relative; display: inline-grid; flex: none; border-radius: 50%; }
+.zc-cli-logo { background: #fff; }
+.zc-cli-logo img { width: 88%; height: 88%; object-fit: contain; }
 .zc-hq-face[data-kind="claude"] .zc-av { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #D97757; }
 .zc-hq-face[data-kind="codex"] .zc-av { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #3B82F6; }
 .zc-hq-face[data-kind="agy"] .zc-av { box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px #8B5CF6; }

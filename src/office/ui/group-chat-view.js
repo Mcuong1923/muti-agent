@@ -29,7 +29,8 @@ import { REACTIONS, byId, chat, chatPoll, chatSend, chatSendPhoto, onChat, peopl
 import { coach, numberTasks } from '../../shared/prompt-coach.js';
 import { quickChoices } from '../../shared/quick-choices.js';
 import { t as tr, lang, locale } from '../../i18n/index.js';
-import { hq, onHq, openChannel, refreshChannels, renderFeed, hqSend, hqUnread, activeChannel, face, companyLogo, projectLogo, officeLogo } from './hq-chat.js';
+import { hq, onHq, openChannel, refreshChannels, renderFeed, hqSend, hqUnread, activeChannel, face, companyLogo, officeLogo } from './hq-chat.js';
+import { groupMembers } from './chat-logo.js';
 
 let chanEl, hqBody, hqToEl, titleB, taskBarEl;   // nhóm chat Hypexus: thanh chọn nhóm, dòng thời gian, ô "Gửi tới"
 let hqTo = { to: '', projectId: '', mode: 'task', urgent: false };
@@ -922,10 +923,11 @@ const whenLabel = (ts) => {
 };
 function channelAvatar(c, size = 50) {
   if (c.id === 'company') return companyLogo(size);
-  if (c.id.startsWith('p:')) return projectLogo(c, size);
   const box = el('span', 'zc-gav'); box.style.width = box.style.height = `${size}px`;
   const t = Math.round(size / 2) - 1;
-  for (const m of c.members.slice(0, 4)) box.append(face(m.id, t));
+  const members = groupMembers(c.members);
+  if (!members.length) return avatar({ name: c.name }, size);
+  for (const m of members) box.append(face(m.id, t));
   return box;
 }
 function officeLast() {
