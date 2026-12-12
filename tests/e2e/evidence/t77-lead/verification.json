@@ -1,0 +1,161 @@
+{
+  "ticket": "T-77",
+  "run": "R-240",
+  "node": "v24.22.2",
+  "platform": "darwin",
+  "arch": "arm64",
+  "buildId": "yyUyt3knu1EUBahJSz_dX",
+  "buildIdSha256": "b4edd78acbf5fea57e0839e49edd2f1b3e517c5e2414ce87f3f7a49383882226",
+  "sourceFileCount": 708,
+  "sourceSha256": "480b60234cfa437916c9a602534e710710bc1d8d9c91465578b7a3d55b07221b",
+  "reference": "tests/e2e/evidence/t77-verify/source-after.json",
+  "changedOrAdded": [
+    {
+      "path": "server/hq/accounts-guard.mjs",
+      "sha256": "b68a14833c8c38fa723c6dc79530fc16f3651ba73001bfe81ba9227bee98e412"
+    },
+    {
+      "path": "server/hq/gate.mjs",
+      "sha256": "7be5246e7580f8180bded4160a76a5c60eefef6b0a9e4f36e8c0ac80072cf7d9"
+    },
+    {
+      "path": "server/hq/handover.mjs",
+      "sha256": "5ef6183cc50de4a799fd4c271b4e8d1334a255efb7b443d1a741e9dd24187b99"
+    },
+    {
+      "path": "server/hq/lanes.mjs",
+      "sha256": "20c0899cea736e4757c80a2c2b31e833ec74ff213e4aaf06c3e642fe0d34381a"
+    },
+    {
+      "path": "server/hq/ui/ui.js",
+      "sha256": "e5bdf66f041b992b6b1d9608467cd44355bb37ad1705a474cd4298fae4fa1c46"
+    },
+    {
+      "path": "server/hq/verify.mjs",
+      "sha256": "bc6b0d52f9b3b96f523b343c94bd027759f26ba37653b7e3b664b7ae8fa91871"
+    },
+    {
+      "path": "test/hq-accounts-ui.test.mjs",
+      "sha256": "8836068c29dfe803b638ba80cd4cc616d047158a308546e9dce747fd792a87fb"
+    },
+    {
+      "path": "test/hq-gate-flow.test.mjs",
+      "sha256": "72cea29b51b28b3b9494d50273103ceddfb44ae2b7aad85eb6729122e64de1ed"
+    },
+    {
+      "path": "test/hq-gate.test.mjs",
+      "sha256": "e938b09e77a4c7a57495d50cfdc2eff555e709c07ee867529b12260d1ecff660"
+    },
+    {
+      "path": "test/hq-lanes.test.mjs",
+      "sha256": "7d71b32fa1726ae8de6b408dd0db13687baf139318b3a3bc36e12ee18e363e84"
+    },
+    {
+      "path": "test/hq-v2-flow.test.mjs",
+      "sha256": "0b981f9cd76158291221ab2c7f39e047cd0235abb10a5bc1a7e154f7df21b8e3"
+    },
+    {
+      "path": "test/hq-watchdog.test.mjs",
+      "sha256": "b5cbcef77cca8a29872ed5ec760cad90babf77b6bb960d59eb565cabed11c88f"
+    }
+  ],
+  "removed": [],
+  "unchangedUiAndTests": 32,
+  "children": [
+    {
+      "id": "T-88",
+      "status": "done",
+      "merged": true,
+      "run": "R-138"
+    },
+    {
+      "id": "T-89",
+      "status": "done",
+      "merged": true,
+      "run": "R-106"
+    },
+    {
+      "id": "T-90",
+      "status": "done",
+      "merged": true,
+      "run": "R-107"
+    },
+    {
+      "id": "T-91",
+      "status": "done",
+      "merged": true,
+      "run": "R-108"
+    },
+    {
+      "id": "T-92",
+      "status": "done",
+      "merged": true,
+      "run": "R-137"
+    },
+    {
+      "id": "T-93",
+      "status": "done",
+      "merged": true,
+      "run": "R-211"
+    },
+    {
+      "id": "T-94",
+      "status": "done",
+      "merged": true,
+      "run": "R-226"
+    }
+  ],
+  "tests": [
+    "ℹ tests 480",
+    "ℹ suites 0",
+    "ℹ pass 479",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 1",
+    "ℹ todo 0",
+    "ℹ duration_ms 25888.616916"
+  ],
+  "skipped": [
+    "﹣ Windows native dọn tiến trình cháu giả sau khi CLI thoát và khi commander dừng (0.45475ms) # SKIP"
+  ],
+  "focused": [
+    "✔ fallback initials retain Unicode letters and numbers, never punctuation (3.2015ms)",
+    "✔ CLI logos use local assets and unknown kinds fall back (13.510792ms)",
+    "✔ group collage uses actual members and represents available CLI types (0.657875ms)",
+    "✔ Quota lấy cửa sổ của tài khoản đang dùng và giữ các model theo thứ tự API (1.407ms)",
+    "✔ Giá trị thiếu hoặc đã đến giờ đặt lại không thành 0% (0.141083ms)",
+    "✔ Thẻ Ngân sách token hiển thị giờ đặt lại trong nội dung và giữ nút ưu tiên, Nhóm dự phòng (0.72125ms)",
+    "✔ windowLabel localizes session, weekly, legacy and model-week labels across vi, en, th (1.138ms)",
+    "✔ renderLimits never leaks Vietnamese \"Tuần\" or \"5 giờ\" into #plan-mini, tooltip, or rows on en and th (2.084959ms)",
+    "✔ renderLimits localizes model-week tightest window and legacy five/seven windows (0.777083ms)",
+    "✔ src/office/ui/mac-drawer.js has no hardcoded Vietnamese strings in executable code (1.42475ms)",
+    "✔ mac.plan window label keys exist across en, vi, th with matching slots (0.129792ms)",
+    "✔ Codex keeps both windows and replaces the readings and name when the seat switches (1.362542ms)",
+    "✔ expired, absent and invalid percentages stay unknown, including exactly at reset (0.299458ms)",
+    "✔ Antigravity shows each model of the active account through a pending and completed switch (0.392959ms)",
+    "✔ Claude retains legacy windows, model quotas and the chosen account (0.1585ms)",
+    "✔ account rows distinguish expired and unmeasured models from a fresh zero (0.138167ms)",
+    "✔ missing snapshots keep identifiable meters and localized empty and reset states (0.257834ms)",
+    "ℹ tests 17",
+    "ℹ suites 0",
+    "ℹ pass 17",
+    "ℹ fail 0",
+    "ℹ cancelled 0",
+    "ℹ skipped 0",
+    "ℹ todo 0",
+    "ℹ duration_ms 367.001167"
+  ],
+  "eslintExit": 0,
+  "eslintBytes": 0,
+  "build": [
+    "✓ Running next.config.mjs took 22ms",
+    "✓ Compiled successfully in 10.3s",
+    "✓ Generating static pages using 7 workers (10/10) in 468ms"
+  ],
+  "logsSha256": {
+    "test": "93a7a12f5af8bd208a6eabfdc966d5eb28e44398cd39cba4d0ff17744d52d04f",
+    "eslint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build": "cdc2baa9959df6b3e7f31a85669c9dcab424beb9f4c65e5f791c5d6d3713b7d6",
+    "focus": "c3b3b7d70e9779a4eb41f8f43e5d9a812c8dd6c1324f632ecc5cc38d7be31467"
+  }
+}
