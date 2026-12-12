@@ -1,4 +1,4 @@
-# Mô phỏng T-111 và T-162
+# Mô phỏng T-111, T-162 và T-170
 
 Chạy `node scripts/hq-simulate.mjs` bằng Node 24 để xuất tải, kết quả fake-agent, lịch sự kiện và số liệu `computeMetrics`. Chạy `node --test test/hq-simulate.test.mjs` để kiểm tra các bất biến và thứ tự giao vé. Mốc giả là 1.000.000 ms, mỗi phút logic bằng 60.000 ms.
 
@@ -32,3 +32,46 @@ Cả ba lịch dùng 20 vé, mỗi vé mất 12–18 phút theo chu kỳ. Mườ
 Lịch trước và lịch FIFO giao việc theo thời điểm sẵn sàng rồi thứ tự đầu vào. Lịch T-162 xét priority giảm dần trước. Trong cùng priority, peer đang chờ được xét trước, tiếp theo là vé mới mở phụ thuộc. Lead xếp các vé mở phụ thuộc theo ETA nhánh dài nhất, bằng tổng thời lượng công việc đã biết của vé và các vé trên nhánh đó. Các vé còn lại dùng thứ tự FIFO. Mỗi bước chỉ xét việc đã sẵn sàng và ghế phù hợp đang rảnh. ETA sử dụng đồ thị phụ thuộc và thời lượng công việc ban đầu. Lỗi chỉ được phát hiện khi gate hoặc reviewer hoàn tất.
 
 Đồng hồ logic bỏ qua quota, CPU, chi phí khởi động và thời gian thực chạy fake-agent. Các chỉ số mô phỏng đo kết quả dưới bộ giả định này.
+
+## T-170 · Tự kiểm trước bàn giao và QA theo phạm vi UI
+
+Chạy bằng Node 24 với một thư mục tạm riêng trong worktree. Tệp JSON là stdout của fixture T-169.
+
+```sh
+export PATH=/opt/homebrew/opt/node@24/bin:$PATH
+export TMPDIR="$PWD/.tmp-verify-t-170"
+mkdir -p "$TMPDIR"
+node scripts/hq-preflight-fixture.mjs > "$TMPDIR/preflight.json"
+node scripts/hq-simulate.mjs --preflight "$TMPDIR/preflight.json"
+```
+
+Đầu vào phải có đủ 20 hàng theo thứ tự T-1 đến T-20. Mỗi hàng có `id`, `checks` là `[0]` hoặc `[1, 0]` đúng theo bốn lỗi đã gieo, `gatePassed: true` xác nhận cổng đã qua sau khi tự kiểm thành công, và `peer` là boolean khớp với mức rủi ro. CLI thoát với mã 1 nếu log thiếu, sai thứ tự, có cổng chưa qua hoặc kết quả lệch tải gốc. Fixture T-169 và bộ xếp lịch trao đổi qua JSON. Kiểm thử T-170 tự tạo mẫu độc lập theo hợp đồng này.
+
+JSON xuất `lockedUi` và `unlockedUi`. Mỗi lịch có các lượt `preflight-check` và `fix` trong `events`, các cổng và shard trong `machine`, cùng `metrics` từ `computeMetrics`. Shard mang `stage: "ui"` cho bản khóa UI hoặc `stage: "final"` cho bản cuối. Mỗi lệnh tự kiểm chiếm ghế tác giả 1 phút. Lệnh lỗi giữ ghế đó 3 phút để sửa rồi chạy lại lệnh. Cổng 1 phút chỉ bắt đầu sau khi lệnh thoát 0. Sau cổng, vé rủi ro cao có peer 2 phút trên một trong 6 ghế làm việc, loại tác giả và Lead. Thứ tự cấp ghế xét priority, peer cùng priority, ETA nhánh dài nhất gồm thời lượng riêng của vé lá, rồi chỉ số đầu vào. Bộ xếp lịch chỉ đọc kết quả của từng lệnh khi phút tự kiểm kết thúc.
+
+Lịch khóa UI giả định 10 vé đầu bao phủ toàn bộ UI. Sau khi cả nhóm và các phụ thuộc hoàn tất, bốn shard UI chạy song song trong 5 phút. Khi shard xong, QA nhìn 10 phút trên ghế 6 ngay lúc ghế rảnh, trước khi cấp việc mới cho ghế này. Bốn shard bản cuối vẫn chạy đủ sau khi tất cả 20 vé hoàn tất. Lịch chưa khóa UI thực hiện QA nhìn sau bốn shard bản cuối.
+
+| Chỉ số của mẫu T-170 | UI đã khóa | UI chưa khóa |
+| --- | ---: | ---: |
+| Thời gian đợt, phút | 68 | 78 |
+| Phút agent | 354 | 354 |
+| Ghế bận trung bình / 6 ghế làm việc | 5,21 | 4,54 |
+| Tự kiểm, số lệnh / phút agent | 24 / 24 | 24 / 24 |
+| Sửa trước bàn giao, số vé / phút agent | 4 / 12 | 4 / 12 |
+| Review, tổng phút chờ / thực hiện | 4 / 8 | 4 / 8 |
+| Vé trả lại sau bàn giao, theo `computeMetrics` | 0/20 | 0/20 |
+| Phút máy cho cổng và shard | 60 | 40 |
+| Shard UI, phút của đợt | 34–39 | — |
+| QA nhìn, phút của đợt | 47–57 | 68–78 |
+| Shard bản cuối, phút của đợt | 63–68 | 63–68 |
+
+Hai lịch đều sửa 4 lỗi trước bàn giao. Lịch khóa UI giảm 10 phút lịch đợt và dùng thêm 20 phút máy cho bốn shard sớm. QA đã sẵn sàng ở phút 39, chờ ghế 6 tới phút 47. Phút máy trong bảng tính cổng và shard chạy song song. Tự kiểm được tính vào phút agent. Các số T-170 là số mô phỏng theo thời lượng logic, đủ máy chạy shard đồng thời và pool lý tưởng gồm 6 ghế đủ kỹ năng cho mọi lượt được xét. Thực tế còn phụ thuộc quota, kỹ năng từng ghế và ngưỡng chờ 5 phút để pool chuyển vé. Bảng T-111 và T-162 ở trên ghi các kết quả tham chiếu và KPI của các lịch chuẩn.
+
+Khi tổ chức một đợt thật, Lead tạo các vé bao phủ UI trước, ghi rõ `scope` của từng vé và khai báo `depends` đến mọi vé có thể ảnh hưởng bản nhìn. Cùng priority, engine xét peer rồi `createdAt`. Lead áp dụng ETA nhánh đã biết khi chọn thứ tự tạo vé. Lead chỉ giao QA sớm sau khi xác nhận phạm vi UI, dữ liệu và API liên quan đã khóa và các phụ thuộc đã hoàn tất. Nếu phạm vi thay đổi sau mốc đó, Lead chạy lại shard và QA nhìn trên bản cập nhật. Cả đợt vẫn chạy đủ bốn shard cuối trên bản cuối cùng.
+
+### Kiểm chứng trên worktree T-170
+
+- `node --test test/hq-simulate.test.mjs` đạt 9/9, gồm mẫu độc lập, lịch ghế, phụ thuộc và CLI với log sai.
+- `npx eslint scripts/hq-simulate.mjs test/hq-simulate.test.mjs`, `npx eslint .` và `node scripts/module-map.mjs --check` đều đạt.
+- `node --test test/*.test.mjs tests/unit/*.test.mjs` đạt 566 ca và bỏ qua một ca chỉ chạy trên Windows. `OFFICE_DIST_DIR=.next-verify npm run build -- --webpack` thành công.
+- JSON của lệnh không cờ có SHA-256 `0af4961fd435665aae70c211209cebf2134d14f04224294bb943d2f5494e3f47`, khớp báo cáo T-162. T-171 chạy ghép với fixture thực của T-169 trên bản tích hợp.
