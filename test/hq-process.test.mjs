@@ -134,6 +134,11 @@ test('engine win32 giữ khóa direct và verify qua stop, kiểm tra Job cũ tr
       assert.equal(command.file, process.execPath);
       assert.equal(command.args[0], fake);
       assert.equal(options.env.HQ_NODE_EXE, process.execPath);
+      const tempDir = options.env.TMPDIR;
+      assert.equal(options.env.TMP, tempDir);
+      assert.equal(options.env.TEMP, tempDir);
+      assert.ok(fs.existsSync(tempDir));
+      assert.deepEqual(JSON.parse(command.args.find(arg => arg.startsWith('sandbox_workspace_write.writable_roots=')).split('=')[1]), [tempDir]);
       return spawn(command.file, command.args, { ...options, env: {} });
     },
     inspect(name, drain) {
@@ -162,6 +167,7 @@ test('engine win32 giữ khóa direct và verify qua stop, kiểm tra Job cũ tr
     await until(() => engine.live.has(ticket.lock));
     store.db.settings.autoRun = false;
     const run = engine.live.get(ticket.lock);
+    const tempDir = path.join(dataDir, 'tmp', fs.readdirSync(path.join(dataDir, 'tmp'))[0]);
     await engine.agentOp(run.run.pass, 'verify', { kind: 'build' });
     const owner = path.join(dir, 'hypexus-verify.lock', 'owner.json');
     assert.equal(JSON.parse(fs.readFileSync(owner)).windowsJob, ticket.windowsJob);
@@ -170,9 +176,11 @@ test('engine win32 giữ khóa direct và verify qua stop, kiểm tra Job cũ tr
     assert.equal(ticket.lock, run.run.id);
     assert.ok(engine.live.has(ticket.lock));
     assert.ok(fs.existsSync(owner));
+    assert.ok(fs.existsSync(tempDir));
     confirmEmpty(false);
     await until(() => !ticket.lock);
     assert.equal(fs.existsSync(owner), false);
+    assert.equal(fs.existsSync(tempDir), false);
     assert.equal(ticket.windowsJob, undefined);
   } finally {
     store.db.settings.autoRun = false;
@@ -180,6 +188,50 @@ test('engine win32 giữ khóa direct và verify qua stop, kiểm tra Job cũ tr
     for (const id of engine.live.keys()) engine.stopRun(id);
     await until(() => !engine.live.size);
     store.flush();
+  }
+});
+
+test('engine dọn thư mục tạm Codex khi thoát bình thường, lỗi và lỗi spawn', async t => {
+  const dir = fixture(t);
+  const { createStore } = await import('../server/hq/store.mjs');
+  const { createEngine } = await import('../server/hq/engine.mjs');
+  const dataDir = path.join(dir, 'store');
+  const store = createStore(dataDir);
+  const fake = path.join(dir, 'agent.cjs');
+  fs.writeFileSync(fake, 'process.exit(Number(process.env.FIXTURE_EXIT))');
+  Object.assign(store.db.settings, { autoRun: false, bins: { codex: fake } });
+  store.db.projects.push({ id: 'p', name: 'Fixture', repoPath: dir, workMode: 'direct' });
+  let tempDir, behavior;
+  const windows = {
+    spawn(name, command, options) {
+      tempDir = options.env.TMPDIR;
+      assert.ok(fs.existsSync(tempDir));
+      assert.equal(options.env.TMP, tempDir);
+      assert.equal(options.env.TEMP, tempDir);
+      if (behavior === 'spawn') throw new Error('spawn fixture');
+      return spawn(command.file, command.args, { ...options, env: { ...options.env, FIXTURE_EXIT: behavior } });
+    },
+    inspect() { return false; },
+  };
+  const engine = createEngine({ store, dataDir, port: 0, platform: 'win32', windows, log: { error() {} } });
+  const until = async check => {
+    for (let i = 0; i < 300 && !check(); i++) await delay(20);
+    assert.ok(check());
+  };
+  try {
+    for (behavior of ['0', '1', 'spawn']) {
+      tempDir = undefined;
+      const ticket = engine.createTicket({ projectId: 'p', assignee: 'codex', title: 'Thư mục tạm' });
+      store.db.settings.autoRun = true;
+      engine.kick();
+      await until(() => tempDir && !ticket.lock);
+      store.db.settings.autoRun = false;
+      assert.equal(fs.existsSync(tempDir), false);
+      ticket.status = 'cancelled';
+    }
+  } finally {
+    store.db.settings.autoRun = false;
+    await engine.shutdown();
   }
 });
 

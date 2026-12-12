@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createParser } from '../server/hq/adapters.mjs';
+import { buildCommand, createParser } from '../server/hq/adapters.mjs';
+
+test('Codex chỉ cấp quyền ghi cho thư mục tạm của lượt, kể cả đường dẫn Windows', () => {
+  for (const tempDir of ['/tmp/hq lượt/"đặc biệt"', 'C:\\Users\\Tên\\Temp\\R-1']) {
+    const { args } = buildCommand({ kind: 'codex' }, { prompt: '', cwd: '.', tempDir });
+    const setting = args.find(arg => arg.startsWith('sandbox_workspace_write.writable_roots='));
+    assert.deepEqual(JSON.parse(setting.split('=').slice(1).join('=')), [tempDir]);
+    assert.ok(args.includes('sandbox_workspace_write.exclude_tmpdir_env_var=true'));
+    assert.ok(args.includes('sandbox_workspace_write.exclude_slash_tmp=true'));
+    assert.ok(!buildCommand({ kind: 'codex' }, { prompt: '', cwd: '.', tempDir, readOnly: true }).args.some(arg => arg.includes('writable_roots')));
+  }
+});
 
 test('Codex chỉ xem thông báo nối lại tạm thời là cảnh báo', () => {
   const parse = createParser('codex');

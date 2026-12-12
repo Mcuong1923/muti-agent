@@ -546,6 +546,10 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
           stopRun(runId); // close giữ khóa và hoàn tất lượt sau khi dọn cây.
           return;
         }
+        if (queued.tempDir) {
+          try { fs.rmSync(queued.tempDir, { recursive: true, force: true }); }
+          catch (cleanupErr) { log.error('[hq] Dọn thư mục tạm', cleanupErr); }
+        }
         t.lock = null; t.status = 'blocked';
         delete t.groupPid; delete t.windowsJob; delete t.directRoot;
         const r = store.run(runId); if (r) { r.status = 'error'; r.endedAt = now(); r.summary = err.message; }
@@ -669,8 +673,19 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const inbox = takeInbox(agent.id, project.id);
     let prompt = buildPrompt({ store, handover, timeBoxMin: run.timeBoxMin, agent, ticket: t, project, mode, cwd: t.worktree, branch: t.branch, inbox, hqBin, overlaps: overlapsFor(t), budget: mode === 'work' && ROLES[agent.role]?.commandPriority ? budgetBrief(budget(), outMarks, db().settings, now(), projectKinds(project, teamOf(db(), project))) : '' });
     if (peer) prompt += '\nGiữ nguyên worktree khi rà soát. Nếu không gọi được hq review, dùng một dòng DUYỆT: <lý do> hoặc TRẢ LẠI: <lý do>.';
-    const { args, stdin, endStdin } = buildCommand(agent, { prompt, cwd: t.worktree, sessionId, resumeId, readOnly: peer || lane?.reader });
+    let tempDir;
+    if (agent.kind === 'codex') {
+      const tmpRoot = path.resolve(dataDir, 'tmp');
+      fs.mkdirSync(tmpRoot, { recursive: true });
+      tempDir = fs.mkdtempSync(path.join(tmpRoot, `${runId}-`));
+      starting.get(runId).tempDir = tempDir;
+    }
+    const { args, stdin, endStdin } = buildCommand(agent, { prompt, cwd: t.worktree, sessionId, resumeId, tempDir, readOnly: peer || lane?.reader });
     const env = { ...prependPath(process.env, binDir, platform), HQ_URL: `http://127.0.0.1:${port}`, HQ_RUN_PASS: pass, HQ_RUN: runId, HQ_AGENT: agent.id, HQ_TICKET: t.id, OFFICE_DIST_DIR: '.next-verify-' + t.id.toLowerCase(), E2E_OUT: 'test-results-' + t.id.toLowerCase() };
+    if (tempDir) {
+      if (platform === 'win32') for (const key of Object.keys(env)) if (/^(tmpdir|tmp|temp)$/i.test(key)) delete env[key];
+      Object.assign(env, { TMPDIR: tempDir, TMP: tempDir, TEMP: tempDir });
+    }
     if (platform === 'win32') env.HQ_NODE_EXE = process.execPath;
     delete env.CLAUDECODE; delete env.CLAUDE_CODE_ENTRYPOINT; delete env.CLAUDE_CODE_SSE_PORT;
 
@@ -797,6 +812,10 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       run.status = 'error'; run.endedAt = now(); run.summary = err.message;
       note(t, 'hệ thống', `Lỗi khi kết thúc: ${err.message}`, 'error'); t.status = 'blocked';
     }).finally(() => {
+      if (tempDir) {
+        try { fs.rmSync(tempDir, { recursive: true, force: true }); }
+        catch (err) { log.error('[hq] Dọn thư mục tạm', err); }
+      }
       t.lock = null; delete t.groupPid; delete t.windowsJob; delete t.directRoot; delete t.shardsActive;
       live.delete(runId);
       store.save();
