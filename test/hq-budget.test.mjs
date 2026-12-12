@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHq } from '../server/hq/api.mjs';
-import { normalizeUsage, isOut, pickBackup, ensureStandby, budgetBrief, kindOrder } from '../server/hq/budget.mjs';
+import { normalizeUsage, quotaPool, isOut, pickBackup, ensureStandby, budgetBrief, kindOrder } from '../server/hq/budget.mjs';
 import { createParser } from '../server/hq/adapters.mjs';
 import { projectRoster } from '../server/hq/organization.mjs';
 import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
@@ -13,6 +13,12 @@ import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 isolateHqFixtures();
 
 const NOW = Date.now(), HOUR = 3600e3;
+const gemini = { id: 'gemini', kind: 'agy', model: 'gemini-4-neon-high', role: 'dev' };
+const opus = { id: 'agy-opus', kind: 'agy', model: 'claude-opus-5-5-high', role: 'dev' };
+
+function agUsage(rows, until = NOW + HOUR) {
+  return { ai: { ag: { now: 'g', list: [{ id: 'g', rows, until }] } } };
+}
 const RAW = {
   claude: { windows: [{ key: 'session', label: '5 giờ', pct: 99, resetsAt: NOW + 2 * HOUR }, { key: 'weekly', label: 'Tuần', pct: 30, resetsAt: NOW + 90 * HOUR }] },
   ai: {
@@ -35,6 +41,48 @@ test('Đọc hạn mức của cả Claude, Codex, Antigravity về một dạng
   assert.match(brief, /Codex → Antigravity → Claude Code/);
   assert.match(brief, /Claude Code: HẾT hạn mức/);
   assert.deepEqual(normalizeUsage(null, NOW).codex.windows, [], 'không có dữ liệu thì không lỗi');
+});
+
+test('Gemini cạn vẫn chọn được Claude/GPT của Antigravity làm dự phòng', () => {
+  const usage = normalizeUsage(agUsage([
+    { key: 'Gemini 5h', pct: 100, resetsAt: NOW + HOUR },
+    { label: 'Claude and GPT models', pct: 0, resetsAt: NOW + 2 * HOUR },
+  ]), NOW);
+  assert.equal(quotaPool({ kind: 'agy' }), 'agy:gemini');
+  assert.equal(quotaPool(opus), 'agy:claude');
+  assert.equal(quotaPool({ kind: 'agy', model: 'gpt-oss-120b' }), 'agy:claude');
+  assert.equal(quotaPool({ kind: 'codex', model: 'gpt-6.3-astra' }), 'codex');
+  assert.equal(quotaPool({ ...opus, kind: 'claude' }), 'claude');
+  assert.ok(isOut(usage, {}, gemini, NOW));
+  assert.equal(isOut(usage, {}, opus, NOW), false);
+  assert.equal(usage.agy.until, 0);
+  const brief = budgetBrief(usage, {}, {}, NOW, ['agy']);
+  assert.match(brief, /^Antigravity \(Gemini\): HẾT hạn mức/m);
+  assert.match(brief, /^Antigravity \(Claude\+GPT\): đã dùng 0%/m);
+  const agents = [{ ...gemini, id: 'gemini-2' }, opus];
+  const team = { standby: true, positions: agents.map(a => ({ role: a.role, agentId: a.id })) };
+  const db = { agents, teams: [team] };
+  assert.equal(pickBackup(db, gemini, usage, {}, NOW).agent.id, opus.id);
+  const marks = { agy: NOW + 2 * HOUR };
+  assert.equal(pickBackup(db, gemini, usage, marks, NOW), null);
+  for (const agent of [gemini, opus]) {
+    assert.ok(isOut(usage, marks, agent, NOW));
+    assert.equal(isOut(usage, marks, agent, marks.agy), false);
+  }
+});
+
+test('Hàng thiếu họ, thiếu số liệu hay đã đặt lại không khóa nhóm Antigravity', () => {
+  const usage = normalizeUsage(agUsage([
+    { label: 'Khác', pct: 100 }, { key: 'Gemini', pct: null },
+    { key: 'Gemini', pct: 100, resetsAt: NOW }, { key: 'gpt-oss', pct: 98 },
+  ]), NOW);
+  assert.equal(usage['agy:gemini'].known, false);
+  assert.equal(isOut(usage, {}, gemini, NOW), false);
+  assert.ok(isOut(usage, {}, opus, NOW));
+  assert.match(budgetBrief(usage, {}, {}, NOW), /^Antigravity \(Gemini\): chưa đọc được$/m);
+  for (const agent of [gemini, opus]) {
+    assert.equal(isOut(normalizeUsage(agUsage([]), NOW), {}, agent, NOW), false);
+  }
 });
 
 test('Nhóm dự phòng: tạo một lần, có đủ 3 CLI; người thay cùng vai trò, khác CLI, theo thứ tự Codex → Antigravity → Claude', () => {
@@ -240,6 +288,50 @@ async function runFixture(t, { raw, standby, script, timeoutMs = FIXTURE_TIMEOUT
   return { hq, ticket, call, runs: db.runs.filter((r) => r.ticketId === ticket.id) };
 }
 
+for (const source of ['đồng hồ', 'lỗi 429']) {
+  test('Chạy được Opus cùng CLI khi Gemini cạn theo ' + source, async t => {
+    const raw = source === 'đồng hồ' ? agUsage([{ label: 'Gemini models', pct: 100 }]) : null;
+    const { hq, dir } = setup(t, raw);
+    const db = hq.store.db;
+    const repo = path.join(dir, 'repo');
+    fs.mkdirSync(repo);
+    db.projects.push({ id: 'p', name: 'Fixture', repoPath: repo, workMode: 'direct', allowedKinds: ['agy'] });
+    const base = hq.store.agent('antigravity');
+    Object.assign(base, { model: gemini.model });
+    db.agents.push({ ...base, ...opus });
+    db.settings.bins = { agy: writeAgent(dir, 'agy', `
+      await readPrompt();
+      if (process.env.HQ_AGENT === 'antigravity') {
+        emit({event:'result', result:{status:'ERROR', error:{code:429, message:'Quota exhausted'}}});
+      } else {
+        emit({event:'result', result:{status:'SUCCESS', response:'Đã xong'}});
+      }
+    `) };
+    const create = assignee => hq.engine.createTicket({ projectId: 'p', assignee, title: 'Tách nhóm hạn mức' });
+    const first = create(base.id);
+    db.settings.autoRun = true;
+    hq.engine.kick();
+    const settled = ticket => waitUntil(() => !ticket.lock && TERMINAL_STATUSES.has(ticket.status), {
+      describe: () => describeTicketState(hq, ticket),
+    });
+    await settled(first);
+    if (source === 'đồng hồ') {
+      assert.equal(first.status, 'blocked');
+      assert.equal(db.runs.length, 0);
+      const second = create(opus.id);
+      await settled(second);
+      assert.equal(second.status, 'done');
+      assert.deepEqual(db.runs.map(r => r.model), [opus.model]);
+    } else {
+      assert.equal(first.status, 'done');
+      assert.deepEqual(db.runs.map(r => r.model), [gemini.model, opus.model]);
+      const { outMarks } = hq.engine.quota();
+      assert.deepEqual(Object.keys(outMarks), ['agy:gemini']);
+      assert.ok(outMarks['agy:gemini'] > Date.now());
+    }
+  });
+}
+
 test('Quota trước lượt và thiếu người thay: không mở CLI', async (t) => {
   const { ticket, runs } = await runFixture(t, { raw: RAW, script: 'process.exit(1);' });
   assert.equal(ticket.status, 'blocked');
@@ -310,7 +402,8 @@ process.stdin.on('end', () => {
 for (const legacy of [false, true]) {
   test('Fallback tôn trọng hạn chế CLI ' + (legacy ? 'của đội hiện có' : 'qua API dự án'), async t => {
     const until = NOW + HOUR;
-    const raw = { ai: { codex: { now: 'x', list: [{ id: 'x', until }] }, ag: { now: 'x', list: [{ id: 'x', until }] } } };
+    const raw = agUsage([{ label: 'Gemini', pct: 100, resetsAt: until }]);
+    raw.ai.codex = { now: 'x', list: [{ id: 'x', until }] };
     const { hq, dir, call } = setup(t, raw);
     const db = hq.store.db;
     const team = db.teams[0];

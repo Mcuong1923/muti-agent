@@ -2,7 +2,7 @@
 // thứ tự ưu tiên khi chia việc (mặc định Codex → Antigravity → Claude: Codex là gói Pro, dư token nhất), và "Nhóm dự phòng"
 // tự nhận việc thay khi tài khoản của người đang làm hết hạn mức.
 //
-// Khi chưa cấu hình profile HQ cho một CLI, dùng đồng hồ tài khoản Office như trước.
+// Các agent dùng chung hạn mức theo CLI. Riêng Antigravity có hai nhóm độc lập: Gemini và Claude/GPT.
 import { randomUUID } from 'node:crypto';
 import { ROLES, KINDS, defaultPerms } from './roles.mjs';
 
@@ -10,20 +10,33 @@ export const KIND_ORDER = ['codex', 'agy', 'claude'];
 export const OUT_PCT = 97;     // từ mức này coi như hết (tránh bắt đầu một lượt rồi lỗi giữa chừng)
 export const TIGHT_PCT = 85;   // từ mức này hạn chế giao việc nặng
 const SESSION = /^(session|five)/i;
+const AGY_LABELS = { 'agy:gemini': 'Antigravity (Gemini)', 'agy:claude': 'Antigravity (Claude+GPT)' };
+
+export function quotaPool(agent) {
+  if (agent.kind !== 'agy') return agent.kind;
+  return /^(claude|gpt)-/i.test(agent.model || '') ? 'agy:claude' : 'agy:gemini';
+}
+
+function rowPool(row) {
+  for (const name of [row?.label, row?.key]) {
+    if (/gemini/i.test(name)) return 'agy:gemini';
+    if (/claude|gpt/i.test(name)) return 'agy:claude';
+  }
+}
 
 const currentAccount = (tool) => tool?.now != null && Array.isArray(tool.list)
   ? tool.list.find((account) => account?.id === tool.now) : null;
 const live = (w, now) => w && (typeof w.pct === 'number' || (typeof w.pct === 'string' && w.pct.trim()))
   && Number.isFinite(Number(w.pct)) && (!w.resetsAt || w.resetsAt > now);
 
-/** Hạn mức thô từ văn phòng ({ claude: limitsOut(), ai: aiOut() }) → { claude, codex, agy } cùng một dạng */
+/** Chuẩn hóa hạn mức của văn phòng theo nhóm model, giữ hàng agy tổng hợp cho thẻ tài khoản. */
 export function normalizeUsage(raw, now = Date.now()) {
   const out = {};
   const pack = (kind, windows, extra = {}) => {
     const ws = (Array.isArray(windows) ? windows : []).filter((w) => live(w, now)).map((w) => ({ label: w.label || (SESSION.test(w.key || '') ? '5 giờ' : w.key === 'weekly' ? 'Tuần' : w.key || ''), pct: Math.max(0, Math.min(100, Number(w.pct))), resetsAt: w.resetsAt || null }));
     const top = ws.reduce((a, w) => (!a || w.pct > a.pct ? w : a), null);
     const until = ws.reduce((end, w) => w.pct >= OUT_PCT ? Math.max(end, w.resetsAt || now + 60 * 60e3) : end, extra.until || 0);
-    out[kind] = { kind, label: KINDS[kind]?.label || kind, windows: ws, pct: top?.pct ?? null, resetsAt: top?.resetsAt || null, account: extra.account || '', known: ws.length > 0 || until > now, until: until > now ? until : 0 };
+    out[kind] = { kind, label: AGY_LABELS[kind] || KINDS[kind]?.label || kind, windows: ws, pct: top?.pct ?? null, resetsAt: top?.resetsAt || null, account: extra.account || '', known: ws.length > 0 || until > now, until: until > now ? until : 0 };
   };
   const c = raw?.claude;
   const claudeWins = Array.isArray(c?.windows) && c.windows.length ? c.windows : [c?.five && { ...c.five, key: 'session' }, c?.seven && { ...c.seven, key: 'weekly' }].filter(Boolean);
@@ -31,29 +44,50 @@ export function normalizeUsage(raw, now = Date.now()) {
   const cx = currentAccount(raw?.ai?.codex);
   pack('codex', cx?.windows, { until: cx?.until, account: cx?.label || cx?.email });
   const ag = currentAccount(raw?.ai?.ag);
-  pack('agy', ag?.rows, { until: ag?.until, account: ag?.label || ag?.email });
+  const rows = Array.isArray(ag?.rows) ? ag.rows : [];
+  const account = ag?.label || ag?.email;
+  for (const pool of Object.keys(AGY_LABELS)) {
+    pack(pool, rows.filter(row => rowPool(row) === pool), { account });
+  }
+  // ag.until chỉ áp dụng cho model đang chọn trong IDE. Cả tài khoản cạn khi cả hai nhóm cùng cạn.
+  pack('agy', rows, { account });
+  out.agy.until = Math.min(out['agy:gemini'].until, out['agy:claude'].until);
   return out;
 }
 
-/** Tài khoản của CLI này đang hết hạn mức (theo đồng hồ đọc được, hoặc vì vừa bị CLI báo hết) */
-export function isOut(usage, outMarks, kind, now = Date.now()) {
-  if (usage?.[kind]?.profiled) return usage[kind].unavailable || usage[kind].until > now;
-  return (usage?.[kind]?.until || 0) > now || (outMarks?.[kind] || 0) > now;
+function outUntil(usage, outMarks, pool) {
+  if (usage?.[pool]?.profiled) return usage[pool].until;
+  const legacy = pool.startsWith('agy:') ? outMarks?.agy : 0;
+  return Math.max(usage?.[pool]?.until || 0, outMarks?.[pool] || 0, legacy || 0);
+}
+
+/** Chấp nhận agent để tra đúng nhóm model, hoặc khóa hạn mức để đọc trực tiếp. */
+export function isOut(usage, outMarks, agent, now = Date.now()) {
+  const pool = typeof agent === 'string' ? agent : quotaPool(agent);
+  return Boolean(usage?.[pool]?.unavailable) || outUntil(usage, outMarks, pool) > now;
 }
 
 // Chỉ giữ số liệu cần cho lịch. Email, đường dẫn và nhãn tùy ý từ CLI không vào DB/prompt.
-export function accountBudget({ id, kind, enabled, loggedIn, maxConcurrent }, reading, now) {
+export function accountBudgets({ id, kind, enabled, loggedIn, maxConcurrent }, reading, now) {
   const windows = (reading?.windows || []).filter(w => live(w, now));
-  const top = windows.reduce((a, w) => !a || Number(w.pct) > Number(a.pct) ? w : a, null);
-  const until = windows.reduce((end, w) => w.pct >= OUT_PCT
-    ? Math.max(end, w.resetsAt || now + 3600_000) : end, reading?.until || 0);
-  return { id, kind, capacity: enabled && loggedIn ? maxConcurrent : 0,
-    pct: top ? Math.max(0, Math.min(100, Number(top.pct))) : null, resetsAt: top?.resetsAt || 0, until };
+  const capacity = enabled && loggedIn ? maxConcurrent : 0;
+  const pools = kind === 'agy' ? Object.keys(AGY_LABELS) : [kind];
+  return pools.map(pool => {
+    // Mỗi họ có đồng hồ riêng. Giữ ID thật để dùng chung số chỗ chạy của profile.
+    const selected = kind === 'agy' ? windows.filter(w => rowPool(w) === pool) : windows;
+    const top = selected.reduce((a, w) => !a || Number(w.pct) > Number(a.pct) ? w : a, null);
+    const until = selected.reduce((end, w) => w.pct >= OUT_PCT
+      ? Math.max(end, w.resetsAt || now + 3600_000) : end, kind === 'agy' ? 0 : reading?.until || 0);
+    const markKey = kind === 'agy' ? id + ':' + pool : id;
+    return { id, pool, markKey, capacity,
+      pct: top ? Math.max(0, Math.min(100, Number(top.pct))) : null, resetsAt: top?.resetsAt || 0, until };
+  });
 }
 
 export function accountReset(account, marks) {
-  const mark = marks?.[account.id];
-  return Math.max(account.until, Number.isFinite(mark) ? mark : 0);
+  const mark = marks?.[account.markKey];
+  const legacy = marks?.[account.id];
+  return Math.max(account.until, Number.isFinite(mark) ? mark : 0, Number.isFinite(legacy) ? legacy : 0);
 }
 
 // Lịch đã xếp các profile theo phần trăm sử dụng tăng dần.
@@ -82,14 +116,16 @@ export function projectKinds(project, team) {
 /** Đoạn dặn CTO/Lead cách chia việc theo hạn mức (đưa vào lời dặn mỗi lượt) */
 export function budgetBrief(usage, outMarks, settings, now = Date.now(), allowed = KIND_ORDER) {
   const order = kindOrder(settings).filter(kind => allowed.includes(kind));
+  const pools = order.flatMap(kind => kind === 'agy' ? Object.keys(AGY_LABELS) : [kind]);
   const line = (k) => {
-    const u = usage?.[k], out = isOut(usage, outMarks, k, now);
+    const u = usage?.[k], until = outUntil(usage, outMarks, k);
     const pct = u?.pct == null ? 'chưa đọc được' : `đã dùng ${u.pct}%`;
-    const reset = out ? Math.max(u?.until || 0, outMarks?.[k] || 0) : u?.resetsAt;
-    return `${KINDS[k]?.label || k}: ${out ? 'HẾT hạn mức' : pct}${reset ? ` (đặt lại ${new Date(reset).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })})` : ''}`;
+    if (u?.unavailable) return `${u.label}: chưa có tài khoản khả dụng`;
+    const reset = until > now ? until : u?.resetsAt;
+    return `${AGY_LABELS[k] || KINDS[k]?.label || k}: ${until > now ? 'HẾT hạn mức' : pct}${reset ? ` (đặt lại ${new Date(reset).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })})` : ''}`;
   };
   return [
-    `Hạn mức tài khoản: ${order.map(line).join(' · ')}.`,
+    'Hạn mức tài khoản:', ...pools.map(line),
     order.length < 3 ? `Thứ tự ưu tiên khi giao việc: ${order.map(k => KINDS[k].label).join(' → ')}.` :
     `Thứ tự ưu tiên khi giao việc: ${order.map((k) => KINDS[k]?.label || k).join(' → ')}. Việc tốn token (viết nhiều code, sửa nhiều tệp, refactor, review dài) giao cho agent chạy bằng ${KINDS[order[0]]?.label}; việc vừa cho ${KINDS[order[1]]?.label}; ${KINDS[order[2]]?.label} chỉ nhận việc ngắn hoặc khi hai bên kia hết.`,
     `Không giao cho agent có CLI đã dùng từ ${TIGHT_PCT}% trở lên nếu có người khác cùng chuyên môn. Nếu tài khoản của người đang làm hết hạn mức, Hypexus tự chuyển việc sang Nhóm dự phòng.`,
@@ -132,7 +168,7 @@ export function ensureStandby(db) {
   return team;
 }
 
-/** Người thay thế cho `member` (đang hết hạn mức): cùng vai trò, CLI còn hạn mức, theo thứ tự ưu tiên token */
+/** Chọn người thay cùng vai trò, khác nhóm hạn mức, theo thứ tự ưu tiên token. */
 export function pickBackup(db, member, usage, outMarks, now = Date.now(), eligible = () => true) {
   const team = db.teams.find((t) => t.standby);
   if (!team || !member) return null;
@@ -140,7 +176,7 @@ export function pickBackup(db, member, usage, outMarks, now = Date.now(), eligib
   const sameDept = (r) => ROLES[r]?.department === ROLES[member.role]?.department;
   const seats = team.positions
     .map((p) => ({ p, a: db.agents.find((x) => x.id === p.agentId) }))
-    .filter(({ a }) => a && eligible(a) && a.enabled !== false && a.id !== member.id && a.kind !== member.kind && !isOut(usage, outMarks, a.kind, now));
+    .filter(({ a }) => a && eligible(a) && a.enabled !== false && a.id !== member.id && quotaPool(a) !== quotaPool(member) && !isOut(usage, outMarks, a, now));
   const rank = ({ p, a }) => (p.role === member.role ? 0 : sameDept(p.role) ? 1 : 2) * 10 + order.indexOf(a.kind);
   const best = seats.filter(({ p }) => p.role === member.role || sameDept(p.role) || (!ROLES[member.role]?.commandPriority && p.role === 'dev'))
     .sort((x, y) => rank(x) - rank(y))[0];

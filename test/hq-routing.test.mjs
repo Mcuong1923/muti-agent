@@ -401,7 +401,10 @@ test('Peer hết quota được đổi người và peer thiếu quyết định
   assert.equal(ticket.reviewer, '');
   assert.equal(ticket.merged, false);
   assert.equal(alerts(store.db).length, 1);
-  assert.ok(engine.quota().outMarks.agy > Date.now());
+  const { outMarks } = engine.quota();
+  assert.ok(outMarks['agy:gemini'] > Date.now());
+  assert.equal(outMarks['agy:claude'], undefined);
+  assert.equal(outMarks.agy, undefined);
 
   await engine.shutdown();
   const restored = createStore(storePath);

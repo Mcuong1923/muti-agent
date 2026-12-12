@@ -16,7 +16,7 @@ import { LIBRARIAN_POSITION, canDelegate, companyCto, ticketPlans, effectiveTick
 import { MODEL_ALIASES } from './catalog.mjs';
 import { createDriveBridge } from './drive.mjs';
 import { createDesk } from './desk.mjs';
-import { normalizeUsage, isOut, kindOrder, TIGHT_PCT, pickBackup, budgetBrief, projectKinds, accountBudget, accountReset, profileLimits } from './budget.mjs';
+import { normalizeUsage, quotaPool, isOut, kindOrder, TIGHT_PCT, pickBackup, budgetBrief, projectKinds, accountBudgets, accountReset, profileLimits } from './budget.mjs';
 import { readAccountUsage } from './accounts-usage.mjs';
 import { guardCommitMessage } from './accounts-guard.mjs';
 import { backgroundVerify } from './verify-background.mjs';
@@ -109,7 +109,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   getAccounts, accountUsage = readAccountUsage,
   watchdog = {}, gitOps: G = git, platform = process.platform, windows = { spawn: spawnWindowsJob, inspect: inspectWindowsJob },
   now = Date.now, workflow = {} }) {
-  // hạn mức của 3 tài khoản CLI (văn phòng đọc), và các CLI vừa báo hết hạn mức: kind -> đến khi nào
+  // Hạn mức các CLI dùng đồng hồ Office và giới hạn theo nhóm model của các profile HQ.
   const outMarks = {};
   const db = () => store.db;
   let profiles = new Map();
@@ -118,8 +118,16 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   }
   const budget = () => {
     const limits = normalizeUsage(officeUsage(), now());
-    for (const [kind, accounts] of profiles) {
-      Object.assign(limits[kind], profileLimits(accounts, db().accountOutUntil, now()));
+    for (const [pool, accounts] of profiles) {
+      Object.assign(limits[pool], profileLimits(accounts, db().accountOutUntil, now()));
+    }
+    if (profiles.has('agy:gemini')) {
+      const pools = [limits['agy:gemini'], limits['agy:claude']];
+      Object.assign(limits.agy, {
+        profiled: true, account: '', known: pools.some(p => p.known), unavailable: pools.every(p => p.unavailable),
+        until: Math.min(...pools.map(p => p.until)), pct: null, resetsAt: null,
+        windows: pools.filter(p => p.pct !== null).map(({ label, pct, resetsAt }) => ({ label, pct, resetsAt })),
+      });
     }
     return limits;
   };
@@ -131,23 +139,33 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const options = { now: at, office, resolveBin: kind => resolveBin(kind, db().settings) };
     const accounts = await Promise.all(rows.map(async row => {
       const reading = row.enabled && row.loggedIn ? await accountUsage(row, options) : null;
-      return accountBudget(row, reading, at);
+      return accountBudgets(row, reading, at);
     }));
     const groups = new Map();
-    for (const account of accounts.sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101))) {
-      if (!groups.has(account.kind)) groups.set(account.kind, []);
-      groups.get(account.kind).push(account);
+    for (const account of accounts.flat().sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101))) {
+      if (!groups.has(account.pool)) groups.set(account.pool, []);
+      groups.get(account.pool).push(account);
     }
     profiles = groups;
   }
 
-  function markQuota(L, resetsAt) {
+  // agy có thể chỉ thông báo thời gian tương đối trong dòng lỗi của CLI.
+  function agyReset(reason, at) {
+    const match = /\bresets in\s+(?:(\d{1,3})d\s*)?(?:(\d{1,4})h\s*)?(?:(\d{1,2})m\s*)?(?:(\d{1,2})s)?(?=[.!,\s]|$)/i.exec(reason || '');
+    if (!match) return;
+    const [days, hours, minutes, seconds] = match.slice(1).map(n => Number(n || 0));
+    const delta = ((days * 24 + hours) * 60 + minutes) * 60 + seconds;
+    if (delta > 0 && delta <= 31 * 86400) return at + delta * 1000;
+  }
+
+  function markQuota(L, resetsAt, reason) {
     const { account, agent } = L;
     const at = now();
     const marks = account ? db().accountOutUntil ??= {} : outMarks;
-    const key = account?.id ?? agent.kind;
-    const known = account ? accountReset(account, marks) : Math.max(budget()[agent.kind]?.until || 0, marks[key] || 0);
-    const reset = [resetsAt, known, account?.resetsAt].find(time => time > at) ?? at + 3600_000;
+    const key = account?.markKey ?? quotaPool(agent);
+    const known = account ? accountReset(account, marks) : Math.max(budget()[key]?.until || 0, marks[key] || 0);
+    const relative = agent.kind === 'agy' ? agyReset(reason, at) : undefined;
+    const reset = [resetsAt, relative, known, account?.resetsAt].find(time => time > at) ?? at + 3600_000;
     marks[key] = Math.max(known, reset);
   }
   const live = new Map(); // runId -> { child, run, ticket, agent, mode, decision, lastText }
@@ -308,7 +326,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     return lane.projectId !== other.projectId || scopesOverlap(lane.scope, other.scope);
   }
   const memberFor = (projectId, agentId) => rosterFor(projectId).find((a) => a.id === agentId);
-  const hasQuota = (agent, limits = budget()) => !isOut(limits, outMarks, agent.kind, now());
+  const hasQuota = (agent, limits = budget()) => !isOut(limits, outMarks, agent, now());
   const hasCLI = agent => Boolean(resolveBin(agent.kind, db().settings));
 
   // ---------- ticket ----------
@@ -461,14 +479,14 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   const runningFor = agentId => runningSlots().filter(l => l.agent.id === agentId).length;
   function selectAccount(agent) {
     const slots = runningSlots();
-    return profiles.get(agent.kind)?.find(a => {
+    return profiles.get(quotaPool(agent))?.find(a => {
       if (!a.capacity || accountReset(a, db().accountOutUntil) > now()) return false;
       const held = slots.filter(l => l.account?.id === a.id);
       return held.length < a.capacity && held.filter(l => l.agent.id === agent.id).length < (agent.maxParallel || 1);
     });
   }
   function hasFreeSeat(agent) {
-    return profiles.has(agent.kind) ? Boolean(selectAccount(agent)) : !runningFor(agent.id);
+    return profiles.has(quotaPool(agent)) ? Boolean(selectAccount(agent)) : !runningFor(agent.id);
   }
   function fulfilled(ticket) {
     ticket = effectiveTicket(store, ticket);
@@ -495,7 +513,8 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     !a.standby && (PEER_ROLES.has(a.role) || (a.perms?.review && !['lead', 'cto'].includes(a.role))) :
     a.perms?.review && !ROLES[a.role]?.readOnly);
   function pickReviewer(t) {
-    const cands = rosterFor(t.projectId).filter((a) => canReview(a, t) && hasQuota(a) && hasCLI(a));
+    const limits = budget();
+    const cands = rosterFor(t.projectId).filter((a) => canReview(a, t) && hasQuota(a, limits) && hasCLI(a));
     const parentLead = t.parentId && store.ticket(t.parentId)?.assignee;
     const assignee = memberFor(t.projectId, t.assignee);
     return cands.find((a) => a.role === 'reviewer') || cands.find((a) => a.id === parentLead) ||
@@ -597,7 +616,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       }
       if (!resolveBin(agent.kind, s)) continue;
       const account = selectAccount(agent);
-      if (profiles.has(agent.kind)) {
+      if (profiles.has(quotaPool(agent))) {
         if (!account) continue;
       } else {
         const legacy = runningSlots().filter(l => !l.account);
@@ -839,7 +858,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       warn(reason) { note(t, 'hệ thống', 'B1 · chậm · ' + reason, 'warning'); store.save(); },
       stop() {
         if (run.stopReason.cause === 'quota' && !L.quotaRejected) {
-          markQuota(L);
+          markQuota(L, undefined, run.stopReason.reason);
         }
         if (!L.finishing || L.background) stopRun(runId);
         store.save();
@@ -1043,7 +1062,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     }
     const usage = budget(), order = kindOrder(db().settings);
     const skill = role => ['dev', 'backend'].includes(role) ? 'server' : role;
-    const score = a => Number(usage[a.kind]?.pct >= TIGHT_PCT) * 100 +
+    const score = a => Number(usage[quotaPool(a)]?.pct >= TIGHT_PCT) * 100 +
       Number(runningFor(a.id) >= (a.maxParallel || 1)) * 20 +
       Number((a.model || a.kind) === (agent.model || agent.kind)) * 10 + order.indexOf(a.kind);
     // Khi nguồn dùng CLI tùy chỉnh, không tự gửi bàn giao sang CLI dò thấy trên
@@ -1052,7 +1071,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     // Vé giao đích danh qua CTO không được tự chuyển sang pool.
     const candidates = mode === 'review' ? roster.filter(a => canReview(a, t))
       : t.delegatedBy ? [] : t.skill ? poolMembers(t) : roster.filter(a => skill(a.role) === skill(agent.role));
-    const next = candidates.filter(a => configured(a) && a.id !== agent.id && (cause !== 'quota' || a.kind !== agent.kind) &&
+    const next = candidates.filter(a => configured(a) && a.id !== agent.id && (cause !== 'quota' || quotaPool(a) !== quotaPool(agent)) &&
       hasQuota(a, usage) && !(a.kind === 'agy' && L.lane?.reader) && hasCLI(a))
       .sort((a, b) => score(a) - score(b))[0];
     if (next) {
@@ -1110,7 +1129,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       const cause = L.denied ? 'permission' : quota ? 'quota' : config ? 'config' : empty ? 'empty' : 'exit';
       const reason = L.denied || quota || config || (empty ? 'CLI kết thúc nhưng không có báo cáo bằng văn bản hoặc qua HQ.'
         : 'CLI thoát lỗi (mã ' + code + '): ' + (L.spawnError ? run.summary : diagnostics.at(-1) || run.summary));
-      if (quota) markQuota(L);
+      if (quota) markQuota(L, undefined, quota);
       run.stopReason = { code: 'S4', cause, reason, at: end.endedAt, minutes: (end.endedAt - run.startedAt) / 60000 };
     }
     if (run.stopReason) {
@@ -1380,17 +1399,17 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     return assignFromPool(t, next, `Chờ ${member.name} hơn 5 phút → chuyển ${t.id} cho ${next.name}`);
   }
 
-  // Chỉ đổi CLI khi tất cả tài khoản của CLI hiện tại đều không dùng được.
+  // Chuyển nhóm model khi tất cả profile của nhóm hiện tại đã hết hạn mức.
   function reroute(t, member, when) {
     const limits = budget();
-    const eligible = a => a.kind !== member.kind && hasQuota(a, limits) && hasCLI(a) &&
+    const eligible = a => quotaPool(a) !== quotaPool(member) && hasQuota(a, limits) && hasCLI(a) &&
       !(a.kind === 'agy' && ROLES[a.role]?.readOnly) &&
-      (!t.quotaRetryKind || !db().settings.bins?.[member.kind] || db().settings.bins[a.kind] || profiles.has(a.kind) || limits[a.kind]?.known);
+      (!t.quotaRetryKind || !db().settings.bins?.[member.kind] || db().settings.bins[a.kind] || profiles.has(quotaPool(a)) || limits[a.kind]?.known);
     const choices = !t.skill || t.delegatedBy ? [] : poolMembers(t).filter(eligible);
     const backup = !t.skill && !t.delegatedBy && pickBackup(db(), member, limits, outMarks, now(),
       a => memberFor(t.projectId, a.id) && eligible(a));
     const order = kindOrder(db().settings);
-    const sameRole = (profiles.has(member.kind) || t.quotaRetryKind) && !t.skill && !t.delegatedBy && rosterFor(t.projectId)
+    const sameRole = (profiles.has(quotaPool(member)) || t.quotaRetryKind) && !t.skill && !t.delegatedBy && rosterFor(t.projectId)
       .filter(a => a.role === member.role && eligible(a))
       .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))[0];
     const next = choices.find(hasFreeSeat) || choices[0] || (backup && memberFor(t.projectId, backup.agent.id)) || sameRole;
@@ -1653,7 +1672,8 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         const members = rosterFor(project.id).filter(x => !a.id || x.id === a.id);
         return members.map((x) => {
           const n = runningFor(x.id);
-          const quota = !u ? '' : isOut(u, outMarks, x.kind) ? 'HẾT hạn mức' : u[x.kind]?.pct != null ? `hạn mức đã dùng ${u[x.kind].pct}%` : 'hạn mức chưa rõ';
+          const pct = u?.[quotaPool(x)]?.pct;
+          const quota = !u ? '' : isOut(u, outMarks, x, now()) ? 'HẾT hạn mức' : pct != null ? `hạn mức đã dùng ${pct}%` : 'hạn mức chưa rõ';
           const q = db().tickets.filter((k) => k.projectId === project.id && k.assignee === x.id && ['todo', 'doing'].includes(k.status)).length;
           const info = ROLES[x.role];
           const department = DEPARTMENTS[info?.department]?.label || '—';
