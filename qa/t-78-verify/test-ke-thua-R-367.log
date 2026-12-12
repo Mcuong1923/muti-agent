@@ -1,0 +1,13 @@
+Nguồn: runs/R-367.log; HQ xác nhận test đạt trong nhật ký T-156.
+Lệnh: hq verify test --background
+Tương đương: node --test test/*.test.mjs tests/unit/*.test.mjs
+ℹ tests 672
+ℹ suites 0
+ℹ pass 671
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 0
+ℹ duration_ms 23093.591125
+[verify R-367 pid=65629 +23310ms] exit code=0 signal=null, đang drain
+[verify R-367 pid=65629 +23310ms] Đã drain

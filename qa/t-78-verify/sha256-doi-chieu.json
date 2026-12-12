@@ -1,0 +1,515 @@
+{
+  "files": [
+    {
+      "file": "README.md",
+      "sha256": "30c38e5e70e77fe84e375d842c9f30ac282428d14fbbda0e6c575d3e55964b5d"
+    },
+    {
+      "file": "scripts/check-drive.mjs",
+      "sha256": "ed34f1289e0112a140225304b7f084c604675354a37ca7a864958042449e593f"
+    },
+    {
+      "file": "server/hq/api.mjs",
+      "sha256": "937e3a94134d96eac5e20b253a254d3d13f8844e90f4f74caaf7d134940f040c"
+    },
+    {
+      "file": "server/hq/drive-filter.mjs",
+      "sha256": "4b718966edd453cd34f919937b29a4e95c7219d8cc2b315c1bae5465e265d5d3"
+    },
+    {
+      "file": "server/hq/drive-path.mjs",
+      "sha256": "5d2e7e3b6303182e84ed97707585353c5448538b35622176f4381da1a4586f2c"
+    },
+    {
+      "file": "server/hq/drive-projects.mjs",
+      "sha256": "a56776f3bf440cace0b42d7a6b972a6db5051c29da82990035fac2b0eaab31ad"
+    },
+    {
+      "file": "server/hq/drive.mjs",
+      "sha256": "8825202824c7f2ea927af995f170c756eaac403c029ee866ff0d287a5bf59c3a"
+    },
+    {
+      "file": "server/hq/prompt.mjs",
+      "sha256": "5752e7c90161930f628d15187e25eafff20fc4f57132a8e1fa795e641c001a78"
+    },
+    {
+      "file": "server/hq/ui/app.js",
+      "sha256": "f5e164e1f1da1ca2a7093648ce91aa96d0b219b500b775838005f5e92bfc8dfd"
+    },
+    {
+      "file": "server/hq/ui/lookups.js",
+      "sha256": "53a83f28e12472ff5d470cc865a625e5c75279e66d1b1d3f7ab8f97cf171ef20"
+    },
+    {
+      "file": "test/hq-drive-check.test.mjs",
+      "sha256": "f87681e129151bd8eb0b367008c67475d8732da8d65e2fad8f7ab1d81c698138"
+    },
+    {
+      "file": "test/hq-drive-filter.test.mjs",
+      "sha256": "7f27bfc618d1243bf0cab63c0a9c0e700a63cc82c60bafb5c312b6d3663e2dbb"
+    },
+    {
+      "file": "test/hq-drive-path.test.mjs",
+      "sha256": "cf632fa3c44e86bb63b83706588df567fe17a233c789a8dc375b66135bd41991"
+    },
+    {
+      "file": "test/hq-drive-projects.test.mjs",
+      "sha256": "029da2d1e83ea8a44cb9ca64f85e8815e645b9121e726e78a81d6fcb433fd581"
+    },
+    {
+      "file": "test/hq-drive-review.test.mjs",
+      "sha256": "1cdded310709c58afe6a25fb40747dba3ae31f0d955ca0a4518d31b56445c460"
+    },
+    {
+      "file": "test/hq-drive.test.mjs",
+      "sha256": "8d66adc396d116bf6837b12886008e984529ad2dd3957907dcc3edf347cb0f65"
+    },
+    {
+      "file": "tests/e2e/drive.config.ts",
+      "sha256": "6f803aacd33c7b71580f1c90e13a0ae2bc34fcb0346cc3d5d19ee67f32c5f55d"
+    },
+    {
+      "file": "tests/e2e/drive.spec.ts",
+      "sha256": "af01ac785de6899376011fb4a1c4c1d50a8276390556dcc0192b1b310225e664"
+    }
+  ],
+  "ticketAnchors": [
+    {
+      "ticket": "T-147",
+      "file": "test/hq-drive-filter.test.mjs",
+      "expected": "ee70c6ed5ae13f49716a776a9933f49887c746a8b5775f2684d024d19d5d9746",
+      "actual": "7f27bfc618d1243bf0cab63c0a9c0e700a63cc82c60bafb5c312b6d3663e2dbb",
+      "match": false
+    },
+    {
+      "ticket": "T-148",
+      "file": "server/hq/ui/lookups.js",
+      "expected": "7e5af75551bafa9ef5521c802629c947dd21e8c08b56f7c3f66a0daa50a5cb1a",
+      "actual": "53a83f28e12472ff5d470cc865a625e5c75279e66d1b1d3f7ab8f97cf171ef20",
+      "match": false
+    },
+    {
+      "ticket": "T-149",
+      "file": "README.md",
+      "expected": "174f14c3b2ca3b8d37d6bfb3c61cc815ba146c095816c1d2c32d311190b214ff",
+      "actual": "30c38e5e70e77fe84e375d842c9f30ac282428d14fbbda0e6c575d3e55964b5d",
+      "match": false
+    },
+    {
+      "ticket": "T-150",
+      "file": "scripts/check-drive.mjs",
+      "expected": "ed34f1289e0112a140225304b7f084c604675354a37ca7a864958042449e593f",
+      "actual": "ed34f1289e0112a140225304b7f084c604675354a37ca7a864958042449e593f",
+      "match": true
+    },
+    {
+      "ticket": "T-151",
+      "file": "tests/e2e/drive.spec.ts",
+      "expected": "e549a91417b6e08eb18259acad295e50c67cda55d99f0293f715d894e3267206",
+      "actual": "af01ac785de6899376011fb4a1c4c1d50a8276390556dcc0192b1b310225e664",
+      "match": false
+    },
+    {
+      "ticket": "T-152",
+      "file": "test/hq-drive-path.test.mjs",
+      "expected": "cf632fa3c44e86bb63b83706588df567fe17a233c789a8dc375b66135bd41991",
+      "actual": "cf632fa3c44e86bb63b83706588df567fe17a233c789a8dc375b66135bd41991",
+      "match": true
+    },
+    {
+      "ticket": "T-153",
+      "file": "test/hq-drive-review.test.mjs",
+      "expected": "1cdded310709c58afe6a25fb40747dba3ae31f0d955ca0a4518d31b56445c460",
+      "actual": "1cdded310709c58afe6a25fb40747dba3ae31f0d955ca0a4518d31b56445c460",
+      "match": true
+    },
+    {
+      "ticket": "T-160",
+      "file": "README.md",
+      "expected": "30c38e5e70e77fe84e375d842c9f30ac282428d14fbbda0e6c575d3e55964b5d",
+      "actual": "30c38e5e70e77fe84e375d842c9f30ac282428d14fbbda0e6c575d3e55964b5d",
+      "match": true
+    }
+  ],
+  "runChecksums": [
+    {
+      "run": "R-254",
+      "file": "server/hq/drive-path.mjs",
+      "expected": "5d2e7e3b6303182e84ed97707585353c5448538b35622176f4381da1a4586f2c",
+      "actual": "5d2e7e3b6303182e84ed97707585353c5448538b35622176f4381da1a4586f2c",
+      "match": true
+    },
+    {
+      "run": "R-254",
+      "file": "test/hq-drive-path.test.mjs",
+      "expected": "cf632fa3c44e86bb63b83706588df567fe17a233c789a8dc375b66135bd41991",
+      "actual": "cf632fa3c44e86bb63b83706588df567fe17a233c789a8dc375b66135bd41991",
+      "match": true
+    },
+    {
+      "run": "R-262",
+      "file": "server/hq/ui/lookups.js",
+      "expected": "7e5af75551bafa9ef5521c802629c947dd21e8c08b56f7c3f66a0daa50a5cb1a",
+      "actual": "53a83f28e12472ff5d470cc865a625e5c75279e66d1b1d3f7ab8f97cf171ef20",
+      "match": false
+    },
+    {
+      "run": "R-262",
+      "file": "server/hq/ui/app.js",
+      "expected": "a9df97020b73f0674015f265b7089546d2f4cc4b7bb93e2b3840b3afc69e3feb",
+      "actual": "f5e164e1f1da1ca2a7093648ce91aa96d0b219b500b775838005f5e92bfc8dfd",
+      "match": false
+    },
+    {
+      "run": "R-269",
+      "file": "scripts/check-drive.mjs",
+      "expected": "ed34f1289e0112a140225304b7f084c604675354a37ca7a864958042449e593f",
+      "actual": "ed34f1289e0112a140225304b7f084c604675354a37ca7a864958042449e593f",
+      "match": true
+    },
+    {
+      "run": "R-269",
+      "file": "test/hq-drive-check.test.mjs",
+      "expected": "f87681e129151bd8eb0b367008c67475d8732da8d65e2fad8f7ab1d81c698138",
+      "actual": "f87681e129151bd8eb0b367008c67475d8732da8d65e2fad8f7ab1d81c698138",
+      "match": true
+    },
+    {
+      "run": "R-311",
+      "file": "tests/e2e/drive.config.ts",
+      "expected": "6f803aacd33c7b71580f1c90e13a0ae2bc34fcb0346cc3d5d19ee67f32c5f55d",
+      "actual": "6f803aacd33c7b71580f1c90e13a0ae2bc34fcb0346cc3d5d19ee67f32c5f55d",
+      "match": true
+    },
+    {
+      "run": "R-311",
+      "file": "tests/e2e/drive.spec.ts",
+      "expected": "e549a91417b6e08eb18259acad295e50c67cda55d99f0293f715d894e3267206",
+      "actual": "af01ac785de6899376011fb4a1c4c1d50a8276390556dcc0192b1b310225e664",
+      "match": false
+    },
+    {
+      "run": "R-321",
+      "file": "server/hq/drive-filter.mjs",
+      "expected": "0bf98be5e38ff435c5488618a075b30d5160c19273ef57435ad32d418c72dbd4",
+      "actual": "4b718966edd453cd34f919937b29a4e95c7219d8cc2b315c1bae5465e265d5d3",
+      "match": false
+    },
+    {
+      "run": "R-321",
+      "file": "test/hq-drive-filter.test.mjs",
+      "expected": "ee70c6ed5ae13f49716a776a9933f49887c746a8b5775f2684d024d19d5d9746",
+      "actual": "7f27bfc618d1243bf0cab63c0a9c0e700a63cc82c60bafb5c312b6d3663e2dbb",
+      "match": false
+    },
+    {
+      "run": "R-334",
+      "file": "server/hq/drive-filter.mjs",
+      "expected": "4b718966edd453cd34f919937b29a4e95c7219d8cc2b315c1bae5465e265d5d3",
+      "actual": "4b718966edd453cd34f919937b29a4e95c7219d8cc2b315c1bae5465e265d5d3",
+      "match": true
+    },
+    {
+      "run": "R-334",
+      "file": "test/hq-drive-filter.test.mjs",
+      "expected": "7f27bfc618d1243bf0cab63c0a9c0e700a63cc82c60bafb5c312b6d3663e2dbb",
+      "actual": "7f27bfc618d1243bf0cab63c0a9c0e700a63cc82c60bafb5c312b6d3663e2dbb",
+      "match": true
+    },
+    {
+      "run": "R-347",
+      "file": "test/hq-drive-review.test.mjs",
+      "expected": "1cdded310709c58afe6a25fb40747dba3ae31f0d955ca0a4518d31b56445c460",
+      "actual": "1cdded310709c58afe6a25fb40747dba3ae31f0d955ca0a4518d31b56445c460",
+      "match": true
+    },
+    {
+      "run": "R-268",
+      "file": "test/hq-drive-projects.test.mjs",
+      "expected": "029da2d1e83ea8a44cb9ca64f85e8815e645b9121e726e78a81d6fcb433fd581",
+      "actual": "029da2d1e83ea8a44cb9ca64f85e8815e645b9121e726e78a81d6fcb433fd581",
+      "match": true
+    },
+    {
+      "run": "R-268",
+      "file": "server/hq/drive-projects.mjs",
+      "expected": "a56776f3bf440cace0b42d7a6b972a6db5051c29da82990035fac2b0eaab31ad",
+      "actual": "a56776f3bf440cace0b42d7a6b972a6db5051c29da82990035fac2b0eaab31ad",
+      "match": true
+    },
+    {
+      "run": "R-272",
+      "file": "test/hq-drive-projects.test.mjs",
+      "expected": "029da2d1e83ea8a44cb9ca64f85e8815e645b9121e726e78a81d6fcb433fd581",
+      "actual": "029da2d1e83ea8a44cb9ca64f85e8815e645b9121e726e78a81d6fcb433fd581",
+      "match": true
+    },
+    {
+      "run": "R-272",
+      "file": "server/hq/drive-projects.mjs",
+      "expected": "a56776f3bf440cace0b42d7a6b972a6db5051c29da82990035fac2b0eaab31ad",
+      "actual": "a56776f3bf440cace0b42d7a6b972a6db5051c29da82990035fac2b0eaab31ad",
+      "match": true
+    },
+    {
+      "run": "R-278",
+      "file": "server/hq/ui/lookups.js",
+      "expected": "53a83f28e12472ff5d470cc865a625e5c75279e66d1b1d3f7ab8f97cf171ef20",
+      "actual": "53a83f28e12472ff5d470cc865a625e5c75279e66d1b1d3f7ab8f97cf171ef20",
+      "match": true
+    },
+    {
+      "run": "R-278",
+      "file": "README.md",
+      "expected": "840d8726366ea9e8dec767dbc0dd7ce5d7cabbe517fb9b5575f1d38a33ba4bc0",
+      "actual": "30c38e5e70e77fe84e375d842c9f30ac282428d14fbbda0e6c575d3e55964b5d",
+      "match": false
+    },
+    {
+      "run": "R-278",
+      "file": "server/hq/ui/app.js",
+      "expected": "f5e164e1f1da1ca2a7093648ce91aa96d0b219b500b775838005f5e92bfc8dfd",
+      "actual": "f5e164e1f1da1ca2a7093648ce91aa96d0b219b500b775838005f5e92bfc8dfd",
+      "match": true
+    },
+    {
+      "run": "R-285",
+      "file": "README.md",
+      "expected": "30c38e5e70e77fe84e375d842c9f30ac282428d14fbbda0e6c575d3e55964b5d",
+      "actual": "30c38e5e70e77fe84e375d842c9f30ac282428d14fbbda0e6c575d3e55964b5d",
+      "match": true
+    },
+    {
+      "run": "R-362",
+      "file": "tests/e2e/drive.spec.ts",
+      "expected": "af01ac785de6899376011fb4a1c4c1d50a8276390556dcc0192b1b310225e664",
+      "actual": "af01ac785de6899376011fb4a1c4c1d50a8276390556dcc0192b1b310225e664",
+      "match": true
+    }
+  ],
+  "tickets": [
+    {
+      "id": "T-147",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "server/hq/drive-filter.mjs",
+        "test/hq-drive-filter.test.mjs"
+      ]
+    },
+    {
+      "id": "T-148",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "server/hq/ui/app.js",
+        "server/hq/ui/lookups.js"
+      ]
+    },
+    {
+      "id": "T-149",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "README.md"
+      ]
+    },
+    {
+      "id": "T-150",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "scripts/check-drive.mjs",
+        "test/hq-drive-check.test.mjs"
+      ]
+    },
+    {
+      "id": "T-151",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "tests/e2e/drive.spec.ts"
+      ]
+    },
+    {
+      "id": "T-152",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "server/hq/drive-path.mjs",
+        "test/hq-drive-path.test.mjs"
+      ]
+    },
+    {
+      "id": "T-153",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "server/hq/drive.mjs",
+        "server/hq/api.mjs",
+        "server/hq/prompt.mjs",
+        "test/hq-drive.test.mjs",
+        "test/hq-drive-review.test.mjs"
+      ]
+    },
+    {
+      "id": "T-155",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "qa/t-78-drive-e2e/bao-cao.md",
+        "qa/t-78-drive-e2e/luot-b58c359c/01-settings-drive-unicode.png",
+        "qa/t-78-drive-e2e/luot-b58c359c/02-lookups-drive-status.png",
+        "qa/t-78-drive-e2e/luot-b58c359c/03-lookups-pending-files.png",
+        "qa/t-78-drive-e2e/luot-b58c359c/04-lookups-after-import.png",
+        "qa/t-78-drive-e2e/luot-b58c359c/05-tickets-phan-hoi-demo.png",
+        "qa/t-78-drive-e2e/luot-b58c359c/06-lookups-review-sent.png",
+        "qa/t-78-drive-e2e/luot-b58c359c/07-tickets-review-imported.png",
+        "qa/t-78-drive-e2e/luot-b58c359c/08-lookups-unicode-new-root.png"
+      ]
+    },
+    {
+      "id": "T-156",
+      "status": "todo",
+      "merged": false,
+      "files": []
+    },
+    {
+      "id": "T-157",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "server/hq/drive-projects.mjs",
+        "test/hq-drive-projects.test.mjs"
+      ]
+    },
+    {
+      "id": "T-158",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "server/hq/ui/app.js",
+        "server/hq/ui/lookups.js",
+        "README.md"
+      ]
+    },
+    {
+      "id": "T-160",
+      "status": "done",
+      "merged": true,
+      "files": [
+        "README.md"
+      ]
+    }
+  ],
+  "checkoutComparison": [
+    {
+      "file": "README.md",
+      "worktree": "30c38e5e70e77fe84e375d842c9f30ac282428d14fbbda0e6c575d3e55964b5d",
+      "checkout": "0e1f7bcba213c28dd4793d4f198b918f9a3671a6080e074e4ebb044768eda4ce",
+      "match": false
+    },
+    {
+      "file": "scripts/check-drive.mjs",
+      "worktree": "ed34f1289e0112a140225304b7f084c604675354a37ca7a864958042449e593f",
+      "checkout": "ed34f1289e0112a140225304b7f084c604675354a37ca7a864958042449e593f",
+      "match": true
+    },
+    {
+      "file": "server/hq/api.mjs",
+      "worktree": "937e3a94134d96eac5e20b253a254d3d13f8844e90f4f74caaf7d134940f040c",
+      "checkout": "8e209a36596a04bc3e3353b3a3da1bfe1ff68414359d5f70573527d626f96347",
+      "match": false
+    },
+    {
+      "file": "server/hq/drive-filter.mjs",
+      "worktree": "4b718966edd453cd34f919937b29a4e95c7219d8cc2b315c1bae5465e265d5d3",
+      "checkout": "4b718966edd453cd34f919937b29a4e95c7219d8cc2b315c1bae5465e265d5d3",
+      "match": true
+    },
+    {
+      "file": "server/hq/drive-path.mjs",
+      "worktree": "5d2e7e3b6303182e84ed97707585353c5448538b35622176f4381da1a4586f2c",
+      "checkout": "5d2e7e3b6303182e84ed97707585353c5448538b35622176f4381da1a4586f2c",
+      "match": true
+    },
+    {
+      "file": "server/hq/drive-projects.mjs",
+      "worktree": "a56776f3bf440cace0b42d7a6b972a6db5051c29da82990035fac2b0eaab31ad",
+      "checkout": "a56776f3bf440cace0b42d7a6b972a6db5051c29da82990035fac2b0eaab31ad",
+      "match": true
+    },
+    {
+      "file": "server/hq/drive.mjs",
+      "worktree": "8825202824c7f2ea927af995f170c756eaac403c029ee866ff0d287a5bf59c3a",
+      "checkout": "8825202824c7f2ea927af995f170c756eaac403c029ee866ff0d287a5bf59c3a",
+      "match": true
+    },
+    {
+      "file": "server/hq/prompt.mjs",
+      "worktree": "5752e7c90161930f628d15187e25eafff20fc4f57132a8e1fa795e641c001a78",
+      "checkout": "5752e7c90161930f628d15187e25eafff20fc4f57132a8e1fa795e641c001a78",
+      "match": true
+    },
+    {
+      "file": "server/hq/ui/app.js",
+      "worktree": "f5e164e1f1da1ca2a7093648ce91aa96d0b219b500b775838005f5e92bfc8dfd",
+      "checkout": "f5e164e1f1da1ca2a7093648ce91aa96d0b219b500b775838005f5e92bfc8dfd",
+      "match": true
+    },
+    {
+      "file": "server/hq/ui/lookups.js",
+      "worktree": "53a83f28e12472ff5d470cc865a625e5c75279e66d1b1d3f7ab8f97cf171ef20",
+      "checkout": "53a83f28e12472ff5d470cc865a625e5c75279e66d1b1d3f7ab8f97cf171ef20",
+      "match": true
+    },
+    {
+      "file": "test/hq-drive-check.test.mjs",
+      "worktree": "f87681e129151bd8eb0b367008c67475d8732da8d65e2fad8f7ab1d81c698138",
+      "checkout": "f87681e129151bd8eb0b367008c67475d8732da8d65e2fad8f7ab1d81c698138",
+      "match": true
+    },
+    {
+      "file": "test/hq-drive-filter.test.mjs",
+      "worktree": "7f27bfc618d1243bf0cab63c0a9c0e700a63cc82c60bafb5c312b6d3663e2dbb",
+      "checkout": "7f27bfc618d1243bf0cab63c0a9c0e700a63cc82c60bafb5c312b6d3663e2dbb",
+      "match": true
+    },
+    {
+      "file": "test/hq-drive-path.test.mjs",
+      "worktree": "cf632fa3c44e86bb63b83706588df567fe17a233c789a8dc375b66135bd41991",
+      "checkout": "cf632fa3c44e86bb63b83706588df567fe17a233c789a8dc375b66135bd41991",
+      "match": true
+    },
+    {
+      "file": "test/hq-drive-projects.test.mjs",
+      "worktree": "029da2d1e83ea8a44cb9ca64f85e8815e645b9121e726e78a81d6fcb433fd581",
+      "checkout": "029da2d1e83ea8a44cb9ca64f85e8815e645b9121e726e78a81d6fcb433fd581",
+      "match": true
+    },
+    {
+      "file": "test/hq-drive-review.test.mjs",
+      "worktree": "1cdded310709c58afe6a25fb40747dba3ae31f0d955ca0a4518d31b56445c460",
+      "checkout": "1cdded310709c58afe6a25fb40747dba3ae31f0d955ca0a4518d31b56445c460",
+      "match": true
+    },
+    {
+      "file": "test/hq-drive.test.mjs",
+      "worktree": "8d66adc396d116bf6837b12886008e984529ad2dd3957907dcc3edf347cb0f65",
+      "checkout": "8d66adc396d116bf6837b12886008e984529ad2dd3957907dcc3edf347cb0f65",
+      "match": true
+    },
+    {
+      "file": "tests/e2e/drive.config.ts",
+      "worktree": "6f803aacd33c7b71580f1c90e13a0ae2bc34fcb0346cc3d5d19ee67f32c5f55d",
+      "checkout": "6f803aacd33c7b71580f1c90e13a0ae2bc34fcb0346cc3d5d19ee67f32c5f55d",
+      "match": true
+    },
+    {
+      "file": "tests/e2e/drive.spec.ts",
+      "worktree": "af01ac785de6899376011fb4a1c4c1d50a8276390556dcc0192b1b310225e664",
+      "checkout": "af01ac785de6899376011fb4a1c4c1d50a8276390556dcc0192b1b310225e664",
+      "match": true
+    }
+  ]
+}

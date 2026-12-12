@@ -1,0 +1,16 @@
+{
+  "queued": true,
+  "id": "65191d6f-a890-40bb-bc6a-a3b761b1e696",
+  "ticket": "T-155",
+  "shard": "1/1",
+  "spec": "tests/e2e/drive.spec.ts",
+  "srcHash": "6b157a00eae308894e3c668a7974c5feab8e34f3f7c3b4953b6cd4fd92af2605",
+  "sourceHash": "6b157a00eae308894e3c668a7974c5feab8e34f3f7c3b4953b6cd4fd92af2605",
+  "state": "passed",
+  "outputDir": "<hq>/verify/t-155/4f3db3a72c674b1e/shard-1-of-1-65191d6f-a890-40bb-bc6a-a3b761b1e696",
+  "distDir": ".next-verify-t-155-6b157a00eae308894e3c668a7974c5feab8e34f3f7c3b4953b6cd4fd92af2605",
+  "report": "<hq>/verify/t-155/4f3db3a72c674b1e/shard-1-of-1-65191d6f-a890-40bb-bc6a-a3b761b1e696/summary.json",
+  "error": "",
+  "log": "<hq>/verify/t-155/4f3db3a72c674b1e/shard-1-of-1-65191d6f-a890-40bb-bc6a-a3b761b1e696/run.log",
+  "finishedAt": "2026-12-12T16:06:07.350Z"
+}

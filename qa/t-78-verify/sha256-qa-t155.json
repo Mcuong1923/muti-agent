@@ -1,0 +1,56 @@
+[
+  {
+    "file": "qa/t-78-drive-e2e/luot-b58c359c/01-settings-drive-unicode.png",
+    "expected": "0e370bf275893633d1dc364033bad6b18f277a4b635a3721e8471057c1062d98",
+    "actual": "0e370bf275893633d1dc364033bad6b18f277a4b635a3721e8471057c1062d98",
+    "match": true
+  },
+  {
+    "file": "qa/t-78-drive-e2e/luot-b58c359c/02-lookups-drive-status.png",
+    "expected": "f57e60fa01e47554d2517f41a2a2cd547f274dbda23ef4949635fd9b5750a06e",
+    "actual": "f57e60fa01e47554d2517f41a2a2cd547f274dbda23ef4949635fd9b5750a06e",
+    "match": true
+  },
+  {
+    "file": "qa/t-78-drive-e2e/luot-b58c359c/03-lookups-pending-files.png",
+    "expected": "66a99e05a02283e5d35fc8d0b1c9932f7379546b14f4cb3248deac81eaede8a4",
+    "actual": "66a99e05a02283e5d35fc8d0b1c9932f7379546b14f4cb3248deac81eaede8a4",
+    "match": true
+  },
+  {
+    "file": "qa/t-78-drive-e2e/luot-b58c359c/04-lookups-after-import.png",
+    "expected": "57f2e263ec1f15d4800c680880e87b81f46c68a3ae2c5b9d4e42681d254e173d",
+    "actual": "57f2e263ec1f15d4800c680880e87b81f46c68a3ae2c5b9d4e42681d254e173d",
+    "match": true
+  },
+  {
+    "file": "qa/t-78-drive-e2e/luot-b58c359c/05-tickets-phan-hoi-demo.png",
+    "expected": "1f9ed738aa9be34fca9cbfa4ddf50314747ba7355e3920b848fcdbc608d6e425",
+    "actual": "1f9ed738aa9be34fca9cbfa4ddf50314747ba7355e3920b848fcdbc608d6e425",
+    "match": true
+  },
+  {
+    "file": "qa/t-78-drive-e2e/luot-b58c359c/06-lookups-review-sent.png",
+    "expected": "36fdc14e5077fdf116201d4e6e30e1a914176fc5ab17a57c66672bbecdc670a4",
+    "actual": "36fdc14e5077fdf116201d4e6e30e1a914176fc5ab17a57c66672bbecdc670a4",
+    "match": true
+  },
+  {
+    "file": "qa/t-78-drive-e2e/luot-b58c359c/07-tickets-review-imported.png",
+    "expected": "13c237f659ab627e23545f384a93f40c205d8dd5e3dabcd3106fa00feb6be276",
+    "actual": "13c237f659ab627e23545f384a93f40c205d8dd5e3dabcd3106fa00feb6be276",
+    "match": true
+  },
+  {
+    "file": "qa/t-78-drive-e2e/luot-b58c359c/08-lookups-unicode-new-root.png",
+    "expected": "69516f822388d87fd6ec743285bd5a75eedd5b689bd0dc6d0966235208a24747",
+    "actual": "69516f822388d87fd6ec743285bd5a75eedd5b689bd0dc6d0966235208a24747",
+    "match": true
+  },
+  {
+    "file": "qa/t-78-drive-e2e/bao-cao.md",
+    "expected": "1ddb3e6c1e2ff436578ba35379c19da67252f31e8e646ec87b8c3b747aca3e79",
+    "actual": "1ddb3e6c1e2ff436578ba35379c19da67252f31e8e646ec87b8c3b747aca3e79",
+    "match": true
+  }
+]

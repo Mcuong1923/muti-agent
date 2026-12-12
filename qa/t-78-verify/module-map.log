@@ -1,0 +1,3 @@
+Lệnh: node scripts/module-map.mjs --check
+Exit: 0
+Module map is up to date.
