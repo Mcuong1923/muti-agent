@@ -59,6 +59,9 @@ Quick pointers:
    can be switched off with `OFFICE_TRANSLATE=0`). Secrets shown in the UI go through `redact()`.
 5. Add or update a test when you change behaviour: unit tests in `tests/unit/`, browser tests in `tests/e2e/`.
 6. Run `npm run lint && npm run typecheck && npm test` before pushing.
+7. Trước khi chạy `hq done`, kiểm tra module map bằng `node scripts/module-map.mjs --check`.
+   Nếu bảng lỗi thời, chạy `node scripts/module-map.mjs`, rà soát thay đổi trong `docs/ARCHITECTURE.md`, rồi chạy lại
+   `node scripts/module-map.mjs --check` đến khi qua.
 
 ## Languages
 
