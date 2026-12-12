@@ -20,6 +20,8 @@ export default defineConfig({
   outputDir: OUT,
   timeout: 90_000,
   retries: process.env.CI ? 1 : 0,
+  // Các test trong cùng spec dùng chung beforeAll/OUT/cổng; chỉ song song giữa file và shard.
+  fullyParallel: false,
   // Mỗi worker vẽ cả văn phòng; giới hạn theo CPU, vẫn chừa tài nguyên cho server và shard khác.
   workers: Math.max(1, Math.min(4, Math.floor((os.availableParallelism?.() || os.cpus().length) / 2))),
   expect: { timeout: 30_000 },      // the office takes a few seconds to build on a busy machine or a CI runner

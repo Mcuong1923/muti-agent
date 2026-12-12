@@ -89,6 +89,21 @@ export function createShardQueue({ run = runCommand, sourceHash = fingerprint, p
   const waiting = [], jobs = new Map(), builds = new Map(), ports = new Set();
   let active = 0;
   const keyOf = (cwd, ticket) => path.resolve(cwd) + '\0' + ticket;
+  const publicJob = (job) => ({ queued: true, id: job.id, ticket: job.ticket, shard: job.shard, spec: job.spec, sourceHash: job.hash, state: job.state, outputDir: job.outputDir, distDir: job.distDir, report: job.report });
+  function invalidate(job, currentHash) {
+    if (job.hash === currentHash || job.state === 'stale') return false;
+    job.state = 'stale';
+    job.error = 'Nguồn đã đổi; cần chạy lại shard trên bản nguồn hiện hành';
+    return true;
+  }
+  async function report(job) {
+    try {
+      fs.writeFileSync(job.report, JSON.stringify({ ...publicJob(job), error: job.error || '', log: job.log, finishedAt: job.finishedAt }, null, 2));
+    } catch (err) { job.state = 'failed'; job.error = `Không ghi được báo cáo shard: ${err.code || 'lỗi I/O'}`; }
+    const label = job.state === 'passed' ? 'ĐẠT' : job.state === 'stale' ? 'CẦN CHẠY LẠI' : 'LỖI';
+    const text = `${job.ticket} E2E ${job.spec ? job.spec + ' ' : ''}shard ${job.shard}: ${label}${job.error ? ` — ${job.error}` : ''}. Báo cáo: ${job.report}; log: ${job.log}`;
+    try { await job.onReport?.(text); } catch { /* lỗi nơi nhận không làm mất hoàn tất/khóa worktree */ }
+  }
   async function build(job, env) {
     const key = keyOf(job.cwd, job.ticket);
     let entry = builds.get(key);
@@ -116,11 +131,13 @@ export function createShardQueue({ run = runCommand, sourceHash = fingerprint, p
     let chosenPort;
     try {
       job.state = 'running';
+      if (invalidate(job, sourceHash(job.cwd))) return;
       const env = { ...baseEnv, OFFICE_DIST_DIR: job.distDir, E2E_OUT: path.join(job.outputDir, 'results'),
         PLAYWRIGHT_HTML_OUTPUT_DIR: path.join(job.outputDir, 'html'), PLAYWRIGHT_BLOB_OUTPUT_DIR: path.join(job.outputDir, 'blob'),
         PLAYWRIGHT_HTML_OPEN: 'never', PLAYWRIGHT_JSON_OUTPUT_NAME: path.join(job.outputDir, 'report.json') };
       delete env.TURBOPACK;
       await build(job, env);
+      if (invalidate(job, sourceHash(job.cwd))) return;
       const getPort = port || (await import('./verify.mjs')).freePort;
       for (let attempt = 0; attempt < 64; attempt++) {
         const candidate = await getPort();
@@ -129,23 +146,20 @@ export function createShardQueue({ run = runCommand, sourceHash = fingerprint, p
       }
       if (!chosenPort) throw new Error('Không còn nhóm cổng shard trống');
       env.E2E_PORT = String(chosenPort);
-      await run('npm', ['run', 'test:e2e', '--', ...(job.spec ? [job.spec] : []), `--shard=${job.shard}`, '--fully-parallel', '--reporter=list,blob,html'],
+      await run('npm', ['run', 'test:e2e', '--', ...(job.spec ? [job.spec] : []), `--shard=${job.shard}`, '--reporter=list,blob,html'],
         { cwd: job.cwd, env, log: job.log, timeoutMs });
       job.state = 'passed';
+      invalidate(job, sourceHash(job.cwd));
     } catch (err) {
       job.state = 'failed';
       job.error = String(err.message).slice(0, 500);
     } finally {
       if (chosenPort) ports.delete(chosenPort);
-      try {
-        fs.writeFileSync(job.report, JSON.stringify({ ...publicJob(job), error: job.error || '', log: job.log, finishedAt: new Date().toISOString() }, null, 2));
-      } catch (err) { job.state = 'failed'; job.error = `Không ghi được báo cáo shard: ${err.code || 'lỗi I/O'}`; }
-      const text = `${job.ticket} E2E ${job.spec ? job.spec + ' ' : ''}shard ${job.shard}: ${job.state === 'passed' ? 'ĐẠT' : 'LỖI'}${job.error ? ` — ${job.error}` : ''}. Báo cáo: ${job.report}; log: ${job.log}`;
-      try { await job.onReport?.(text); } catch { /* lỗi nơi nhận không làm mất hoàn tất/khóa worktree */ }
+      job.finishedAt = new Date().toISOString();
+      await report(job);
       job.resolve({ ...publicJob(job), error: job.error || '' });
     }
   }
-  const publicJob = (job) => ({ queued: true, id: job.id, ticket: job.ticket, shard: job.shard, spec: job.spec, state: job.state, outputDir: job.outputDir, distDir: job.distDir, report: job.report });
   function pump() {
     while (active < concurrency && waiting.length) {
       const job = waiting.shift();
@@ -185,7 +199,14 @@ export function createShardQueue({ run = runCommand, sourceHash = fingerprint, p
       while (relevant().some((j) => ['queued', 'running'].includes(j.state))) await Promise.all(relevant().map((j) => j.done));
       // Một shard được chạy lại sẽ thay kết quả cũ; lỗi lần trước không khóa vé mãi.
       const latest = new Map(relevant().map((j) => [keyOf(j.cwd, j.ticket) + '\0' + j.shard + '\0' + j.spec, j]));
-      return Promise.all([...latest.values()].map((j) => j.done));
+      // Trạng thái có thể đã kết thúc trong khi onReport còn chờ; giữ worktree tới khi báo cáo xong.
+      await Promise.all([...latest.values()].map((j) => j.done));
+      const hashes = new Map();
+      for (const job of latest.values()) {
+        if (!hashes.has(job.cwd)) hashes.set(job.cwd, sourceHash(job.cwd));
+        if (invalidate(job, hashes.get(job.cwd))) await report(job);
+      }
+      return [...latest.values()].map((j) => ({ ...publicJob(j), error: j.error || '' }));
     },
   };
 }

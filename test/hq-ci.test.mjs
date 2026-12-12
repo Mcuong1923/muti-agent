@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createCI, allowedCIRef, scanCIDiff } from '../server/hq/ci.mjs';
 
 const head = 'a'.repeat(40), base = 'b'.repeat(40);
+const pemMarker = (type = '') => ['-----BEGIN', type, 'PRIVATE KEY-----'].filter(Boolean).join(' ');
 async function until(check) {
   for (let i = 0; i < 300; i++) { if (check()) return; await delay(5); }
   assert.fail('Quá hạn đợi CI giả');
@@ -53,7 +55,7 @@ test('workflow nhận nhánh CI, giữ ba OS và Node 20/22/24 cùng HQ minimum'
 });
 test('CI scanner bắt đường dẫn cấm và các dạng bí mật, không trả giá trị bí mật', () => {
   for (const file of ['data/db.json', '.env', 'config/.env.local', 'DATA/a', 'x\\data\\db']) assert.match(scanCIDiff([file], ''), /đường dẫn/);
-  for (const value of ['AIza' + 'x'.repeat(35), 'sk-' + 'x'.repeat(24), ...['o', 'p', 's', 'u'].map((x) => 'gh' + x + '_' + 'x'.repeat(30)), 'AKIA' + 'A'.repeat(16), '-----BEGIN RSA PRIVATE KEY-----']) {
+  for (const value of ['AIza' + 'x'.repeat(35), 'sk-' + 'x'.repeat(24), ...['o', 'p', 's', 'u'].map((x) => 'gh' + x + '_' + 'x'.repeat(30)), 'AKIA' + 'A'.repeat(16), pemMarker('RSA')]) {
     const result = scanCIDiff(['src/a.js'], '+' + value);
     assert.match(result, /bí mật/); assert.equal(result.includes(value), false);
   }
@@ -109,7 +111,7 @@ test('CI quét toàn lịch sử khi nhánh origin chưa tồn tại', async (t)
   assert.ok(f.calls.some((x) => x.args[0] === 'log' && x.args.includes(head) && !x.args.includes(`${base}..${head}`)));
 });
 test('CI đỏ tạo vé cho người gộp gần nhất, log lỗi được ẩn bí mật', async (t) => {
-  const f = fixture(t, { conclusion: 'failure', logs: 'error: sk-' + 'x'.repeat(32) + '\nerror: -----BEGIN PRIVATE KEY-----\nkey material\n-----END PRIVATE KEY-----' });
+  const f = fixture(t, { conclusion: 'failure', logs: 'error: sk-' + 'x'.repeat(32) + '\nerror: ' + pemMarker() + '\nkey material\n' + pemMarker().replace('BEGIN', 'END') });
   f.ci.merged(f.ticket);
   await until(() => f.created.length > 0);
   assert.equal(f.created[0].assignee, 'dev'); assert.equal(f.created[0].skill, 'ci');
@@ -132,3 +134,30 @@ test('CI kiểm tra lại setting trước push và bỏ ticket chưa merge', as
   await delay(35); assert.equal(f.calls.length, 0);
   f.ci.stop(); assert.deepEqual(f.ci.merged(f.ticket), { queued: false });
 });
+
+// Nguyên văn hai dòng fixture trước R-175, ghép marker lúc chạy để test mới tự quét được.
+const legacyFixture = [
+  "  for (const value of ['AIza' + 'x'.repeat(35), 'sk-' + 'x'.repeat(24), ...['o', 'p', 's', 'u'].map((x) => 'gh' + x + '_' + 'x'.repeat(30)), 'AKIA' + 'A'.repeat(16), '" + pemMarker('RSA') + "']) {",
+  "  const f = fixture(t, { conclusion: 'failure', logs: 'error: sk-' + 'x'.repeat(32) + '\\nerror: " + pemMarker() + "\\nkey material\\n" + pemMarker().replace('BEGIN', 'END') + "' });",
+].join('\n');
+for (const field of ['diff', 'history']) {
+  test(`CI chấp nhận test hiện hành và fixture PEM cũ trong ${field}`, async (t) => {
+    const source = fs.readFileSync(new URL('./hq-ci.test.mjs', import.meta.url), 'utf8');
+    const f = fixture(t, { [field]: [source, legacyFixture].map((s) => s.split('\n').map((l) => '+' + l).join('\n')).join('\n'), files: 'test/hq-ci.test.mjs\0', historyFiles: 'test/hq-ci.test.mjs\0' });
+    f.ci.merged(f.ticket);
+    await until(() => f.ci.status('p').state === 'success');
+    assert.equal(f.calls.filter((x) => x.args.includes('push')).length, 1);
+    assert.equal(f.alerts.length, 0);
+    assert.equal(scanCIDiff([], legacyFixture), '');
+  });
+  test(`CI vẫn chặn khóa thật trong test và commit trung gian ở ${field}`, async (t) => {
+    const key = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const f = fixture(t, { [field]: legacyFixture + '\n' + key, files: 'test/other.test.mjs\0', historyFiles: 'test/other.test.mjs\0' });
+    f.ci.merged(f.ticket);
+    await until(() => f.ci.status('p').state === 'blocked');
+    assert.equal(f.calls.some((x) => x.args.includes('push')), false);
+    assert.equal(f.alerts.length, 1);
+    assert.equal(JSON.stringify([f.alerts, f.notes]).includes(key), false);
+    assert.match(scanCIDiff([], legacyFixture.split('\n')[0] + ' sk-' + 'x'.repeat(32)), /bí mật/);
+  });
+}

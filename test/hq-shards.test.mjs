@@ -49,6 +49,9 @@ test('queue trả sớm, shard song song dùng chung một build, output/cổng 
   for (const key of ['E2E_OUT', 'PLAYWRIGHT_BLOB_OUTPUT_DIR', 'PLAYWRIGHT_HTML_OUTPUT_DIR', 'PLAYWRIGHT_JSON_OUTPUT_NAME']) assert.notEqual(e2e[0].env[key], e2e[1].env[key]);
   assert.equal(e2e[0].env.OFFICE_DIST_DIR, '.next-verify-t-3');
   assert.ok(e2e[0].args.includes('--shard=1/2'));
+  assert.ok(e2e.every((c) => !c.args.includes('--fully-parallel')));
+  const config = fs.readFileSync(new URL('../playwright.config.ts', import.meta.url), 'utf8');
+  assert.match(config, /fullyParallel: false/);
 });
 test('build được dùng lại qua hàng đợi mới, đổi nguồn buộc build lại', async (t) => {
   const f = fixture(t); f.add('1/1'); await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
@@ -66,12 +69,61 @@ test('build lỗi báo mọi shard, không chạy E2E, nhả chờ worktree', as
   assert.ok(result.every((r) => r.state === 'failed')); assert.equal(f.reports.length, 2);
   assert.equal(f.calls.filter((c) => c.args[1] === 'test:e2e').length, 0);
 });
+test('không ghép shard hai bản nguồn, báo cũ cần chạy lại và cập nhật report', async (t) => {
+  const f = fixture(t);
+  const a = f.add('1/2');
+  const [first] = await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  assert.equal(first.state, 'passed');
+  fs.writeFileSync(path.join(f.cwd, 'app.mjs'), 'export const a = 2;');
+  const b = f.add('2/2');
+  const results = await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  assert.deepEqual(results.map((r) => r.state), ['stale', 'passed']);
+  assert.notEqual(a.sourceHash, b.sourceHash);
+  assert.equal(results[0].sourceHash, a.sourceHash);
+  assert.match(results[0].error, /cần chạy lại/);
+  assert.equal(JSON.parse(fs.readFileSync(a.report, 'utf8')).state, 'stale');
+  assert.ok(f.reports.some((text) => text.includes('CẦN CHẠY LẠI')));
+  assert.equal(f.calls.filter((c) => c.args[1] === 'build').length, 2);
+  f.add('1/2');
+  const retry = await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  assert.equal(retry.length, 2);
+  assert.ok(retry.every((r) => r.state === 'passed' && r.sourceHash === b.sourceHash));
+  assert.equal(f.calls.filter((c) => c.args[1] === 'build').length, 2);
+});
+test('nguồn đổi sau shard cuối hoặc trong lúc E2E đều làm kết quả cũ mất hiệu lực', async (t) => {
+  const f = fixture(t, { run: async (_file, args, opts) => {
+    if (args[1] === 'test:e2e') fs.writeFileSync(path.join(opts.cwd, 'app.mjs'), 'export const a = 2;');
+  } });
+  f.add('1/1');
+  const [during] = await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
+  assert.equal(during.state, 'stale');
+  f.add('1/1');
+  assert.equal((await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' }))[0].state, 'passed');
+  fs.writeFileSync(path.join(f.cwd, 'app.mjs'), 'export const a = 3;');
+  assert.equal((await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' }))[0].state, 'stale');
+});
 test('shard lỗi và callback lỗi vẫn hoàn tất, queue tiếp tục', async (t) => {
   const f = fixture(t, { run: async (_file, args) => { if (args.includes('--shard=1/2')) throw new Error('test giả lỗi'); } });
   f.queue.queueShard({ cwd: f.cwd, ticket: 'T-3', shard: '1/2', onReport() { throw new Error('nơi nhận lỗi'); } });
   f.add('2/2');
   const results = await f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' });
   assert.deepEqual(results.map((r) => r.state), ['failed', 'passed']);
+});
+test('wait giữ worktree đến khi onReport hoàn tất kể cả shard đã đổi trạng thái passed', async (t) => {
+  const f = fixture(t);
+  let release, entered;
+  const started = new Promise((resolve) => { entered = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  f.queue.queueShard({ cwd: f.cwd, ticket: 'T-3', onReport: async () => { entered(); await gate; } });
+  await started;
+  let finished = false;
+  const results = f.queue.waitForShards({ cwd: f.cwd, ticket: 'T-3' }).then((r) => { finished = true; return r; });
+  try {
+    await delay(10);
+    assert.equal(finished, false);
+    assert.equal(fs.existsSync(f.cwd), true);
+  } finally { release(); }
+  assert.equal((await results)[0].state, 'passed');
 });
 test('không cho đổi nguồn khi worktree vẫn có shard chạy', async (t) => {
   let release;

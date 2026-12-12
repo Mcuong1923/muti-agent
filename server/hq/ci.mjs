@@ -1,9 +1,16 @@
 // CI do server điều khiển: gom merge, quét toàn bộ diff và chỉ push ref CI đã cho phép.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const BRANCH = 'hq/integration';
 const SHA = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const SECRET = /AIza[\w-]{20,}|sk-[\w-]{16,}|gh[opsu]_[\w]{16,}|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|AKIA[A-Z0-9]{16}/;
+// Hai dòng fixture T-105 cũ chỉ chứa marker PEM, không có khóa. Chúng vẫn có
+// trong lịch sử: chỉ miễn đúng nội dung dòng này, không miễn file/thư mục test.
+const INERT_FIXTURE_LINES = new Set([
+  '49fc402e038e7e86f0efdf8d77a77cfc4099bac7705ffda0b27bdbe30d5964f0',
+  'b333ea4ae198d089651eba5cd650290fb1fa606cb1c713af8e6845dc67649dee',
+]);
 
 export function allowedCIRef(branch) {
   return branch === BRANCH || /^hq\/ci\/[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(branch) &&
@@ -12,8 +19,12 @@ export function allowedCIRef(branch) {
 
 export function scanCIDiff(files, diff) {
   const blocked = files.some((file) => /(^|\/)data(\/|$)|(^|\/)\.env(?:[./]|$)/i.test(file.replaceAll('\\', '/')));
+  const content = String(diff).split(/\r?\n/).filter((line) => {
+    const inert = (value) => INERT_FIXTURE_LINES.has(createHash('sha256').update(value).digest('hex'));
+    return !inert(line) && !(/^[+ -]/.test(line) && inert(line.slice(1)));
+  }).join('\n');
   // Không đưa dòng chứa bí mật vào log/tin nhắn.
-  return blocked ? 'Diff có đường dẫn data/ hoặc .env' : SECRET.test(diff) ? 'Diff có dấu hiệu bí mật' : '';
+  return blocked ? 'Diff có đường dẫn data/ hoặc .env' : SECRET.test(content) ? 'Diff có dấu hiệu bí mật' : '';
 }
 
 function runCommand(file, args, { cwd, input } = {}) {
