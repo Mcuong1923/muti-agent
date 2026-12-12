@@ -64,7 +64,7 @@ function checkPaths(files, scope) {
     const parts = file.split('/');
     if (/[\\:\x00-\x1f\x7f]/u.test(file) || parts.some(part => !part || part === '.' || part === '..')) throw scanError();
     const names = parts.map(part => part.normalize('NFKC').toLowerCase().replace(/[. ]+$/, ''));
-    if (names.some(part => protectedPart.test(part)) ||
+    if (names.some(part => protectedPart.test(part) || part.endsWith('.pem')) ||
         names[0] === 'tests' && names[1] === 'e2e' && names[2]?.endsWith('-tmp')) {
       throw new CommitGuardError('Commit tự động bị chặn vì có đường dẫn dữ liệu riêng, tệp tạm hoặc tệp thông tin đăng nhập.');
     }
@@ -75,13 +75,17 @@ function checkPaths(files, scope) {
   }
 }
 
-export function guardCommitStatus(out, scope) {
-  const files = records(out).map(record => {
+export function commitStatusRecords(out) {
+  return records(out).map(record => {
     if (!/^(?:\?\?|[ MTADU]{2}) /.test(record) || record.startsWith('   ')) throw scanError();
-    return record.slice(3);
+    return { status: record.slice(0, 2), file: record.slice(3) };
   });
-  checkPaths(files, scope);
-  return files.length > 0;
+}
+
+export function guardCommitStatus(out, scope) {
+  const entries = commitStatusRecords(out);
+  checkPaths(entries.map(entry => entry.file), scope);
+  return entries.length > 0;
 }
 
 function containsCredential(blob) {
@@ -92,6 +96,12 @@ function containsCredential(blob) {
     return matchesCredential(new TextDecoder('utf-16be').decode(blob));
   }
   return false;
+}
+
+// Mục tạm chỉ được xóa khi mọi đường dẫn và nội dung đều qua kiểm tra bảo vệ.
+export function safeTemporaryFile(file, blob) {
+  try { checkPaths([file], []); } catch { return false; }
+  return !containsCredential(blob);
 }
 
 export async function guardStagedCommit(dir, { scope, runGit }) {
