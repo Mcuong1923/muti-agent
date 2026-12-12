@@ -90,6 +90,93 @@ test('pool chọn ghế rảnh đúng kỹ năng, theo quyền và loại CLI c�
   await waitForFixture(() => lead.status === 'done');
 });
 
+test('pool chia vé giao hàng loạt cho ghế rảnh, bỏ qua vé còn chờ phụ thuộc', async t => {
+  const { store, addAgent, create, release, live, go } = fixture(t);
+  for (const id of ['ui-pinned', 'ui-first', 'ui-second']) addAgent(id, 'codex', 'frontend');
+  store.db.settings.maxConcurrent = 3;
+  const pinned = create({ assignee: 'ui-pinned', skill: 'ui', scope: ['pinned.js'] });
+  const blocked = create({ assignee: 'ui-first', dependsOn: [pinned.id], scope: ['later.js'] });
+  const first = create({ skill: 'ui', scope: ['a.js'] });
+  const second = create({ skill: 'ui', scope: ['b.js'] });
+  assert.deepEqual([first.assignee, second.assignee], ['ui-first', 'ui-second']);
+  go();
+  const burst = [pinned, first, second];
+  const turns = await Promise.all(burst.map(live));
+  assert.deepEqual(turns.map(turn => turn.agent.id), ['ui-pinned', 'ui-first', 'ui-second']);
+  assert.equal(blocked.status, 'todo');
+  for (const ticket of [...burst, blocked]) release(ticket);
+  await waitForFixture(() => blocked.status === 'done');
+});
+
+for (const priority of [0, 1]) {
+  test(`Peer tranh ghế với việc ưu tiên ${priority} khi peer có ưu tiên 0`, async t => {
+    const { store, engine, create, release, go, moveClock } = fixture(t, { worktree: true, requireReview: false });
+    store.db.settings.maxConcurrent = 1;
+    const work = create({ assignee: 'antigravity', priority });
+    moveClock(1);
+    const review = create({ assignee: 'codex', priority: 0 });
+    Object.assign(review, { status: 'review', peerReview: true });
+    go();
+    const order = priority === 0 ? [review, work] : [work, review];
+    for (const ticket of order) {
+      const turn = await waitForFixture(() => [...engine.live.values()][0]);
+      assert.equal(turn.ticket.id, ticket.id);
+      assert.equal(turn.agent.id, 'antigravity');
+      assert.equal(turn.run.mode, ticket === review ? 'review' : 'work');
+      if (ticket === review) await engine.agentOp(turn.run.pass, 'review', { verdict: 'approve' });
+      release(ticket);
+      await turn.done;
+    }
+    assert.equal(store.db.runs.length, 2);
+  });
+}
+
+test('Kick khi đang nạp gate giữ thứ tự ghế peer và vẫn nhận việc ưu tiên cao hơn', async t => {
+  let finishLoading;
+  const gate = { then(resolve) { finishLoading = () => resolve({ pickPeer: candidates => candidates[0] }); } };
+  const { create, release, live, go, engine } = fixture(t, { worktree: true, requireReview: false, workflow: { gate } });
+  const review = create({ assignee: 'codex' });
+  Object.assign(review, { status: 'review', peerReview: true });
+  const work = create({ assignee: 'antigravity' });
+  go();
+  await waitForFixture(() => finishLoading);
+  const urgent = create({ assignee: 'codex', priority: 1 });
+  const urgentTurn = await live(urgent);
+  assert.equal(work.lock, null);
+  finishLoading();
+  const peer = await live(review);
+  assert.equal(peer.agent.id, 'antigravity');
+  await engine.agentOp(peer.run.pass, 'review', { verdict: 'approve' });
+  release(review);
+  release(urgent);
+  await Promise.all([peer.done, urgentTurn.done]);
+  const next = await live(work);
+  release(work);
+  await next.done;
+});
+
+test('Peer đang chờ người rảnh vẫn nhường ghế trống cho công việc khác', async t => {
+  const { store, engine, create, release, live, go } = fixture(t, { worktree: true, requireReview: false });
+  const busy = create({ assignee: 'antigravity' });
+  go();
+  const busyTurn = await live(busy);
+  const review = create({ assignee: 'codex' });
+  Object.assign(review, { status: 'review', peerReview: true });
+  const work = create({ assignee: 'codex' });
+  const workTurn = await live(work);
+  assert.equal(review.lock, null);
+  assert.equal(review.commanderReviewRequested, undefined);
+  assert.equal(store.db.runs.length, 2);
+  release(busy);
+  await busyTurn.done;
+  const peer = await live(review);
+  assert.equal(peer.agent.id, 'antigravity');
+  await engine.agentOp(peer.run.pass, 'review', { verdict: 'approve' });
+  release(review);
+  release(work);
+  await Promise.all([peer.done, workTurn.done]);
+});
+
 test('pool chuyển todo đã chờ đủ 5 phút khi người nhận ban đầu còn bận', async t => {
   const { store, addAgent, create, release, live, go, moveClock } = fixture(t);
   addAgent('other-dev', 'agy', 'backend');
