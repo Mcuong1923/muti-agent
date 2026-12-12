@@ -1,5 +1,5 @@
-$ErrorActionPreference = 'Stop'
-Set-Location $PSScriptRoot
+﻿$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
 if ($args.Count -gt 0) {
   Write-Error 'Dùng .\start.ps1 không có tham số. Dừng phiên cũ thủ công trước khi khởi động lại.'
   exit 1

@@ -1,5 +1,5 @@
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export function configureStart(mode, env = process.env) {
   if (mode !== 'dev' && mode !== 'start') throw new Error('Dùng: node bin/start.mjs dev|start');
@@ -9,7 +9,13 @@ export function configureStart(mode, env = process.env) {
   return mode === 'dev' ? ['--dev'] : [];
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+function isEntryPoint() {
+  if (!process.argv[1]) return false;
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+}
+
+if (isEntryPoint()) {
   try {
     const args = configureStart(process.argv[2]);
     process.argv = [process.execPath, fileURLToPath(new URL('../server/index.mjs', import.meta.url)), ...args];

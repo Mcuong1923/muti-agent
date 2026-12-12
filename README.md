@@ -133,7 +133,7 @@ Kiểm tra giao diện, cách hiển thị việc con và cập nhật dữ li�
 node --test test/hq-ui.test.mjs test/hypexus-roles.test.mjs
 ```
 
-Kiểm tra các tệp test HQ (bao gồm luồng điều phối đầy đủ trên cổng 4399).
+Kiểm tra các tệp test HQ (bao gồm luồng điều phối đầy đủ trên cổng động).
 
 ```bash
 npm run hq:test
