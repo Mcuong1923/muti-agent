@@ -107,7 +107,8 @@ test('làn direct giữ scope từ starting tới khi nhóm thoát, reader chạ
     emit({ event: 'result', result: { status: 'SUCCESS', response: 'Đã kiểm tra' } });
   `);
   let nextAfterCancel, orphanPid, orphanStateAtStart;
-  const { engine, store } = createHq({ dataDir: dir, port: 0, isLoopback: () => true, emitHook(event) {
+  // Mô phỏng lượt im lặng, không phụ thuộc mức CPU lúc fixture khởi động trên CI.
+  const { engine, store } = createHq({ dataDir: dir, port: 0, isLoopback: () => true, watchdog: { cpu: async () => 0 }, emitHook(event) {
     if (event.hook_event_name !== 'SessionStart' || !nextAfterCancel || !event.hq_name.endsWith(' · ' + nextAfterCancel.id)) return;
     try {
       process.kill(orphanPid, 0);
