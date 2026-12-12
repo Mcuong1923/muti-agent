@@ -5,9 +5,9 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isolateHqTests } from './fake-agent.mjs';
+import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
-isolateHqTests();
+isolateHqFixtures();
 
 test('done qua CLI lưu manifest đúng lượt và đúng dự án, giữ CLI cũ', { timeout: 20000 }, async () => {
   const { createHq } = await import('../server/hq/api.mjs');
@@ -16,14 +16,12 @@ test('done qua CLI lưu manifest đúng lượt và đúng dự án, giữ CLI c
   const hq = createHq({ dataDir: path.resolve('data'), port: server.address().port, isLoopback: () => true });
   const { store, engine } = hq;
   const manifest = { files: ['src/a.js'], hooks: ['render'], impact: 'Trang chính', path: 'qa.txt', sha256: createHash('sha256').update('smoke OK').digest('hex') };
-  const agentBin = path.resolve('agent');
-  fs.writeFileSync(agentBin, `#!/bin/sh
-set -eu
-cat >/dev/null
-touch ready
-while [ ! -f release ]; do sleep .05; done
-hq done 'Đã kiểm tra' --evidence '${JSON.stringify(manifest)}'
-`, { mode: 0o700 });
+  const agentBin = writeAgent('.', 'agent', `
+    await readPrompt();
+    fs.writeFileSync('ready', '');
+    await waitForFile('release');
+    hq('done', 'Đã kiểm tra', '--evidence', ${JSON.stringify(JSON.stringify(manifest))});
+  `);
   const waitFor = async condition => {
     for (let i = 0; i < 250 && !condition(); i++) await delay(20);
     assert.ok(condition());
