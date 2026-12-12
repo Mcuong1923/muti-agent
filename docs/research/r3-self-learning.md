@@ -35,7 +35,7 @@ So sánh cửa sổ trượt **50 lượt sau** với baseline **50 lượt trư
 ### 2. Reflexion (`noahshinn/reflexion`) — Rút câu phản tư ngắn ngay khi vé bị trả lại
 - **Tên & Link**: Reflexion ([github.com/noahshinn/reflexion](https://github.com/noahshinn/reflexion))
 - **License**: MIT · **Số sao & cập nhật**: ~3,5k sao, cập nhật 01/2025.
-- **Đúng phần cần lấy**: Mẫu cấu trúc phản tư ngắn khi test/gate thất bại trong `programming_runs/generators/` (ý tưởng ép tóm tắt *Nguyên nhân gốc → Quy tắc tránh lặp lại 1 dòng* từ stderr của test/lint và nhận xét reject, giới hạn 1–2 mục nhớ ngắn hạn).
+- **Đúng phần cần lấy**: Mẫu cấu trúc phản tư ngắn khi test/gate thất bại trong `programming_runs/generators/py_generate.py` (ý tưởng ép tóm tắt *Nguyên nhân gốc → Quy tắc tránh lặp lại 1 dòng* từ stderr của test/lint và nhận xét reject, giới hạn 1–2 mục nhớ ngắn hạn).
 - **Phần KHÔNG lấy**: Toàn bộ mã Python, môi trường HotPotQA/AlfWorld/WebShop, vòng lặp tự sinh test nội bộ tốn nhiều lượt LLM.
 - **Cách gắn vào Hypexus**:
   - `server/hq/engine.mjs` & `server/hq/gate.mjs`: khi vé bị trả lại (`rejects` tăng từ 0 → 1), đính trường `reflection` (≤160 ký tự) rút từ dòng lỗi đầu tiên của `gate` (eslint/node --test/scope) + lý do `hq review reject`.
@@ -46,7 +46,7 @@ So sánh cửa sổ trượt **50 lượt sau** với baseline **50 lượt trư
 
 ### 3. Anthropic `skill-creator` (`anthropics/skills`) — Khuôn thẻ kỹ năng siêu gọn từ vé làm tốt
 - **Tên & Link**: `skills/skill-creator` trong Anthropic Skills ([github.com/anthropics/skills/tree/main/skills/skill-creator](https://github.com/anthropics/skills/tree/main/skills/skill-creator))
-- **License**: Apache-2.0 (`skills/skill-creator/LICENSE.txt`) · **Số sao & cập nhật**: ~203k sao toàn repo, cập nhật liên tục 2026.
+- **License**: Apache-2.0 (`skills/skill-creator/LICENSE.txt`) · **Số sao & cập nhật**: ~205k sao toàn repo, cập nhật liên tục 2026.
 - **Đúng phần cần lấy**: Quy ước frontmatter kích hoạt chính xác (`name`, `description` nêu rõ điều kiện nạp/không nạp) và nguyên tắc progressive disclosure trong `skills/skill-creator/SKILL.md` để đóng gói vé đạt chuẩn (`rejects === 0`, token <70% ngân sách cỡ, lặp ≥3 vé cùng mẫu `scope`) thành tệp `.md` ≤25 dòng trong `docs/skills/<skill>-<slug>.md`.
 - **Phần KHÔNG lấy**: Các thư mục skill khác trong repo (đặc biệt nhóm `document-skills` docx/pdf/pptx có license riêng), các script benchmark Python nặng tiêu tốn hàng trăm nghìn token eval.
 - **Cách gắn vào Hypexus**:
