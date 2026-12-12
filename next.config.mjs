@@ -33,7 +33,7 @@ const nextConfig = {
 
 export default function config(phase) {
   const dist = nextConfig.distDir;
-  if (!/^\.next-verify-t-\d+$/.test(dist || '')) return nextConfig;
+  if (!/^\.next-verify-t-\d+(?:-[a-f0-9]{64})?$/.test(dist || '')) return nextConfig;
 
   // Next thêm kiểu của mỗi dist vào tsconfig. Dùng bản sao để cấu hình sinh ra không lọt vào nhánh ticket.
   const tsconfigPath = dist + '.tsconfig.json';
