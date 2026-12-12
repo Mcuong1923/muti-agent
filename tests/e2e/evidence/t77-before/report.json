@@ -53,26 +53,27 @@
             "idx": 0,
             "key": "claude",
             "text": "ClaudeTuần 45%",
-            "selected": "true"
+            "selected": "false"
           },
           {
             "idx": 1,
             "key": "codex",
-            "text": "CodexTuần 5%",
+            "text": "CodexTuần 6%",
             "selected": "false"
           },
           {
             "idx": 2,
             "key": "ag",
             "text": "AntigravityClaude 0%",
-            "selected": "false"
+            "selected": "true"
           }
         ],
         "panes": {
-          "claude": "Hạn mức gói vừa cập nhật Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% <redacted-account> Pro Đang dùng 5 giờ 34% đặt lại lúc 18:50 Tuần 45% đặt lại T6 18/12 00:00 Thêm tài khoản Claude Cái gì đang ăn gói? › Số liệu Anthropic báo cho từng tài khoản: hạn mức 5 giờ, theo tuần, và tuần riêng của một model (chỉ hiện khi đã dùng tới). Rê chuột vào một tài khoản để đổi tên, bấm Dùng, hoặc kéo ⠿ để xếp thứ tự đổi.",
-          "codex": "Hạn mức gói Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% 1 tài khoản · đang đăng nhập <redacted-account> <redacted-account> Pro Đang dùng Tuần 5% đặt lại T7 19/12 11:01 Thêm tài khoản Codex",
-          "ag": "Hạn mức gói Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% 1 tài khoản · model đang chọn: Claude Sonnet 5.5 <redacted-account> Google AI Pro Đang dùng Claude Sonnet 5.5 0% đặt lại lúc 10:04 Claude Opus 5.5 0% đặt lại lúc 10:04 Quota theo số Antigravity IDE lưu lại: tài khoản không dùng thì hiện lần đọc gần nhất. Thêm tài khoản Antigravity"
-        }
+          "claude": "Hạn mức gói 1 phút trước Claude Tuần 45% Codex Tuần 6% Antigravity Claude 0% <redacted-account> Pro Đang dùng 5 giờ 37% đặt lại lúc 18:50 Tuần 45% đặt lại T6 18/12 00:00 Thêm tài khoản Claude Cái gì đang ăn gói? › Số liệu Anthropic báo cho từng tài khoản: hạn mức 5 giờ, theo tuần, và tuần riêng của một model (chỉ hiện khi đã dùng tới). Rê chuột vào một tài khoản để đổi tên, bấm Dùng, hoặc kéo ⠿ để xếp thứ tự đổi.",
+          "codex": "Hạn mức gói Claude Tuần 45% Codex Tuần 6% Antigravity Claude 0% 1 tài khoản · đang đăng nhập <redacted-account> <redacted-account> Pro Đang dùng Tuần 6% đặt lại T7 19/12 11:01 Thêm tài khoản Codex",
+          "ag": "Hạn mức gói Claude Tuần 45% Codex Tuần 6% Antigravity Claude 0% 1 tài khoản · model đang chọn: Claude Sonnet 5.5 <redacted-account> Google AI Pro Đang dùng Claude Sonnet 5.5 0% đặt lại lúc 10:04 Claude Opus 5.5 0% đặt lại lúc 10:04 Quota theo số Antigravity IDE lưu lại: tài khoản không dùng thì hiện lần đọc gần nhất. Thêm tài khoản Antigravity"
+        },
+        "supplementalCapturedAt": "2026-12-12T08:38:17.042Z"
       },
       "chatInfo": {
         "opened": true,
@@ -179,7 +180,7 @@
           {
             "idx": 1,
             "key": "codex",
-            "text": "CodexWeek 5%",
+            "text": "CodexWeek 6%",
             "selected": "false"
           },
           {
@@ -190,10 +191,11 @@
           }
         ],
         "panes": {
-          "claude": "Plan limits just updated Claude Tuần 45% Codex Week 5% Antigravity Claude 0% <redacted-account> Pro In use 5 giờ 34% resets at 18:50 Tuần 45% resets Fri 12/18 00:00 Add a Claude account What eats your plan? › What Anthropic reports for each account: the 5-hour limit, the week, and a model's own week (shown once used). Hover an account to rename it, click Use, or drag ⠿ to set the switching order.",
-          "codex": "Plan limits Claude Tuần 45% Codex Week 5% Antigravity Claude 0% 1 account · signed in as <redacted-account> <redacted-account> Pro In use Week 5% resets Sat 12/19 11:01 Add a Codex account",
-          "ag": "Plan limits Claude Tuần 45% Codex Week 5% Antigravity Claude 0% 1 account · model in use: Claude Sonnet 5.5 <redacted-account> Google AI Pro In use Claude Sonnet 5.5 0% resets at 10:04 Claude Opus 5.5 0% resets at 10:04 Quotas as Antigravity IDE last saved them: an account not in use shows its last reading. Add an Antigravity account"
-        }
+          "claude": "Plan limits just updated Claude Tuần 45% Codex Week 6% Antigravity Claude 0% <redacted-account> Pro In use 5 giờ 37% resets at 18:49 Tuần 45% resets Fri 12/18 00:00 Add a Claude account What eats your plan? › What Anthropic reports for each account: the 5-hour limit, the week, and a model's own week (shown once used). Hover an account to rename it, click Use, or drag ⠿ to set the switching order.",
+          "codex": "Plan limits Claude Tuần 45% Codex Week 6% Antigravity Claude 0% 1 account · signed in as <redacted-account> <redacted-account> Pro In use Week 6% resets Sat 12/19 11:01 Add a Codex account",
+          "ag": "Plan limits Claude Tuần 45% Codex Week 6% Antigravity Claude 0% 1 account · model in use: Claude Sonnet 5.5 <redacted-account> Google AI Pro In use Claude Sonnet 5.5 0% resets at 10:04 Claude Opus 5.5 0% resets at 10:04 Quotas as Antigravity IDE last saved them: an account not in use shows its last reading. Add an Antigravity account"
+        },
+        "supplementalCapturedAt": "2026-12-12T08:38:17.042Z"
       },
       "chatInfo": {
         "opened": true,
@@ -300,7 +302,7 @@
           {
             "idx": 1,
             "key": "codex",
-            "text": "Codexสัปดาห์ 5%",
+            "text": "Codexสัปดาห์ 6%",
             "selected": "false"
           },
           {
@@ -311,10 +313,11 @@
           }
         ],
         "panes": {
-          "claude": "ลิมิตแพลน เพิ่งอัปเดต Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% <redacted-account> Pro ใช้อยู่ 5 giờ 34% รีเซ็ต เวลา 18:50 Tuần 45% รีเซ็ต ศ. 18/12 00:00 เพิ่มบัญชี Claude อะไรกินโควตาของคุณ? › ข้อมูลที่ Anthropic รายงานของแต่ละบัญชี: ลิมิต 5 ชั่วโมง รายสัปดาห์ และรายสัปดาห์ของแต่ละโมเดล (แสดงเมื่อเริ่มใช้) ชี้ที่บัญชีเพื่อเปลี่ยนชื่อ คลิก ใช้ หรือลาก ⠿ เพื่อตั้งลำดับการสลับ",
-          "codex": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% 1 บัญชี · ล็อกอินเป็น <redacted-account> <redacted-account> Pro ใช้อยู่ สัปดาห์ 5% รีเซ็ต ส. 19/12 11:01 เพิ่มบัญชี Codex",
-          "ag": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% 1 บัญชี · โมเดลที่ใช้: Claude Sonnet 5.5 <redacted-account> Google AI Pro ใช้อยู่ Claude Sonnet 5.5 0% รีเซ็ต เวลา 10:04 Claude Opus 5.5 0% รีเซ็ต เวลา 10:04 โควตาตามที่ Antigravity IDE บันทึกล่าสุด: บัญชีที่ไม่ได้ใช้จะแสดงค่าที่อ่านครั้งสุดท้าย เพิ่มบัญชี Antigravity"
-        }
+          "claude": "ลิมิตแพลน 1 นาที ที่แล้ว Claude Tuần 45% Codex สัปดาห์ 6% Antigravity Claude 0% <redacted-account> Pro ใช้อยู่ 5 giờ 37% รีเซ็ต เวลา 18:49 Tuần 45% รีเซ็ต ศ. 18/12 00:00 เพิ่มบัญชี Claude อะไรกินโควตาของคุณ? › ข้อมูลที่ Anthropic รายงานของแต่ละบัญชี: ลิมิต 5 ชั่วโมง รายสัปดาห์ และรายสัปดาห์ของแต่ละโมเดล (แสดงเมื่อเริ่มใช้) ชี้ที่บัญชีเพื่อเปลี่ยนชื่อ คลิก ใช้ หรือลาก ⠿ เพื่อตั้งลำดับการสลับ",
+          "codex": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 6% Antigravity Claude 0% 1 บัญชี · ล็อกอินเป็น <redacted-account> <redacted-account> Pro ใช้อยู่ สัปดาห์ 6% รีเซ็ต ส. 19/12 11:01 เพิ่มบัญชี Codex",
+          "ag": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 6% Antigravity Claude 0% 1 บัญชี · โมเดลที่ใช้: Claude Sonnet 5.5 <redacted-account> Google AI Pro ใช้อยู่ Claude Sonnet 5.5 0% รีเซ็ต เวลา 10:04 Claude Opus 5.5 0% รีเซ็ต เวลา 10:04 โควตาตามที่ Antigravity IDE บันทึกล่าสุด: บัญชีที่ไม่ได้ใช้จะแสดงค่าที่อ่านครั้งสุดท้าย เพิ่มบัญชี Antigravity"
+        },
+        "supplementalCapturedAt": "2026-12-12T08:38:17.042Z"
       },
       "chatInfo": {
         "opened": true,
@@ -418,7 +421,7 @@
           {
             "idx": 1,
             "key": "codex",
-            "text": "CodexTuần 5%",
+            "text": "CodexTuần 6%",
             "selected": "false"
           },
           {
@@ -429,10 +432,11 @@
           }
         ],
         "panes": {
-          "claude": "Hạn mức gói 1 phút trước Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% <redacted-account> Pro Đang dùng 5 giờ 34% đặt lại lúc 18:50 Tuần 45% đặt lại T6 18/12 00:00 Thêm tài khoản Claude Cái gì đang ăn gói? › Số liệu Anthropic báo cho từng tài khoản: hạn mức 5 giờ, theo tuần, và tuần riêng của một model (chỉ hiện khi đã dùng tới). Rê chuột vào một tài khoản để đổi tên, bấm Dùng, hoặc kéo ⠿ để xếp thứ tự đổi.",
-          "codex": "Hạn mức gói Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% 1 tài khoản · đang đăng nhập <redacted-account> <redacted-account> Pro Đang dùng Tuần 5% đặt lại T7 19/12 11:01 Thêm tài khoản Codex",
-          "ag": "Hạn mức gói Claude Tuần 45% Codex Tuần 5% Antigravity Claude 0% 1 tài khoản · model đang chọn: Claude Sonnet 5.5 <redacted-account> Google AI Pro Đang dùng Claude Sonnet 5.5 0% đặt lại lúc 10:04 Claude Opus 5.5 0% đặt lại lúc 10:04 Quota theo số Antigravity IDE lưu lại: tài khoản không dùng thì hiện lần đọc gần nhất. Thêm tài khoản Antigravity"
-        }
+          "claude": "Hạn mức gói vừa cập nhật Claude Tuần 45% Codex Tuần 6% Antigravity Claude 0% <redacted-account> Pro Đang dùng 5 giờ 38% đặt lại lúc 18:49 Tuần 45% đặt lại T6 18/12 00:00 Thêm tài khoản Claude Cái gì đang ăn gói? › Số liệu Anthropic báo cho từng tài khoản: hạn mức 5 giờ, theo tuần, và tuần riêng của một model (chỉ hiện khi đã dùng tới). Rê chuột vào một tài khoản để đổi tên, bấm Dùng, hoặc kéo ⠿ để xếp thứ tự đổi.",
+          "codex": "Hạn mức gói Claude Tuần 45% Codex Tuần 6% Antigravity Claude 0% 1 tài khoản · đang đăng nhập <redacted-account> <redacted-account> Pro Đang dùng Tuần 6% đặt lại T7 19/12 11:01 Thêm tài khoản Codex",
+          "ag": "Hạn mức gói Claude Tuần 45% Codex Tuần 6% Antigravity Claude 0% 1 tài khoản · model đang chọn: Claude Sonnet 5.5 <redacted-account> Google AI Pro Đang dùng Claude Sonnet 5.5 0% đặt lại lúc 10:04 Claude Opus 5.5 0% đặt lại lúc 10:04 Quota theo số Antigravity IDE lưu lại: tài khoản không dùng thì hiện lần đọc gần nhất. Thêm tài khoản Antigravity"
+        },
+        "supplementalCapturedAt": "2026-12-12T08:38:17.042Z"
       },
       "chatInfo": {
         "opened": true,
@@ -536,7 +540,7 @@
           {
             "idx": 1,
             "key": "codex",
-            "text": "CodexWeek 5%",
+            "text": "CodexWeek 6%",
             "selected": "false"
           },
           {
@@ -547,10 +551,11 @@
           }
         ],
         "panes": {
-          "claude": "Plan limits 1 min ago Claude Tuần 45% Codex Week 5% Antigravity Claude 0% <redacted-account> Pro In use 5 giờ 34% resets at 18:50 Tuần 45% resets Fri 12/18 00:00 Add a Claude account What eats your plan? › What Anthropic reports for each account: the 5-hour limit, the week, and a model's own week (shown once used). Hover an account to rename it, click Use, or drag ⠿ to set the switching order.",
-          "codex": "Plan limits Claude Tuần 45% Codex Week 5% Antigravity Claude 0% 1 account · signed in as <redacted-account> <redacted-account> Pro In use Week 5% resets Sat 12/19 11:01 Add a Codex account",
-          "ag": "Plan limits Claude Tuần 45% Codex Week 5% Antigravity Claude 0% 1 account · model in use: Claude Sonnet 5.5 <redacted-account> Google AI Pro In use Claude Sonnet 5.5 0% resets at 10:04 Claude Opus 5.5 0% resets at 10:04 Quotas as Antigravity IDE last saved them: an account not in use shows its last reading. Add an Antigravity account"
-        }
+          "claude": "Plan limits just updated Claude Tuần 45% Codex Week 6% Antigravity Claude 0% <redacted-account> Pro In use 5 giờ 39% resets at 18:50 Tuần 45% resets Fri 12/18 00:00 Add a Claude account What eats your plan? › What Anthropic reports for each account: the 5-hour limit, the week, and a model's own week (shown once used). Hover an account to rename it, click Use, or drag ⠿ to set the switching order.",
+          "codex": "Plan limits Claude Tuần 45% Codex Week 6% Antigravity Claude 0% 1 account · signed in as <redacted-account> <redacted-account> Pro In use Week 6% resets Sat 12/19 11:01 Add a Codex account",
+          "ag": "Plan limits Claude Tuần 45% Codex Week 6% Antigravity Claude 0% 1 account · model in use: Claude Sonnet 5.5 <redacted-account> Google AI Pro In use Claude Sonnet 5.5 0% resets at 10:04 Claude Opus 5.5 0% resets at 10:04 Quotas as Antigravity IDE last saved them: an account not in use shows its last reading. Add an Antigravity account"
+        },
+        "supplementalCapturedAt": "2026-12-12T08:38:17.042Z"
       },
       "chatInfo": {
         "opened": true,
@@ -654,7 +659,7 @@
           {
             "idx": 1,
             "key": "codex",
-            "text": "Codexสัปดาห์ 5%",
+            "text": "Codexสัปดาห์ 6%",
             "selected": "false"
           },
           {
@@ -665,17 +670,69 @@
           }
         ],
         "panes": {
-          "claude": "ลิมิตแพลน 1 นาที ที่แล้ว Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% <redacted-account> Pro ใช้อยู่ 5 giờ 34% รีเซ็ต เวลา 18:50 Tuần 45% รีเซ็ต ศ. 18/12 00:00 เพิ่มบัญชี Claude อะไรกินโควตาของคุณ? › ข้อมูลที่ Anthropic รายงานของแต่ละบัญชี: ลิมิต 5 ชั่วโมง รายสัปดาห์ และรายสัปดาห์ของแต่ละโมเดล (แสดงเมื่อเริ่มใช้) ชี้ที่บัญชีเพื่อเปลี่ยนชื่อ คลิก ใช้ หรือลาก ⠿ เพื่อตั้งลำดับการสลับ",
-          "codex": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% 1 บัญชี · ล็อกอินเป็น <redacted-account> <redacted-account> Pro ใช้อยู่ สัปดาห์ 5% รีเซ็ต ส. 19/12 11:01 เพิ่มบัญชี Codex",
-          "ag": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 5% Antigravity Claude 0% 1 บัญชี · โมเดลที่ใช้: Claude Sonnet 5.5 <redacted-account> Google AI Pro ใช้อยู่ Claude Sonnet 5.5 0% รีเซ็ต เวลา 10:04 Claude Opus 5.5 0% รีเซ็ต เวลา 10:04 โควตาตามที่ Antigravity IDE บันทึกล่าสุด: บัญชีที่ไม่ได้ใช้จะแสดงค่าที่อ่านครั้งสุดท้าย เพิ่มบัญชี Antigravity"
-        }
+          "claude": "ลิมิตแพลน เพิ่งอัปเดต Claude Tuần 45% Codex สัปดาห์ 6% Antigravity Claude 0% <redacted-account> Pro ใช้อยู่ 5 giờ 39% รีเซ็ต เวลา 18:49 Tuần 45% รีเซ็ต ศ. 18/12 00:00 เพิ่มบัญชี Claude อะไรกินโควตาของคุณ? › ข้อมูลที่ Anthropic รายงานของแต่ละบัญชี: ลิมิต 5 ชั่วโมง รายสัปดาห์ และรายสัปดาห์ของแต่ละโมเดล (แสดงเมื่อเริ่มใช้) ชี้ที่บัญชีเพื่อเปลี่ยนชื่อ คลิก ใช้ หรือลาก ⠿ เพื่อตั้งลำดับการสลับ",
+          "codex": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 6% Antigravity Claude 0% 1 บัญชี · ล็อกอินเป็น <redacted-account> <redacted-account> Pro ใช้อยู่ สัปดาห์ 6% รีเซ็ต ส. 19/12 11:01 เพิ่มบัญชี Codex",
+          "ag": "ลิมิตแพลน Claude Tuần 45% Codex สัปดาห์ 6% Antigravity Claude 0% 1 บัญชี · โมเดลที่ใช้: Claude Sonnet 5.5 <redacted-account> Google AI Pro ใช้อยู่ Claude Sonnet 5.5 0% รีเซ็ต เวลา 10:04 Claude Opus 5.5 0% รีเซ็ต เวลา 10:04 โควตาตามที่ Antigravity IDE บันทึกล่าสุด: บัญชีที่ไม่ได้ใช้จะแสดงค่าที่อ่านครั้งสุดท้าย เพิ่มบัญชี Antigravity"
+        },
+        "supplementalCapturedAt": "2026-12-12T08:38:17.042Z"
       },
       "chatInfo": {
-        "opened": false,
-        "isList": false,
-        "hasList": false,
-        "channelCount": 0,
-        "channels": []
+        "opened": true,
+        "isList": true,
+        "hasList": true,
+        "channelCount": 5,
+        "channels": [
+          {
+            "name": "Cty Hypexus",
+            "tag": "สมาชิก 15 คน",
+            "avatarClass": "zc-av zc-hq-company",
+            "avatarMediaCount": 1,
+            "avatarMedia": [
+              "svg"
+            ],
+            "avatarChars": []
+          },
+          {
+            "name": "Kiểm tra Antigravity",
+            "tag": "",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": [
+              "KT"
+            ]
+          },
+          {
+            "name": "bot_page",
+            "tag": "Phòng ban 1",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": [
+              "BP"
+            ]
+          },
+          {
+            "name": "Hypexus",
+            "tag": "Đội khẩn cấp",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": [
+              "HY"
+            ]
+          },
+          {
+            "name": "ทีม My Office",
+            "tag": "5 เซสชัน",
+            "avatarClass": "zc-av zc-hq-plogo",
+            "avatarMediaCount": 0,
+            "avatarMedia": [],
+            "avatarChars": [
+              "✳"
+            ]
+          }
+        ]
       }
     },
     "hq-teams-1440": {
@@ -736,27 +793,27 @@
         "budgetCount": 3,
         "budgetKinds": [
           {
-            "text": "1 Codex <redacted-account>@hotmail.com ↑ ↓ Tuần 5%",
+            "text": "1Codex <redacted-account> ←↑ →↓ Tuần6%",
             "bars": [
               {
-                "text": "Tuần 5%",
-                "title": "Tuần: đã dùng 5%, đặt lại 11:01 19-12"
+                "text": "Tuần6%",
+                "title": "Tuần: đã dùng 6%, đặt lại 11:01 19-12"
               }
             ]
           },
           {
-            "text": "2 Antigravity <redacted-account>@gmail.com ↑ ↓ Chưa đọc được hạn mức",
+            "text": "2Antigravity <redacted-account> ←↑ →↓Chưa đọc được hạn mức",
             "bars": []
           },
           {
-            "text": "3 Claude Code ↑ ↓ 5 giờ 34% Tuần 45%",
+            "text": "3Claude Code ←↑ →↓ 5 giờ39% Tuần45%",
             "bars": [
               {
-                "text": "5 giờ 34%",
-                "title": "5 giờ: đã dùng 34%, đặt lại 18:50 12-12"
+                "text": "5 giờ39%",
+                "title": "5 giờ: đã dùng 39%, đặt lại 18:49 12-12"
               },
               {
-                "text": "Tuần 45%",
+                "text": "Tuần45%",
                 "title": "Tuần: đã dùng 45%, đặt lại 00:00 18-12"
               }
             ]
@@ -764,10 +821,16 @@
         ],
         "budgetRect": {
           "x": 16,
-          "y": 391.84375,
+          "y": 208.84375,
           "width": 358,
           "height": 484.171875
         }
+      },
+      "budgetBoxCaptured": {
+        "x": 16,
+        "y": 208.84375,
+        "width": 358,
+        "height": 484.171875
       }
     }
   },
@@ -806,5 +869,6 @@
     "hq-budget-1440.png",
     "hq-teams-390.png",
     "hq-budget-390.png"
-  ]
+  ],
+  "supplementalCapturedAt": "2026-12-12T08:38:17.042Z"
 }
