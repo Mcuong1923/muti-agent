@@ -419,7 +419,9 @@ test.describe.serial('Cầu nối Google Drive · Chromium cô lập (createHq p
     expect(afterDup).toHaveLength(1);
 
     await page.goto(`${baseUrl}/hq#tickets`);
-    await expect(page.locator(`[data-open="${created[0].id}"]`)).toBeVisible();
+    const createdCard = page.locator(`#t-board button.tk[data-open="${created[0].id}"]`);
+    await expect(createdCard).toHaveCount(1);
+    await expect(createdCard).toBeVisible();
     await snap(page, testInfo, '05-tickets-phan-hoi-demo.png');
   });
 
@@ -546,7 +548,9 @@ test.describe.serial('Cầu nối Google Drive · Chromium cô lập (createHq p
     expect(afterEditedDup).toHaveLength(1);
 
     await page.goto(`${baseUrl}/hq#tickets`);
-    await expect(page.locator(`[data-open="${reviewTickets[0].id}"]`)).toBeVisible();
+    const reviewCard = page.locator(`#t-board button.tk[data-open="${reviewTickets[0].id}"]`);
+    await expect(reviewCard).toHaveCount(1);
+    await expect(reviewCard).toBeVisible();
     await snap(page, testInfo, '07-tickets-review-imported.png');
   });
 
