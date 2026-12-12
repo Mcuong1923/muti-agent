@@ -211,7 +211,7 @@ export async function gitDirOf(dir, { platform = process.platform, runGit = git 
   return r.code === 0 ? normalizeGitPath(stripGitEol(r.out), platform) : '';
 }
 
-const temporaryRoot = /^(?:TemporaryDirectory\.[A-Za-z0-9]+|office-[A-Za-z]-[^/]{6}|pins-[^/]{6}|accounts-engine-[^/]+|\.tmp-.+)$/u;
+const temporaryRoot = /^(?:TemporaryDirectory\.[A-Za-z0-9]+|office-[A-Za-z]+-[^/]{6}|pins-[^/]{6}|accounts-engine-[^/]+|\.tmp-.+)$/u;
 
 async function safeTemporaryTree(root, relative) {
   const full = path.join(root, relative);

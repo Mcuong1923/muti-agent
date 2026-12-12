@@ -196,7 +196,7 @@ test('commitAll fail closed với bản ghi bị cắt, tên lỗi mã hóa ho�
 test('commitAll dọn đúng mục tạm chưa theo dõi và giữ mục đã theo dõi', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-guard-test-'));
   try {
-    const temporary = ['TemporaryDirectory.a1', 'office-a-123abc', 'pins-123abc', 'accounts-engine-a1', '.tmp-fixture'];
+    const temporary = ['TemporaryDirectory.a1', 'office-a-123abc', 'office-git-abc123', 'office-hook-abc123', 'pins-123abc', 'accounts-engine-a1', '.tmp-fixture'];
     for (const name of [...temporary, 'pins-tracked', 'pins-123ab', 'data']) {
       fs.mkdirSync(path.join(root, name));
       fs.writeFileSync(path.join(root, name, 'file'), 'fixture');
@@ -235,7 +235,8 @@ test('commitAll giữ thư mục tạm có tệp đã theo dõi hoặc thông ti
         if (args[0] === 'ls-tree') return { code: 0, out: Buffer.alloc(0) };
         throw new Error('Không được stage');
       };
-      await assert.rejects(commitAll(root, 'fixture', { scope: ['src'], runGit }), /bị chặn/);
+      const scope = name === 'pins-abc123' ? ['src'] : ['**'];
+      await assert.rejects(commitAll(root, 'fixture', { scope, runGit }), /bị chặn/);
       assert.equal(fs.existsSync(path.join(root, name, file)), true);
     }
     assert.equal(fs.existsSync(path.join(root, 'pins-abc123', 'tracked')), true);
