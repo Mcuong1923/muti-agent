@@ -38,8 +38,9 @@ export async function freePort(probe = probePort) {
 }
 
 // mkdir giữ khóa nguyên tử giữa các server. Khi server mất đột ngột, giữ khóa để kiểm tra.
-const lock = path.join(os.tmpdir(), 'hypexus-verify.lock');
+const verifyLock = () => process.env.HQ_VERIFY_LOCK_DIR || path.join(os.tmpdir(), 'hypexus-verify.lock');
 export function reserveVerify(run, cwd) {
+  const lock = verifyLock();
   try { fs.mkdirSync(lock, { mode: 0o700 }); }
   catch (err) {
     if (err.code === 'EEXIST') throw new Error('Khóa verify đang bận. Thử lại sau. Nếu lượt cũ bị ngắt, kiểm tra nhóm tiến trình trước khi dọn ' + lock);
@@ -49,6 +50,7 @@ export function reserveVerify(run, cwd) {
 }
 
 export function releaseVerify() {
+  const lock = verifyLock();
   fs.unlinkSync(path.join(lock, 'owner.json'));
   fs.rmdirSync(lock);
 }
