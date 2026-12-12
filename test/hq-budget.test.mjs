@@ -59,11 +59,63 @@ test('Nhóm dự phòng: tạo một lần, có đủ 3 CLI; người thay cùng
   assert.equal(pickBackup(db, opus, u, { codex: NOW + HOUR, agy: NOW + HOUR }, NOW), null, 'không còn CLI nào thì không chuyển');
 });
 
+const FIXTURE_TIMEOUT_MS = process.platform === 'win32' ? 60_000 : 20_000;
+const TERMINAL_STATUSES = new Set(['blocked', 'done']);
+
+function describeTicketState(hq, ticket) {
+  const runs = hq.store.db.runs
+    .filter((r) => r.ticketId === ticket.id)
+    .map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      status: r.status,
+      exitCode: r.exitCode ?? null,
+      stopReason: r.stopReason?.cause || null,
+      summary: r.summary,
+    }));
+  const live = [...hq.engine.live.entries()].map(([id, entry]) => ({
+    id,
+    ticketId: entry.ticket.id,
+    finishing: Boolean(entry.finishing),
+    processExited: Boolean(entry.processExited),
+  }));
+  return JSON.stringify({
+    ticket: {
+      id: ticket.id,
+      status: ticket.status,
+      lock: ticket.lock,
+      assignee: ticket.assignee,
+      b2Count: ticket.b2Count || 0,
+      attempts: ticket.attempts || 0,
+      windowsJob: ticket.windowsJob || null,
+    },
+    autoRun: hq.store.db.settings.autoRun,
+    runs,
+    live,
+    notes: (ticket.notes || []).slice(-6),
+  });
+}
+
+async function waitUntil(check, { timeoutMs = FIXTURE_TIMEOUT_MS, intervalMs = 25, label = 'điều kiện', describe = () => '' } = {}) {
+  const startedAt = Date.now();
+  const deadline = startedAt + timeoutMs;
+  while (!check()) {
+    if (Date.now() >= deadline) {
+      const detail = describe();
+      throw new Error(`Quá hạn chờ ${label} sau ${Date.now() - startedAt}ms (giới hạn ${timeoutMs}ms)${detail ? `: ${detail}` : ''}`);
+    }
+    await delay(intervalMs);
+  }
+}
+
 function setup(t, raw) {
   const dir = fs.mkdtempSync(path.resolve('hq-budget-'));
   const hq = createHq({ dataDir: dir, port: 0, isLoopback: () => true, usage: () => raw });
   hq.store.db.settings.autoRun = false;
-  t.after(() => hq.engine.shutdown());
+  t.after(() => {
+    hq.store.db.settings.autoRun = false;
+    return hq.engine.shutdown();
+  });
   const call = (route, body) => new Promise((resolve) => {
     const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
     req.headers = { 'x-hq': '1' }; req.method = body ? 'POST' : 'GET';
@@ -72,7 +124,7 @@ function setup(t, raw) {
   return { hq, dir, call };
 }
 
-test('Việc của người hết hạn mức tự chuyển cho Nhóm dự phòng trước khi chạy; việc khẩn cấp có ưu tiên cao', { timeout: 15000 }, async (t) => {
+test('Việc của người hết hạn mức tự chuyển cho Nhóm dự phòng trước khi chạy; việc khẩn cấp có ưu tiên cao', { timeout: process.platform === 'win32' ? 60_000 : 15_000 }, async (t) => {
   const { hq, dir, call } = setup(t, RAW);
   assert.equal((await call('/hq/api/teams/standby', {})).code, 200);
   const folder = path.join(dir, 'p'); fs.mkdirSync(folder);
@@ -86,10 +138,19 @@ test('Việc của người hết hạn mức tự chuyển cho Nhóm dự phòn
   assert.match(ticket.title, /^🔥/);
   const fake = writeAgent(dir, 'fake', "fs.writeFileSync('ready', '');\nsetInterval(() => {}, 1000);");
   hq.store.db.settings.bins = { claude: fake, codex: fake, agy: fake };
-  hq.store.db.settings.autoRun = true;
-  hq.engine.kick();
   const ready = path.join(folder, 'ready');
-  for (let i = 0; i < 200 && !fs.existsSync(ready); i++) await delay(50);
+  hq.store.db.settings.autoRun = true;
+  try {
+    hq.engine.kick();
+    await waitUntil(() => fs.existsSync(ready), {
+      timeoutMs: FIXTURE_TIMEOUT_MS,
+      intervalMs: 50,
+      label: 'fixture ghi tệp ready',
+      describe: () => describeTicketState(hq, hq.store.ticket(ticket.id)),
+    });
+  } finally {
+    hq.store.db.settings.autoRun = false;
+  }
   const moved = hq.store.ticket(ticket.id);
   assert.notEqual(moved.assignee, 'opus-dev', 'Opus (Claude 99%) không nhận việc');
   assert.equal(hq.store.agent(moved.assignee).kind, 'codex');
@@ -150,7 +211,7 @@ test('Ngưỡng hết hạn mức là 97% và phải đợi tất cả cửa s�
   assert.ok(budgetBrief(usage, { claude: end }, {}, NOW).includes('Claude Code: HẾT hạn mức (đặt lại ' + label + ')'));
 });
 
-async function runFixture(t, { raw, standby, script }) {
+async function runFixture(t, { raw, standby, script, timeoutMs = FIXTURE_TIMEOUT_MS }) {
   const { hq, dir, call } = setup(t, raw);
   const db = hq.store.db;
   const repo = path.join(dir, 'repo'), bin = writeAgent(dir, 'fake', script);
@@ -160,10 +221,22 @@ async function runFixture(t, { raw, standby, script }) {
   if (standby) ensureStandby(db);
   db.projects.push({ id: 'p', name: 'Fixture', workMode: 'direct', repoPath: repo, teamId });
   const ticket = hq.engine.createTicket({ projectId: 'p', assignee: 'opus-dev', title: 'Thử quota' });
+  const isSettled = () => TERMINAL_STATUSES.has(ticket.status)
+    && !ticket.lock
+    && !ticket.windowsJob
+    && ![...hq.engine.live.values()].some((entry) => entry.ticket.id === ticket.id)
+    && db.runs.filter((r) => r.ticketId === ticket.id).every((r) => r.status !== 'running');
   db.settings.autoRun = true;
-  hq.engine.kick();
-  for (let i = 0; i < 200 && (ticket.lock || !['blocked', 'done'].includes(ticket.status)); i++) await delay(25);
-  db.settings.autoRun = false;
+  try {
+    hq.engine.kick();
+    await waitUntil(isSettled, {
+      timeoutMs,
+      label: `ticket ${ticket.id} đạt trạng thái cuối và nhả khóa`,
+      describe: () => describeTicketState(hq, ticket),
+    });
+  } finally {
+    db.settings.autoRun = false;
+  }
   return { hq, ticket, call, runs: db.runs.filter((r) => r.ticketId === ticket.id) };
 }
 
@@ -253,8 +326,17 @@ for (const legacy of [false, true]) {
     const dev = db.agents.find(a => a.standby && a.kind === 'codex' && a.role === 'dev');
     const ticket = assign(dev.id);
     db.settings.autoRun = true;
-    hq.engine.kick();
-    for (let i = 0; i < 100 && ticket.status !== 'blocked'; i++) await delay(20);
+    try {
+      hq.engine.kick();
+      await waitUntil(() => ticket.status === 'blocked' && !ticket.lock, {
+        timeoutMs: FIXTURE_TIMEOUT_MS,
+        intervalMs: 20,
+        label: `ticket ${ticket.id} bị chặn do hết hạn mức`,
+        describe: () => describeTicketState(hq, ticket),
+      });
+    } finally {
+      db.settings.autoRun = false;
+    }
     assert.equal(ticket.status, 'blocked');
     assert.equal(ticket.notes.at(-1).kind, 'quota');
     assert.equal(ticket.assignee, dev.id);
