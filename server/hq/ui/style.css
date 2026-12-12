@@ -675,17 +675,18 @@ td:first-child, td:last-child { white-space: nowrap; }
 /* Ngân sách token (trang Phòng ban): hạn mức của Claude Code, Codex, Antigravity theo thứ tự ưu tiên */
 .budget-card { margin-top: 12px; }
 .budget-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
-.budget-kind { padding: 10px 12px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line); display: grid; gap: 6px; }
+.budget-kind { padding: 10px 12px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; }
 .budget-kind.is-out { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
 .budget-kind .row { gap: 6px; }
-.budget-kind .grow, .budget-bar > span { overflow-wrap: anywhere; min-width: 0; }
+.budget-account, .budget-bar > span { overflow-wrap: anywhere; }
 .budget-rank { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--panel); font-size: 11px; font-weight: 700; }
-.budget-bar { display: grid; grid-template-columns: 70px minmax(0, 1fr) max-content; align-items: center; gap: 8px; font-size: 12.5px; }
+.budget-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 8px; font-size: 12.5px; }
+.budget-bar i, .budget-reset { grid-column: 1 / -1; }
 .budget-bar i { height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
 .budget-bar i b { display: block; height: 100%; border-radius: 4px; background: var(--ok); }
 .budget-bar i.lv-warn b { background: var(--warn); }
 .budget-bar i.lv-bad b { background: var(--bad); }
-.budget-bar em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
+.budget-value { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .budget-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Nhận diện CLI và hướng đổi thứ tự theo bố cục. */
