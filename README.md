@@ -61,7 +61,7 @@ Cần có CLI đã đăng nhập (trang **Agent → CLI trên máy** báo cái n
 
 1. Trên máy chạy Hypexus, mở [Cài đặt → Tài khoản](http://localhost:4320/hq/#settings). Nếu HQ chưa tìm thấy CLI, vào **Agent & vai trò → Đặt đường dẫn**.
 2. Chọn **+ Đăng nhập thêm** bên cạnh **Codex**, **Claude** hoặc **Antigravity**. Hoàn tất đăng nhập trong trình duyệt do CLI mở và chờ **Đã đăng nhập**. Với Codex, hoàn tất từng lần đăng nhập trước khi thêm tài khoản tiếp theo. Nếu thất bại, kiểm tra CLI rồi bấm **Thử lại** trên chính thẻ đó.
-3. Trên từng thẻ, bật hoặc bỏ chọn **Cho phép sử dụng**, đặt **Số lượt đồng thời** từ **1 đến 8** (mặc định **1**) rồi bấm **Lưu**. Tắt tài khoản sẽ ngừng giao lượt mới và giữ phiên đăng nhập. Hai tài khoản Codex cùng bật, mỗi tài khoản giới hạn 1, có thể chạy hai việc độc lập cùng một agent.
+3. Tài khoản mới mặc định được bật. Trên từng thẻ, chọn hoặc bỏ chọn **Cho phép sử dụng**, đặt **Số lượt đồng thời** từ **1 đến 8** (mặc định **1**) rồi bấm **Lưu**. Tắt tài khoản sẽ ngừng giao lượt mới và giữ phiên đăng nhập. Hai tài khoản Codex cùng bật, mỗi tài khoản giới hạn 1, có thể chạy hai việc độc lập cùng một agent.
 
 | CLI | Điều kiện để HQ nhận phiên riêng | Hạn mức hiển thị khi có dữ liệu |
 | --- | --- | --- |
@@ -69,7 +69,10 @@ Cần có CLI đã đăng nhập (trang **Agent → CLI trên máy** báo cái n
 | Claude Code | `claude auth status` xác nhận đúng `CLAUDE_CONFIG_DIR` và tài khoản Claude.ai | 5 giờ, tuần và từng model nếu có |
 | Antigravity | HQ yêu cầu `agy` từ 1.5.28, `HOME` riêng, tệp đăng nhập cục bộ và `agy login --status` thành công | Các nhóm do `agy usage --json` trả về |
 
-**Đọc hạn mức.** Phần trăm là mức **đã dùng**. Xem giờ đặt lại trên thẻ hoặc trong **Văn phòng 3D → Hạn mức gói → HQ** trên máy này. **Chưa có dữ liệu** nghĩa là chưa đọc được số liệu. Mở lại Cài đặt để cập nhật.
+**Đọc hạn mức.** Phần trăm là mức **đã dùng**. Xem giờ đặt lại trên thẻ hoặc trong **Văn phòng 3D → Hạn mức gói → HQ** trên máy này. Mở lại Cài đặt để cập nhật.
+
+- **Tạm hết hạn mức đến** cho biết thời điểm sớm nhất HQ có thể giao lượt mới. Nếu giờ mở lại sau lỗi 429 khác với giờ đặt lại của hạn mức đã cạn, HQ dùng mốc muộn hơn.
+- **Chưa có dữ liệu** nghĩa là chưa đọc được số liệu. HQ vẫn có thể chọn tài khoản này khi không còn tài khoản phù hợp có số liệu.
 
 **Dùng chung với Office.** Mục HQ trong văn phòng chỉ dùng để xem. Thêm tài khoản tại HQ tạo hồ sơ riêng và giữ nguyên tài khoản IDE. Khi một CLI đã có hồ sơ HQ, tắt tất cả hồ sơ sẽ ngừng cấp lượt mới cho CLI đó. Xem [điều kiện liên kết hồ sơ Codex và Claude của Office](docs/ra-soat/T-117.md#dùng-lại-hồ-sơ-office). Không sao chép tệp đăng nhập vào dự án.
 
@@ -79,7 +82,7 @@ Cần có CLI đã đăng nhập (trang **Agent → CLI trên máy** báo cái n
 
 1. On the machine running Hypexus, open [Settings → Accounts](http://localhost:4320/hq/#settings) under **Cài đặt → Tài khoản**. Select **English** in the account panel. If a CLI is missing, set its path in **Agent & vai trò → Đặt đường dẫn**.
 2. Choose **+ Add account** for **Codex**, **Claude** or **Antigravity**. Complete sign-in in the browser opened by the CLI and wait for **Signed in**. Finish one Codex sign-in before starting another. If sign-in fails, check the CLI and select **Try again** on the same card.
-3. Check or clear **Enabled**, set **Concurrent runs** to **1–8** (default **1**) and click **Save** on each card. Disabling an account stops new assignments and keeps it signed in. Two enabled Codex accounts with one slot each can run two independent tasks for the same agent.
+3. New accounts are enabled by default. Check or clear **Enabled**, set **Concurrent runs** to **1–8** (default **1**) and click **Save** on each card. Disabling an account stops new assignments and keeps it signed in. Two enabled Codex accounts with one slot each can run two independent tasks for the same agent.
 
 | CLI | How HQ checks the profile | Usage shown when available |
 | --- | --- | --- |
@@ -87,7 +90,10 @@ Cần có CLI đã đăng nhập (trang **Agent → CLI trên máy** báo cái n
 | Claude Code | `claude auth status` confirms the expected `CLAUDE_CONFIG_DIR` and Claude.ai sign-in | Five-hour, weekly and model-specific limits |
 | Antigravity | HQ requires `agy` 1.5.28 or later, a separate `HOME`, a local sign-in file and a successful `agy login --status` | Groups reported by `agy usage --json` |
 
-**Reading usage.** Percentages show how much you have **used**. Check reset times on the card or in **3D Office → Plan limits → HQ** on the same machine. **No data** means usage is unknown. Reopen Settings to refresh.
+**Reading usage.** Percentages show how much you have **used**. Check reset times on the card or in **3D Office → Plan limits → HQ** on the same machine. Reopen Settings to refresh.
+
+- **Limit reached until** shows the earliest time HQ can assign work to the account again. If the retry time after a 429 differs from the reset time for an exhausted limit, HQ uses the later time.
+- **No data** means usage is unknown. HQ can still select that account if no suitable account with known usage is available.
 
 **Using Office alongside HQ.** The Office HQ section is read-only. Adding an account in HQ creates a separate profile and leaves your IDE account unchanged. Once a CLI has HQ profiles, disabling all of them stops new runs for that CLI. The local API can link eligible Codex and Claude profiles from Office. Keep sign-in files out of the project.
 
