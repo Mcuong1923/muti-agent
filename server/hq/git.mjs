@@ -14,8 +14,22 @@ export function dependencyLinkType(platform = process.platform) {
   return platform === 'win32' ? 'junction' : 'dir';
 }
 
+function stripGitEol(value) {
+  return String(value ?? '').replace(/(?:\r?\n)+$/, '').replace(/\r$/, '');
+}
+
+// Khớp ánh xạ 1-to-1 ($UpCase) của NTFS: giữ nguyên danh tính Unicode (không NFKC, không mở rộng ß -> SS).
+function winCaseFold(value) {
+  let out = '';
+  for (const ch of value) {
+    const up = ch.toUpperCase();
+    out += up.length === 1 ? up : ch;
+  }
+  return out;
+}
+
 export function normalizeGitPath(value, platform = process.platform) {
-  const raw = String(value ?? '').trim();
+  const raw = String(value ?? '');
   if (!raw) return '';
   if (platform === 'win32') {
     const cleaned = raw
@@ -31,14 +45,12 @@ export function sameGitPath(a, b, platform = process.platform) {
   const x = normalizeGitPath(a, platform);
   const y = normalizeGitPath(b, platform);
   if (!x || !y) return false;
-  return platform === 'win32'
-    ? x.normalize('NFKC').toUpperCase().normalize('NFC') === y.normalize('NFKC').toUpperCase().normalize('NFC')
-    : x === y;
+  return platform === 'win32' ? winCaseFold(x) === winCaseFold(y) : x === y;
 }
 
 function pathKey(repo, platform = process.platform) {
   const normalized = normalizeGitPath(repo, platform) || String(repo);
-  return platform === 'win32' ? normalized.normalize('NFKC').toUpperCase().normalize('NFC') : normalized;
+  return platform === 'win32' ? winCaseFold(normalized) : normalized;
 }
 
 // Mỗi repo một hàng đợi: các thao tác đổi ref / worktree chạy lần lượt (hai ticket xong cùng lúc không gộp chen nhau)
@@ -55,7 +67,7 @@ export function git(cwd, args, { allowFail = false, input } = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile('git', args, { cwd, maxBuffer: 32 * 1024 * 1024, timeout: 120_000, windowsHide: true }, (err, stdout, stderr) => {
       if (err && !allowFail) { err.message = `git ${args.join(' ')}: ${(stderr || err.message).trim()}`; reject(err); return; }
-      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: String(stdout).trim(), err: String(stderr).trim() });
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, out: stripGitEol(stdout), err: stripGitEol(stderr) });
     });
     if (input != null) child.stdin.end(input);
   });
@@ -67,7 +79,7 @@ export async function isRepo(dir) {
   return r.code === 0;
 }
 export async function topLevel(dir, { platform = process.platform, runGit = git } = {}) {
-  return normalizeGitPath((await runGit(dir, ['rev-parse', '--show-toplevel'])).out, platform);
+  return normalizeGitPath(stripGitEol((await runGit(dir, ['rev-parse', '--show-toplevel'])).out), platform);
 }
 export async function currentBranch(dir) { return (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).out; }
 const refExists = async (repo, ref, runGit = git) => (await runGit(repo, ['rev-parse', '--verify', '--quiet', ref], { allowFail: true })).code === 0;
@@ -88,11 +100,6 @@ export const ensureIntegration = (repo, base) => locked(repo, async () => {
 /** Worktree của ticket (dùng lại nếu đã có: ticket bị trả lại sau review vẫn làm tiếp trên bản cũ) */
 export const ensureWorktree = (repo, dir, branch, { platform = process.platform, runGit = git, fs: fsImpl = fs } = {}) => {
   const pathMod = platform === 'win32' ? path.win32 : path.posix;
-  const canonical = (p) => {
-    const normalized = normalizeGitPath(p, platform);
-    try { return normalizeGitPath(fsImpl.realpathSync(normalized), platform); }
-    catch { return normalized; }
-  };
   return locked(repo, async () => {
     const reused = fsImpl.existsSync(pathMod.join(dir, '.git'));
     if (!reused) {
@@ -102,7 +109,7 @@ export const ensureWorktree = (repo, dir, branch, { platform = process.platform,
       else await runGit(repo, ['worktree', 'add', '-b', branch, dir, INTEGRATION]);
     }
     const worktreeRoot = await topLevel(dir, { platform, runGit });
-    if (!sameGitPath(canonical(worktreeRoot), canonical(dir), platform)) {
+    if (!sameGitPath(fsImpl.realpathSync(worktreeRoot), fsImpl.realpathSync(dir), platform)) {
       throw new Error(`Thư mục worktree không khớp gốc git: ${worktreeRoot}`);
     }
     // Chỉ chia sẻ phụ thuộc cài sẵn. Cache build và dữ liệu chạy thuộc từng lượt.
@@ -126,7 +133,7 @@ export const ensureWorktree = (repo, dir, branch, { platform = process.platform,
       // Mẫu node_modules/ chỉ bỏ qua thư mục thật. Liên kết cũng cần được loại khỏi git add -A.
       if ((await runGit(dir, ['check-ignore', '-q', name], { allowFail: true })).code !== 0) {
         const exclude = normalizeGitPath(
-          (await runGit(dir, ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'])).out,
+          stripGitEol((await runGit(dir, ['rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'])).out),
           platform,
         );
         fsImpl.mkdirSync(pathMod.dirname(exclude), { recursive: true });
@@ -148,7 +155,7 @@ export const removeWorktree = (repo, dir) => (dir ? locked(repo, async () => {
 /** Thư mục git riêng của một worktree (nơi để file hq-run.json mà không lọt vào commit) */
 export async function gitDirOf(dir, { platform = process.platform, runGit = git } = {}) {
   const r = await runGit(dir, ['rev-parse', '--absolute-git-dir'], { allowFail: true });
-  return r.code === 0 ? normalizeGitPath(r.out, platform) : '';
+  return r.code === 0 ? normalizeGitPath(stripGitEol(r.out), platform) : '';
 }
 
 /** Commit mọi thay đổi trong worktree (nếu có). Trả về true nếu có commit mới */
@@ -182,7 +189,7 @@ export async function diffText(repo, branch, into = INTEGRATION, max = 200_000) 
 export async function checkedOutAt(repo, branch, { platform = process.platform, runGit = git } = {}) {
   const r = await runGit(repo, ['worktree', 'list', '--porcelain'], { allowFail: true });
   let cur = null;
-  for (const line of r.out.split(/\r?\n/)) {
+  for (const line of stripGitEol(r.out).split(/\r?\n/)) {
     if (line.startsWith('worktree ')) cur = line.slice(9);
     if (line === `branch refs/heads/${branch}` && cur) return normalizeGitPath(cur, platform);
   }

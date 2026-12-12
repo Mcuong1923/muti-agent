@@ -145,17 +145,65 @@ test('ensureWorktree win32 dùng lại junction khớp khác chữ hoa/dấu /, 
     }),
     /không khớp gốc git/,
   );
+
+  // Không gộp tên Unicode khác nhau (vd NFKC ① -> 1 hoặc ß -> SS) ở cả đích liên kết lẫn gốc worktree.
+  const unicodeLink = mockWin32Worktree({
+    repo: 'C:\\project1',
+    dir: 'C:\\data\\worktrees\\t-83\\project1',
+    topLevelOut: 'C:/data/worktrees/t-83/project1',
+    reused: true,
+    existingTargetRealpath: 'C:/project①/node_modules',
+  });
+  await assert.rejects(
+    ensureWorktree(unicodeLink.repo, unicodeLink.dir, 'hq/t-83', {
+      platform: 'win32',
+      runGit: unicodeLink.runGit,
+      fs: unicodeLink.fsImpl,
+    }),
+    /liên kết sai thư mục phụ thuộc/,
+  );
+
+  const sharpSLink = mockWin32Worktree({
+    repo: 'C:\\projectSS',
+    dir: 'C:\\data\\worktrees\\t-83\\projectSS',
+    topLevelOut: 'C:/data/worktrees/t-83/projectSS',
+    reused: true,
+    existingTargetRealpath: 'C:/projectß/node_modules',
+  });
+  await assert.rejects(
+    ensureWorktree(sharpSLink.repo, sharpSLink.dir, 'hq/t-83', {
+      platform: 'win32',
+      runGit: sharpSLink.runGit,
+      fs: sharpSLink.fsImpl,
+    }),
+    /liên kết sai thư mục phụ thuộc/,
+  );
+
+  const unicodeRoot = mockWin32Worktree({
+    repo: 'C:\\project1',
+    dir: 'C:\\data\\worktrees\\t-83\\project1',
+    topLevelOut: 'C:/data/worktrees/t-83/project①',
+    reused: true,
+  });
+  await assert.rejects(
+    ensureWorktree(unicodeRoot.repo, unicodeRoot.dir, 'hq/t-83', {
+      platform: 'win32',
+      runGit: unicodeRoot.runGit,
+      fs: unicodeRoot.fsImpl,
+    }),
+    /không khớp gốc git/,
+  );
 });
 
-test('ensureWorktree darwin giữ nguyên loại symlink dir', async () => {
-  const repo = '/work/repo';
-  const dir = '/data/worktrees/t-83/repo';
+test('ensureWorktree darwin giữ loại symlink dir và từ chối đích/gốc khác khoảng trắng cuối', async () => {
+  const repo = '/project';
+  const dir = '/data/worktrees/t-83/project';
   const symlinks = [];
   let excluded = false;
   const fsImpl = {
     existsSync: () => false,
     mkdirSync() {},
-    statSync: (p) => (p === '/work/repo/node_modules' ? { isDirectory: () => true } : undefined),
+    statSync: (p) => (p === '/project/node_modules' ? { isDirectory: () => true } : undefined),
     lstatSync: () => undefined,
     realpathSync: (p) => p,
     symlinkSync: (target, link, type) => symlinks.push({ target, link, type }),
@@ -164,33 +212,58 @@ test('ensureWorktree darwin giữ nguyên loại symlink dir', async () => {
   const runGit = async (_cwd, args) => {
     if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return { code: 0, out: dir, err: '' };
     if (args[0] === 'rev-parse' && args[1] === '--verify') return { code: 1, out: '', err: '' };
-    if (args[0] === 'rev-parse' && args.includes('info/exclude')) return { code: 0, out: '/work/repo/.git/worktrees/repo/info/exclude', err: '' };
+    if (args[0] === 'rev-parse' && args.includes('info/exclude')) return { code: 0, out: '/project/.git/worktrees/project/info/exclude', err: '' };
     if (args[0] === 'check-ignore') return { code: excluded ? 0 : 1, out: '', err: '' };
     return { code: 0, out: '', err: '' };
   };
   await ensureWorktree(repo, dir, 'hq/t-83', { platform: 'darwin', runGit, fs: fsImpl });
   assert.deepEqual(symlinks, [{
-    target: '/work/repo/node_modules',
-    link: '/data/worktrees/t-83/repo/node_modules',
+    target: '/project/node_modules',
+    link: '/data/worktrees/t-83/project/node_modules',
     type: 'dir',
   }]);
+
+  // Đích liên kết trên POSIX có khoảng trắng cuối là thư mục khác, phải bị từ chối.
+  const trailingSpaceLinkFs = {
+    ...fsImpl,
+    existsSync: (p) => p === '/data/worktrees/t-83/project/.git',
+    lstatSync: (p) => (p === '/data/worktrees/t-83/project/node_modules' ? { isSymbolicLink: () => true } : undefined),
+    realpathSync: (p) => (p === '/data/worktrees/t-83/project/node_modules' ? '/project/node_modules ' : p),
+  };
+  await assert.rejects(
+    ensureWorktree(repo, dir, 'hq/t-83', { platform: 'darwin', runGit, fs: trailingSpaceLinkFs }),
+    /liên kết sai thư mục phụ thuộc/,
+  );
+
+  const trailingSpaceRootGit = async (cwd, args) => {
+    if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return { code: 0, out: dir + ' \n', err: '' };
+    return runGit(cwd, args);
+  };
+  await assert.rejects(
+    ensureWorktree(repo, dir, 'hq/t-83', { platform: 'darwin', runGit: trailingSpaceRootGit, fs: trailingSpaceLinkFs }),
+    /không khớp gốc git/,
+  );
 });
 
-test('chuẩn hóa đường dẫn Git win32 cho topLevel, gitDirOf và checkedOutAt với dấu / và CRLF', async () => {
+test('chuẩn hóa đường dẫn Git win32 cho topLevel, gitDirOf và checkedOutAt với dấu /, CRLF và giữ khoảng trắng hợp lệ', async () => {
   assert.equal(normalizeGitPath('C:/Users/dev/repo/', 'win32'), 'C:\\Users\\dev\\repo');
   assert.equal(normalizeGitPath('//server/share/repo/', 'win32'), '\\\\server\\share\\repo');
   assert.equal(normalizeGitPath('\\\\?\\C:\\Users\\dev\\repo', 'win32'), 'C:\\Users\\dev\\repo');
   assert.equal(normalizeGitPath('\\\\?\\UNC\\server\\share\\repo', 'win32'), '\\\\server\\share\\repo');
   assert.equal(normalizeGitPath('/tmp/repo/', 'darwin'), '/tmp/repo');
+  assert.equal(normalizeGitPath('/project/node_modules ', 'darwin'), '/project/node_modules ');
 
   assert.equal(sameGitPath('c:/Users/Dev/Repo/', 'C:\\users\\dev\\repo', 'win32'), true);
   assert.equal(sameGitPath('\\\\?\\C:\\Users\\Dev\\Repo', 'C:/users/dev/repo', 'win32'), true);
   assert.equal(sameGitPath('C:\\Users\\Dev\\Repo', 'D:\\Users\\Dev\\Repo', 'win32'), false);
+  assert.equal(sameGitPath('C:/project①/node_modules', 'C:/project1/node_modules', 'win32'), false);
+  assert.equal(sameGitPath('C:/projectß/node_modules', 'C:/projectSS/node_modules', 'win32'), false);
+  assert.equal(sameGitPath('/project/node_modules ', '/project/node_modules', 'darwin'), false);
   assert.equal(sameGitPath('/tmp/Repo', '/tmp/repo', 'linux'), false);
 
   const runGit = async (_cwd, args) => {
     if (args[1] === '--show-toplevel') return { code: 0, out: 'C:/Users/dev/hq\r\n', err: '' };
-    if (args[1] === '--absolute-git-dir') return { code: 0, out: 'C:/Users/dev/hq/.git/worktrees/t-83', err: '' };
+    if (args[1] === '--absolute-git-dir') return { code: 0, out: 'C:/Users/dev/hq/.git/worktrees/t-83\r\n', err: '' };
     if (args[0] === 'worktree' && args[1] === 'list') {
       return {
         code: 0,
@@ -202,7 +275,7 @@ test('chuẩn hóa đường dẫn Git win32 cho topLevel, gitDirOf và checkedO
           'worktree C:/Users/dev/wt/t-83',
           'HEAD 2222222',
           'branch refs/heads/hq/t-83',
-        ].join('\r\n'),
+        ].join('\r\n') + '\r\n',
         err: '',
       };
     }
@@ -213,6 +286,9 @@ test('chuẩn hóa đường dẫn Git win32 cho topLevel, gitDirOf và checkedO
   assert.equal(await gitDirOf('C:\\Users\\dev\\wt\\t-83', { platform: 'win32', runGit }), 'C:\\Users\\dev\\hq\\.git\\worktrees\\t-83');
   assert.equal(await checkedOutAt('C:\\Users\\dev\\hq', 'hq/t-83', { platform: 'win32', runGit }), 'C:\\Users\\dev\\wt\\t-83');
   assert.equal(await checkedOutAt('C:\\Users\\dev\\hq', 'khong-ton-tai', { platform: 'win32', runGit }), '');
+
+  const spacedGit = async () => ({ code: 0, out: '/tmp/repo \r\n', err: '' });
+  assert.equal(await topLevel('/tmp/repo ', { platform: 'darwin', runGit: spacedGit }), '/tmp/repo ');
 });
 
 test('relatedRoots xử lý đúng dấu phân cách, gốc ổ đĩa, khác ổ và đường dẫn UNC trên win32', () => {
@@ -264,5 +340,6 @@ test('worktree thật kiểm tra gốc git và giữ nguyên node_modules gốc 
   assert.equal((await git(wt, ['status', '--porcelain'])).out, '');
 
   await removeWorktree(repo, wt);
+  assert.equal(fs.existsSync(wt), false);
   assert.equal(fs.existsSync(path.join(pkg, 'index.js')), true);
 });
