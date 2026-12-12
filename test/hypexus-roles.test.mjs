@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,9 +11,31 @@ import { DEPARTMENTS, ROLES, canAssign, chooseCoordinator, defaultPerms } from '
 import { buildCommand, cliVersion, parseAgyModels } from '../server/hq/adapters.mjs';
 import { buildPrompt } from '../server/hq/prompt.mjs';
 import { initRepo } from '../server/hq/git.mjs';
+import { writeFakeTaskChecks } from './fake-agent.mjs';
 import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
 isolateHqFixtures();
+
+test('Mỗi dev tự nghiệm thu tệp của mình khi vé còn lại chưa xong', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'hai-dev-'));
+  writeFakeTaskChecks(repo);
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  for (const [name, author, other] of [['a', 'codex', 'antigravity'], ['b', 'antigravity', 'codex']]) {
+    const file = path.join(repo, name + '.txt');
+    const check = (expected) => {
+      const result = spawnSync(process.execPath, ['--test', `test/${name}.test.mjs`], { cwd: repo, env, encoding: 'utf8' });
+      assert.ifError(result.error);
+      assert.equal(result.status, expected, result.stdout + result.stderr);
+    };
+    check(1);
+    fs.writeFileSync(file, `${other} T-2\n`);
+    check(1);
+    fs.writeFileSync(file, `${author} T-2\n`);
+    check(0);
+    fs.unlinkSync(file);
+  }
+});
 
 function fixture(t, previous) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hypexus-test-'));
@@ -94,12 +117,16 @@ test('Kế hoạch của CTO xuất hiện trong cả API và ngữ cảnh của
   const parent = store.ticket(ticket.id);
   engine.live.set('fake-cto', { agent: cto, ticket: parent, mode: 'work', run: { id: 'fake-cto', pass: 'test-cto' } });
   t.after(() => engine.live.delete('fake-cto'));
-  const work = { to: worker.id, title: 'Triển khai' };
+  const work = {
+    to: worker.id, title: 'Triển khai và kiểm thử',
+    scope: ['app.mjs', 'test/app.test.mjs'], accept: ['node --test test/app.test.mjs'],
+  };
   await assert.rejects(engine.agentOp('test-cto', 'task-create', work), /Lưu kế hoạch/);
   await engine.agentOp('test-cto', 'plan-save', { text: 'Mục tiêu thử\nDev triển khai rồi QA đối chiếu.' });
   await assert.rejects(engine.agentOp('test-cto', 'task-create', { ...work, depends: parent.id }), /ticket cấp trên/);
   await engine.agentOp('test-cto', 'task-create', work);
   const child = store.db.tickets.at(-1);
+  assert.deepEqual(child.scope, work.scope);
   const detail = await command(hq, '/hq/api/tickets/' + parent.id);
   assert.equal(detail.ticket.plan.by, cto.id);
   assert.match(detail.ticket.plan.text, /QA/);
@@ -219,27 +246,34 @@ test('CTO, Lead và thành viên chỉ giao việc trong phòng ban của dự �
     finally { engine.live.delete(pass); }
   }
 
+  const implementation = {
+    scope: ['app.mjs', 'test/app.test.mjs'], accept: ['node --test test/app.test.mjs'],
+  };
+  const coordination = { ...implementation, to: lead.agentId, title: 'Điều phối' };
   await asAgent(root, async (op, cto) => {
     const prompt = buildPrompt({ store, agent: cto, ticket: root, project: a, mode: 'work', cwd: repoA, branch: 'hq/test' });
     assert.match(prompt, /Mục tiêu A/);
     assert.match(prompt, /Yêu cầu A/);
     assert.match(prompt, /Phòng ban 1/);
     assert.doesNotMatch(await op('team'), /antigravity/);
-    await assert.rejects(op('task-create', { to: lead.agentId, title: 'Điều phối' }), /Lưu kế hoạch/);
+    await assert.rejects(op('task-create', coordination), /Lưu kế hoạch/);
     await op('plan-save', { text: 'CTO giao Tech Lead' });
-    await assert.rejects(op('task-create', { to: dev.agentId, title: 'Sai cấp' }), /không được giao/);
-    await op('task-create', { to: lead.agentId, title: 'Điều phối' });
+    await assert.rejects(op('task-create', { ...implementation, to: dev.agentId, title: 'Sai cấp' }), /không được giao/);
+    await op('task-create', coordination);
   });
   const leadTicket = store.db.tickets.at(-1);
   await asAgent(leadTicket, async (op) => {
-    await assert.rejects(op('task-create', { to: 'antigravity', title: 'Sai đội' }), /quyền làm dự án/);
+    await assert.rejects(op('task-create', { ...implementation, to: 'antigravity', title: 'Sai đội' }), /quyền làm dự án/);
     await assert.rejects(op('msg-send', { to: 'antigravity', body: 'Sai đội', act: 'query' }), /phạm vi dự án/);
     await op('plan-save', { text: 'Lead phân việc cho Dev' });
-    await op('task-create', { to: dev.agentId, title: 'Viết mã' });
+    await op('task-create', { ...implementation, to: dev.agentId, title: 'Viết mã và kiểm thử' });
   });
   const devTicket = store.db.tickets.at(-1);
   await asAgent(devTicket, async (op) => {
-    await op('msg-send', { to: lead.agentId, body: 'Trao đổi trong dự án' });
+    const ticketCount = store.db.tickets.length;
+    await op('msg-send', { to: lead.agentId, act: 'inform', body: 'Trao đổi trong dự án' });
+    assert.equal(store.db.tickets.length, ticketCount);
+    assert.equal(store.db.messages.at(-1).to, lead.agentId);
   });
   root.status = 'waiting';
   leadTicket.status = 'waiting';
