@@ -81,7 +81,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   const live = new Map(); // runId -> { child, run, ticket, agent, mode, decision, lastText }
   const starting = new Map(); // Giữ chỗ trong lúc Git chuẩn bị worktree, trước khi có tiến trình CLI.
   const commanderActions = new Set();
-  const peerSelections = new Set();
+  let peerGate, loadingPeerGate = false;
   let ci;
   const sessionEnds = new Map();
   const runsDir = path.join(dataDir, 'runs');
@@ -261,7 +261,9 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const candidates = poolMembers(ticket);
     const limits = budget();
     const ready = candidates.filter(a => hasQuota(a, limits) && hasCLI(a));
-    const to = ready.find(a => !runningFor(a.id)) || ready[0] || candidates[0];
+    const idle = ready.filter(a => !runningFor(a.id));
+    const queued = new Set(db().tickets.filter(isReady).map(t => t.status === 'review' ? t.reviewer : t.assignee));
+    const to = idle.find(a => !queued.has(a.id)) || idle[0] || ready[0] || candidates[0];
     if (!to) throw new Error(`Không có người bạn được giao với kỹ năng ${ticket.skill}`);
     return to;
   }
@@ -390,6 +392,11 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     return ticket?.status === 'done' && ticket.merged;
   }
   const depsDone = t => (t.dependsOn || []).every(id => fulfilled(store.ticket(id)));
+  function isReady(t) {
+    return !t.lock && !commanderActions.has(t.id) && ((t.status === 'todo' && depsDone(t)) ||
+      (t.status === 'review' && !t.commanderReviewRequested && (t.reviewer || t.peerReview)));
+  }
+  const isPeer = t => t.status === 'review' && t.peerReview === true;
   const childrenOf = t => db().tickets.filter(k => k.parentId === t.id);
   function childResults(kids) {
     return kids.map(k => ({ id: k.id, assignee: k.assignee, status: k.status, merged: k.merged, result: k.result,
@@ -420,22 +427,29 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     delete t.reviewRequestedAt;
   }
 
-  async function choosePeer(t) {
-    if (peerSelections.has(t.id)) return;
-    peerSelections.add(t.id);
+  async function loadPeerGate() {
+    loadingPeerGate = true;
+    try { peerGate = (await workflowModule('gate')) ?? null; }
+    catch (err) { log.error('[hq] peer review', err); peerGate = null; }
+    loadingPeerGate = false;
+    kick(); // Chọn người trên hàng chờ mới nhất, sau khi nạp xong mô-đun.
+  }
+
+  function choosePeer(t) {
     try {
-      const gate = await workflowModule('gate');
-      if (shuttingDown || t.status !== 'review' || !t.peerReview || t.commanderReviewRequested ||
-          t.reviewer || t.lock || commanderActions.has(t.id)) return;
       const candidates = rosterFor(t.projectId).filter(a => canReview(a, t) && hasCLI(a));
       const author = memberFor(t.projectId, t.assignee) || store.agent(t.assignee) || { id: t.assignee };
       const limits = budget();
-      const peer = gate?.pickPeer(candidates.filter(a => !runningFor(a.id) && hasQuota(a, limits)), author);
+      const available = candidates.filter(a => !runningFor(a.id) && hasQuota(a, limits));
+      const selected = peerGate?.pickPeer(available, author);
+      const peer = available.find(a => a.id === selected?.id);
       if (peer) {
         t.reviewer = peer.id;
         note(t, 'hệ thống', `Chuyển peer review cho ${peer.name}`);
-        store.save(); kick();
-      } else if ((!gate || !candidates.length) && !t.commanderReviewRequested) {
+        store.save();
+        return peer;
+      }
+      if (!peerGate || !candidates.length) {
         requestCommanderReview(t); store.save();
       }
     } catch (err) {
@@ -443,29 +457,37 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         note(t, 'hệ thống', `Không chọn được peer review: ${err.message}`, 'error');
         requestCommanderReview(t); store.save();
       }
-    } finally { peerSelections.delete(t.id); }
+    }
   }
 
-  function tick() {
+  function tick(polling = false) {
     if (shuttingDown) return;
     const s = db().settings;
     if (!s.autoRun) return;
     const queue = db().tickets
-      .filter((t) => !t.lock && !commanderActions.has(t.id) && ((t.status === 'todo' && depsDone(t)) ||
-        (t.status === 'review' && !t.commanderReviewRequested && (t.reviewer || t.peerReview))))
-      .sort((a, b) => (b.priority - a.priority) || (a.createdAt - b.createdAt));
+      .filter(isReady)
+      .sort((a, b) => (b.priority - a.priority) || Number(isPeer(b)) - Number(isPeer(a)) || (a.createdAt - b.createdAt));
     const waitingWriters = [];
     for (const t of queue) {
       const mode = t.status === 'review' ? 'review' : 'work';
       let member = memberFor(t.projectId, mode === 'review' ? t.reviewer : t.assignee);
       if (mode === 'work' && member) member = scheduleAssignee(t, member);
       if (t.status === 'blocked') continue;
-      const agent = structuredClone(member);
-      if (mode === 'review' && t.peerReview && (!canReview(agent, t) || !hasQuota(agent) || !hasCLI(agent) || runningFor(agent.id))) {
+      if (isPeer(t) && (!canReview(member, t) || !hasQuota(member) || !hasCLI(member) || runningFor(member.id))) {
         if (t.reviewer) { t.reviewer = ''; store.save(); }
-        void choosePeer(t);
-        continue;
+        if (peerGate === undefined) {
+          if (!loadingPeerGate) {
+            void loadPeerGate();
+            return;
+          }
+          // Kick xen giữa không lấy mất ghế. Nếu mô-đun treo, vòng poll vẫn cấp việc.
+          if (!polling) return;
+          continue;
+        }
+        member = choosePeer(t);
+        if (!member) continue;
       }
+      const agent = structuredClone(member);
       if (runningSlots().length >= (s.maxConcurrent || 3)) continue;
       if (mode === 'review' && (!canReview(agent, t) || !hasQuota(agent) || !hasCLI(agent))) {
         t.reviewer = pickReviewer(t)?.id || '';
@@ -534,7 +556,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       store.save();
     }
   }
-  const poll = setInterval(tick, 4000).unref();
+  const poll = setInterval(() => tick(true), 4000).unref();
 
   function shutdown() {
     return shuttingDown ||= (async () => {
