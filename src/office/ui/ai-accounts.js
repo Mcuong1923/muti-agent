@@ -266,9 +266,57 @@ function renderTabs(tools) {
   }));
 }
 
+// HQ profiles are independent of IDE seats. Only the local Office reads the HQ endpoint.
+const HQ_REFRESH_MS = 60000;
+let hqAccounts = [], hqLastAttempt = 0, hqLoading = false;
+export function safeHqEmail(value) {
+  return typeof value === 'string' && /^[^@\s]*[*•●…][^@\s]*@[^@\s]+$/.test(value) ? value : '';
+}
+export function hqSection(accounts) {
+  const s = el('section', 'ai-sec'), hqHead = el('div', 'ai-head'), title = el('span');
+  title.append(el('b', null, 'HQ'));
+  hqHead.append(title, el('span', 'ai-sub', tr('ai.count', { n: accounts.length })));
+  s.append(hqHead);
+  for (const a of accounts) {
+    const b = el('div', 'acct-block ai-acct');
+    const name = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' }[a.kind] || 'CLI';
+    const h = el('div', 'plan-other acct-head');
+    h.append(el('b', 'acct-name', name));
+    const email = safeHqEmail(a.maskedEmail);
+    if (email) h.append(el('span', 'acct-meta', email));
+    b.append(h);
+    if (Number.isFinite(a.until) && a.until > Date.now() && Number.isFinite(new Date(a.until).getTime())) b.append(el('small', 'acct-warn', tr('ai.out', { when: resetText(a.until) })));
+    const windows = Array.isArray(a.windows) ? a.windows.filter((w) => w && typeof w === 'object') : [];
+    for (const w of windows) {
+      const pct = Number.isFinite(w.pct) && w.pct >= 0 && w.pct <= 100 ? w.pct : null;
+      const reset = Number.isFinite(w.resetsAt) && w.resetsAt > 0 && Number.isFinite(new Date(w.resetsAt).getTime()) ? w.resetsAt : null;
+      const label = typeof w.label === 'string' && !w.label.includes('@') ? w.label : typeof w.key === 'string' && !w.key.includes('@') ? w.key : name;
+      bar(b, label, pct, reset);
+    }
+    if (!windows.length) b.append(el('small', 'plan-other-note', tr('mac.meter.noData')));
+    s.append(b);
+  }
+  return s;
+}
+function drawHq(box) {
+  let root = $('plan-hq-accounts');
+  if (!state.isLocal || !hqAccounts.length) { if (root) root.remove(); return; }
+  if (!root) { root = el('div'); root.id = 'plan-hq-accounts'; box.after(root); }
+  root.replaceChildren(hqSection(hqAccounts));
+}
+function loadHq(box) {
+  if (!state.isLocal || $('pop-plan')?.hidden !== false || hqLoading || Date.now() - hqLastAttempt < HQ_REFRESH_MS) return;
+  hqLoading = true; hqLastAttempt = Date.now();
+  fetch('/hq/api/accounts', { headers: { 'X-HQ': '1' }, cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error('HQ unavailable'); return r.json(); })
+    .then((data) => { hqAccounts = data?.ok === true && Array.isArray(data.accounts) ? data.accounts.filter((a) => a && typeof a === 'object') : []; })
+    .catch(() => { hqAccounts = []; })
+    .finally(() => { hqLoading = false; drawHq(box); });
+}
+
 /** The tabs and the section, drawn again on every change (not while a button in it is being pressed). */
 export function renderAi() {
   const box = $('plan-ai'); if (!box) return;
+  drawHq(box); loadHq(box);
   const ai = state.ai, showCodex = !!ai?.codex && (ai.codex.cli || ai.codex.list.length), showAg = !!ai?.ag && (ai.ag.note !== 'noDb' || ai.ag.list.length);
   renderTabs([{ k: 'claude', name: 'Claude', line: claudeLine() }, showCodex && { k: 'codex', name: 'Codex', line: codexLine(ai.codex) }, showAg && { k: 'ag', name: 'Antigravity', line: agLine(ai.ag) }].filter(Boolean));
   box.hidden = (!showCodex && !showAg) || tab === 'claude';
