@@ -79,12 +79,13 @@ const family = (n) => String(n || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
 export function quotaRows(models, picked = 0, now = Date.now()) {
   const fams = new Map();
   for (const m of models || []) {
-    if (m.left === null) continue;
-    const k = family(m.name), left = m.resetsAt && m.resetsAt <= now ? 1 : m.left, f = fams.get(k);
-    if (!f || left < f.left) fams.set(k, { key: k, label: k, left, resetsAt: m.resetsAt, picked: f?.picked || m.id === picked });
+    if (!Number.isFinite(m.left) || m.left < 0 || m.left > 1) continue;
+    const k = family(m.name), stale = !!m.resetsAt && m.resetsAt <= now, f = fams.get(k);
+    if (!k) continue;
+    if (!f || (f.stale && !stale) || (f.stale === stale && m.left < f.left)) fams.set(k, { key: k, label: k, left: m.left, resetsAt: m.resetsAt, stale, picked: f?.picked || m.id === picked });
     else if (m.id === picked) f.picked = true;
   }
-  return [...fams.values()].sort((a, b) => b.picked - a.picked).map((f) => ({ ...f, pct: Math.round((1 - f.left) * 100) }));
+  return [...fams.values()].sort((a, b) => b.picked - a.picked).map((f) => ({ ...f, pct: f.stale ? null : Math.round((1 - f.left) * 100) }));
 }
 /** Until when an account is out of the model in use (the picked one; else its first): 0 = it has room. `level`: what
  *  counts as out (LOW: nearly). */
@@ -316,7 +317,7 @@ export function createAntigravityAccounts({ dir, db, app, busyIn = async () => 0
     return {
       note, app: app.name, running, now: seatId, auto: !!st.auto, away: st.away !== false, awayMin, canRestart: !!(app.quit && app.launch), pending: st.pending, picked: m ? family(m.name) : '',
       adding: adding && { state: adding.state, name: adding.name || '' },
-      list: ordered().map((a) => ({ id: a.id, email: a.email, name: a.name, tier: a.tier, tierName: a.tierName, label: a.label, at: a.at, rows: quotaRows(a.models, picked, t).slice(0, 3), until: outUntil(a, picked, t) })),
+      list: ordered().map((a) => ({ id: a.id, email: a.email, name: a.name, tier: a.tier, tierName: a.tierName, label: a.label, at: a.at, rows: quotaRows(a.models, picked, t), until: outUntil(a, picked, t) })),
     };
   }
 

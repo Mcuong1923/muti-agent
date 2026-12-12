@@ -23,6 +23,18 @@ function setup() {
 }
 const idOf = (ag, who) => ag.out().list.find((a) => a.email === `${who}@example.com`)?.id;
 
+test('expired model readings remain unknown and fresh alternatives take precedence', () => {
+  const now = 2_000_000_000_000;
+  const models = [
+    { id: 1, name: 'Gemini Pro (High)', left: 0, resetsAt: now },
+    { id: 2, name: 'Gemini Pro (Low)', left: 0.25, resetsAt: now + 1000 },
+    { id: 3, name: 'Claude Sonnet', left: 0.1, resetsAt: now - 1 },
+    { id: 4, name: 'Invalid', left: NaN, resetsAt: now + 1000 },
+  ];
+  const rows = quotaRows(models, 1, now);
+  assert.deepEqual(rows.map((r) => [r.label, r.pct, r.picked]), [['Gemini Pro', 75, true], ['Claude Sonnet', null, false]]);
+});
+
 test('the IDE\'s records: the sign-in, the account and its quotas, the model in use', () => {
   const t = tokenOf(token('a'));
   assert.equal(t.refresh, '1//refresh-a'); assert.equal(t.expires, 1_900_000_000_000);

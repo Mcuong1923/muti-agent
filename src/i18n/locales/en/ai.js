@@ -32,6 +32,9 @@ export default {
   },
   ag: {
     model: 'model in use: {model}',
+    staleQuota: 'Model quota has passed its reset time; waiting for Antigravity to update it.',
+    noQuota: 'Antigravity has not saved model quota for this account.',
+    groupUnavailable: 'The database has no 5-hour and weekly limits for the Gemini / Claude + GPT groups.',
     noDb: "Couldn't read {app}'s settings (is {app} installed, and the sqlite3 program?).",
     pending: 'Switches to {name} while you are away for a bit, or when you close {app}.',
     restartNow: 'Close and reopen now',
