@@ -48,22 +48,30 @@ test('summary kiểm cấu hình trên nguyên văn và giữ thụt lề trong 
 });
 
 test('summary và reviewDiff nhận diện mã PIN trong câu và giữ mô tả pin', () => {
-  for (const value of ['Mã PIN là ' + fakePin, 'PIN is ' + fakePin, 'Mã PIN: ' + fakePin]) {
+  for (const value of ['Mã PIN là ' + fakePin, 'PIN is ' + fakePin, 'Mã PIN: ' + fakePin,
+    'Mã PIN: ' + fakePin + ' mAh', 'Mã PIN ' + fakePin + ' mAh', 'PIN: ' + fakePin + '%',
+    'ENTRY_PIN = ' + fakePin + ' mAh']) {
     assert.equal(summary(lines('Đầu.', value, 'Cuối.')), 'Đầu. Cuối.', value);
-  }
-  for (const value of ['Mã PIN là ' + fakePin, 'Mã PIN: ' + fakePin]) {
     for (const change of [{ old: value }, { next: value }]) {
       assert.throws(() => reviewDiff(patch(change)), /bí mật/);
     }
   }
   assert.equal(summary(lines('Đầu.', 'Mã PIN là', fakePin, 'Cuối.')), 'Đầu. Cuối.');
+  assert.equal(summary(lines('Đầu.', 'mã pin', 'là ' + fakePin, 'Cuối.')), 'Đầu. Cuối.');
   const split = patch().replace('+1 @@', '+1,2 @@').replace('+Giá trị mới', `+Mã PIN là\n+${fakePin}`);
   assert.throws(() => reviewDiff(split), /bí mật/);
 
-  const battery = 'Pin 5000 mAh dùng cả ngày.';
-  assert.equal(summary(lines('Đầu.', battery, 'Cuối.')), `Đầu. ${battery} Cuối.`);
-  const diff = patch({ old: 'Pin 4000 mAh dùng nửa ngày.', next: battery });
-  assert.equal(reviewDiff(diff), diff);
+  for (const battery of ['Pin 5000 mAh dùng cả ngày.', 'Pin: 5000 mAh dùng cả ngày.', 'Phần trăm pin: 80%.',
+    'Pin: 4,5 Ah.', 'Pin: 100%.', 'PIN 100%.']) {
+    assert.equal(summary(lines('Đầu.', battery, 'Cuối.')), `Đầu. ${battery} Cuối.`);
+    for (const change of [{ old: battery }, { next: battery }]) {
+      const diff = patch(change);
+      assert.equal(reviewDiff(diff), diff);
+    }
+  }
+  const mixed = 'Pin: 5000 mAh. Mã PIN: ' + fakePin;
+  assert.equal(summary(lines('Đầu.', mixed, 'Cuối.')), 'Đầu. Cuối.');
+  assert.throws(() => reviewDiff(patch({ next: mixed })), /bí mật/);
 });
 
 test('summary loại SQL và mã nhiều dòng, giữ các đoạn văn xung quanh', () => {
@@ -95,6 +103,30 @@ test('summary loại SELECT có bí danh ngầm trên một hoặc nhiều dòng
     assert.equal(summary(lines('Đầu.', query, 'Cuối.')), 'Đầu. Cuối.', query);
   }
   for (const prose of ['Select a language from the menu.', 'Please select a language from the available options.']) {
+    assert.equal(summary(lines('Đầu.', prose, 'Cuối.')), `Đầu. ${prose} Cuối.`);
+  }
+});
+
+test('summary loại SELECT tính toán trên một hoặc nhiều dòng', () => {
+  for (const query of ['SELECT price * quantity AS total FROM items;',
+    'select items.price*items.quantity-total discount from items;',
+    'SELECT price / 2 AS half, price + fee AS total FROM items;',
+    'SELECT price * (quantity + 1) AS total FROM items;',
+    lines('SELECT price * quantity AS total,', '      name', 'FROM items;'),
+    lines('SELECT price * quantity AS total', '     , name', 'FROM items;')]) {
+    assert.equal(summary(lines('Đầu.', query, 'Cuối.')), 'Đầu. Cuối.', query);
+  }
+});
+
+test('summary loại khai báo destructuring, import Python và khối điều kiện JavaScript', () => {
+  for (const block of ['const { name } = item;', lines('let [', '  first, second', '] = items;'),
+    lines('import math', 'print(math.pi)'), "import pathlib as paths, sys # Don't export this",
+    lines('if (ok) {', '  showMessage();', '}'),
+    lines('if (', '  ok', ') {', '  showMessage();', '}'),
+    lines("if (ok) { // Don't show code", '  showMessage();', '} else {', '  showFallback();', '}')]) {
+    assert.equal(summary(lines('Đầu.', block, 'Cuối.')), 'Đầu. Cuối.', block);
+  }
+  for (const prose of ['Import public data.', 'if (applicable), write a summary.', 'Chọn mục {tên} từ biểu mẫu.']) {
     assert.equal(summary(lines('Đầu.', prose, 'Cuối.')), `Đầu. ${prose} Cuối.`);
   }
 });

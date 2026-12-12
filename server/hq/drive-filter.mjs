@@ -7,26 +7,38 @@ const blockedSegment = /^(?:data|office-data|node_modules|\.git|\.next.*|\.env(?
 const pathMention = /(?:^|[^\p{L}\p{N}_.-])(?:(?:data|office-data)(?=[/\\])|(?:node_modules|\.git|\.next[\w.-]*|\.aws|\.ssh|\.gnupg|\.kube|\.npmrc|\.netrc|\.pypirc|\.htpasswd|\.env(?:[.-][\w.-]+|rc)?|(?:db|auth|oauth_creds|tokens?|vapid|\.claude)\.json|[\w.-]+\.(?:pem|key|p12|pfx|jks|kdbx|sqlite[23]?|db)|(?:credentials?|secrets?|service[-_]?account)\.[\w.-]+|id_(?:rsa|dsa|ecdsa|ed25519))(?=$|[^\p{L}\p{N}_-]))/iu;
 const privateKey = /-----BEGIN [A-Z0-9 -]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 -]*PRIVATE KEY(?: BLOCK)?-----|$)/gi;
 const credential = /-----BEGIN [A-Z0-9 -]*PRIVATE KEY(?: BLOCK)?-----|\b(?:AIza[\w-]{12,}|(?:sk|pk|rk)-[\w-]{8,}|gh[pousr]_[\w]{10,}|github_pat_[\w_]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[\w-]{10,}|eyJ[\w-]+\.eyJ[\w-]+)|:\/\/[^\s/:@]+:[^\s/@]+@/i;
+const batteryReading = String.raw`(?:\d+(?:[.,]\d+)?[ \t]*(?:mAh|Ah|mWh|Wh|kWh|mV|V|mW|W)\b|(?:100(?:[.,]0+)?|\d{1,2}(?:[.,]\d+)?)[ \t]*%)`;
 const secretName = String.raw`(?:[\w-]{0,64}?(?:api[_ -]?key|access[_ -]?key|secret[_ -]?key|private[_ -]?key|ssh[_ -]?key|password|passwd|credential|authorization|database[_ -]?url|(?:client|app)[_ -]?secret|(?:access|auth|refresh|session|bearer|id)[_ -]?token|session[_ -]?cookie|(?:entry|login|admin)[_ -]?pin)[\w-]{0,32}|(?:[\w-]{1,64}[_-])?(?:pwd|secret|token|cookie|pin)(?:s|[_-][\w-]{1,32}|code|number)?|mật\s+khẩu|mã\s+pin)`;
-const secretLabel = String.raw`(?:^|[^\p{L}\p{N}_-])${secretName}["'\x60*_]{0,3}\]?[ \t]*`;
+const secretLabel = String.raw`(?:^|[^\p{L}\p{N}_-])(?!pin\*{0,2}[ \t]*:[ \t]*${batteryReading})${secretName}["'\x60*_]{0,3}\]?[ \t]*`;
 const secretAssignment = new RegExp(secretLabel + String.raw`(?::(?!:)|=)(?!=)`, 'iu');
 const assignmentBreak = new RegExp(secretLabel + String.raw`\n(?:[ \t]*\n)*[ \t]*(?::(?!:)|=)(?!=)`, 'iu');
 const bearer = /\bbearer\s+[\w./+=-]{8,}/iu;
-const pinLabel = String.raw`(?:\bPIN|(?:^|[^\p{L}\p{N}_-])[Mm][Ãã][ \t]+[Pp][Ii][Nn]|^[ \t>"'\x60*_+-]*[Pp][Ii][Nn])["'\x60*_]{0,3}`;
+const pinDecoration = String.raw`["'\x60*_]{0,3}`;
+const explicitPinLabel = String.raw`(?:^|[^\p{L}\p{N}_-])[Mm][Ãã][ \t]+[Pp][Ii][Nn]${pinDecoration}`;
+const pinLabel = String.raw`(?:\bPIN|^[ \t>"'\x60*_+-]*[Pp][Ii][Nn])${pinDecoration}`;
 const pinCopula = String.raw`(?:[Ll][Àà]|[Ii][Ss])`;
 const pinDigits = String.raw`[0-9]{3,}\b`;
-const pinValue = String.raw`(?:${pinCopula}[ \t]+${pinDigits}|${pinDigits}(?![ \t]*(?:mAh|Ah|mWh|Wh|kWh|mV|V|mW|W)\b))`;
-const pinPhrase = new RegExp(String.raw`${pinLabel}[ \t]+${pinValue}`, 'mu');
-const pinBreak = new RegExp(String.raw`${pinLabel}(?:[ \t]+${pinCopula})?[ \t]*\n(?:[ \t]*\n)*[ \t]*${pinValue}`, 'mu');
+const explicitPinValue = String.raw`(?:${pinCopula}[ \t]+)?${pinDigits}`;
+const pinValue = String.raw`(?:${pinCopula}[ \t]+${pinDigits}|(?!${batteryReading})${pinDigits})`;
+const pinLineBreak = String.raw`(?:[ \t]+${pinCopula})?[ \t]*\n(?:[ \t]*\n)*[ \t]*`;
+const pinPhrase = new RegExp(String.raw`${explicitPinLabel}[ \t]+${explicitPinValue}|${pinLabel}[ \t]+${pinValue}`, 'mu');
+const pinBreak = new RegExp(String.raw`${explicitPinLabel}${pinLineBreak}${explicitPinValue}|${pinLabel}${pinLineBreak}${pinValue}`, 'mu');
 const sqlStart = /\b(?:(?:insert|replace|merge)\s+into\b|delete\s+from\b|update\s+\S+\s+set\b|(?:create|alter|drop|truncate)\s+(?:(?:or\s+replace|temporary|unique)\s+)?(?:table|view|index|database|schema|function|procedure|trigger)\b|with\s+(?:recursive\s+)?[\w."-]+\s+as\s*\(|copy\s+\S[^\n;]*\s+from\s+stdin\b|(?:grant|revoke)\s+.+\s+on\s+|set\s+(?:search_path|role)\b|begin\s+transaction\b)/iu;
-const sqlColumn = String.raw`(?:[\w.$*]+|"[^"]+"|\x60[^\x60]+\x60|\[[^\]]+\])`;
-const sqlField = String.raw`${sqlColumn}(?:[ \t]+(?:as[ \t]+)?${sqlColumn})?`;
+const sqlIdentifier = String.raw`(?:[\w$]+|"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^\]\n]+\])`;
+const sqlColumn = String.raw`${sqlIdentifier}(?:\.${sqlIdentifier})*`;
+const sqlOperand = String.raw`(?:${sqlColumn}|'[^'\n]*')`;
+const sqlOperator = String.raw`[ \t]*(?:[-+*/%]|\|\|)[ \t]*`;
+const sqlTerm = String.raw`(?:${sqlOperand}|\([ \t]*${sqlOperand}(?:${sqlOperator}${sqlOperand})*[ \t]*\))`;
+const sqlField = String.raw`(?:\*|${sqlColumn}\.\*|${sqlTerm}(?:${sqlOperator}${sqlTerm})*)(?:[ \t]+(?:as[ \t]+)?${sqlIdentifier})?`;
 const selectProse = String.raw`(?:(?:a|an|the)[ \t]+)?[\p{L}-]+[ \t]+from[ \t]+(?:a|an|the)[ \t]+[\p{L}-]+(?:(?:[ \t]+[\p{L}-]+)*[.!?])?[ \t]*$`;
 const sqlSelect = new RegExp(String.raw`\bselect[ \t]+(?!${selectProse})(?:distinct[ \t]+)?(?:\*|['"(0-9]|[\w.]+\s*\(|${sqlField}(?:[ \t]*,[ \t]*${sqlField})*(?:[ \t]+from\b|[ \t]*[,;]\s*$))`, 'iu');
 const sqlLead = /^\s*(?:select|insert|replace|merge|update|delete|with|create|alter|drop|truncate|copy)\s*$/iu;
 const sqlContinuation = /^\s*(?:[(),;'"`$]|--|\/\*|(?:from|into|values|where|set|as|join|inner|left|right|cross|full|on|and|or|order\s+by|group\s+by|having|limit|offset|union|returning|select|commit|rollback|end)\b|[\w.*]+(?:[,;)]\s*|\s*(?:=|<>|!=|<=|>=|::).*)$)/iu;
 const sqlNeedsValue = /(?:[,=]|\b(?:select|distinct|insert|into|replace|merge|update|delete|with|recursive|create|alter|drop|truncate|copy|from|where|set|as|join|on|values|by|table|view|index|function|procedure))\s*$/iu;
-const sourceLine = /(?:^|\s)(?:(?:const|let|var)\s+[\p{L}_$][\w$]*(?:\s*[:=]|;)|export\s+(?:default\s+|\{|\*\s+|type\s+\w+\s*=)|(?:async\s+)?function\s*\w*\s*\(|class\s+\w+\s*(?:extends\s+\w+\s*)?\{|from\s+[\w.]+\s+import\s+|import\s+(?:[\w.*{}, ]+\s+from\s+|[{"'])|def\s+\w+\(|return\s+[^\s].*;)|=>|^\s*(?:[\w.$-]+\s*=|\$\s+\S|#!|[\w.$]+\([^)]*\)\s*;?$|[{}\[\];]+[,;]?\s*$)|<\/?[a-z][\w.-]*(?:\s+[^>]*|\/?)>/iu;
+const sourceLine = /(?:^|\s)(?:(?:const|let|var)\s+(?:[\p{L}_$][\w$]*(?:\s*[:=]|;)|[{\[])|export\s+(?:default\s+|\{|\*\s+|type\s+\w+\s*=)|(?:async\s+)?function\s*\w*\s*\(|class\s+\w+\s*(?:extends\s+\w+\s*)?\{|from\s+[\w.]+\s+import\s+|import\s+(?:[\w.*{}, ]+\s+from\s+|[{"'])|def\s+\w+\(|return\s+[^\s].*;)|=>|^\s*(?:[\w.$-]+\s*=|\$\s+\S|#!|[\w.$]+\([^)]*\)\s*;?$|[{}\[\];]+[,;]?\s*$)|<\/?[a-z][\w.-]*(?:\s+[^>]*|\/?)>/iu;
+const javascriptBlock = /^\s*(?:(?:(?:else\s+)?if|for(?:\s+await)?|while|switch|with|catch)\s*\((?:.*\)\s*\{|[ \t]*$)|(?:else|try|catch|finally|do)\s*\{)/u;
+const pythonModule = String.raw`[\p{L}_][\p{L}\p{N}_.]*(?:[ \t]+as[ \t]+[\p{L}_][\p{L}\p{N}_]*)?`;
+const pythonImport = new RegExp(String.raw`^[ \t]*import[ \t]+${pythonModule}(?:[ \t]*,[ \t]*${pythonModule})*[ \t]*(?:[;#]|\\[ \t]*$|$)`, 'u');
 const pythonBlock = /^[ \t]*(?:(?:async[ \t]+)?def[ \t]+[\p{L}_][\p{L}\p{N}_]*[ \t]*\(|class[ \t]+[\p{L}_][\p{L}\p{N}_]*[ \t]*[(:])/u;
 const fence = /^\s*(`{3,}|~{3,})(.*)$/u;
 const pastedDiff = /^(?:diff --git |index [\da-f]+\.\.[\da-f]+|(?:old mode|new mode|new file mode|deleted file mode|(?:dis)?similarity index|rename from|rename to|copy from|copy to) |--- |\+\+\+ |@@ |[ +-]|\\ No newline at end of file)/u;
@@ -45,13 +57,13 @@ function containsSecret(text, secrets) {
 
 // Theo dõi giá trị nhiều dòng để các dòng thân khối không lọt qua bộ lọc từng dòng.
 function scanBlock(line, state, sql = false) {
-  const tokens = sql ? /--|\/\*|\*\/|\$[\w]*\$|\\.|''|""|``|['"`(){}\[\];]/g : /\\.|['"`(){}\[\]#]/g;
+  const tokens = sql ? /--|\/\*|\*\/|\$[\w]*\$|\\.|''|""|``|['"`(){}\[\];]/g : /\/\/|\/\*|\*\/|\\.|['"`(){}\[\]#]/g;
   for (const [token] of line.matchAll(tokens)) {
     if (state.quote) {
       if (state.quote === token || (state.quote === '/*' && token === '*/')) state.quote = '';
-    } else if (token === '--' || (token === '#' && state.pythonIndent !== undefined)) {
+    } else if (token === '--' || (token === '//' && state.language === 'javascript') || (token === '#' && state.language === 'python')) {
       break;
-    } else if (/^(?:['"`]|\/\*|\$[\w]*\$)$/u.test(token)) {
+    } else if (/^(?:['"`]|\$[\w]*\$)$/u.test(token) || (token === '/*' && (sql || state.language === 'javascript'))) {
       state.quote = token;
     } else if (/^[([{]$/u.test(token)) {
       state.depth++;
@@ -118,7 +130,7 @@ export function summary(value, secrets = []) {
     const continuingSql = sql && (openBlock(sql) || sql.needsValue || sqlContinuation.test(content));
     if (!continuingSql && !source && pythonBlock.test(content)) {
       sql = null;
-      source = { quote: '', depth: 0, pythonIndent: markdown.search(/\S/u) };
+      source = { quote: '', depth: 0, language: 'python', pythonIndent: markdown.search(/\S/u) };
       scanBlock(content, source);
       continue;
     }
@@ -143,7 +155,7 @@ export function summary(value, secrets = []) {
 
     if (sql && !content.trim()) continue;
     if (continuingSql || sqlStart.test(content) || sqlSelect.test(content) || sqlLead.test(content) ||
-        (/^\s*(?:select|update|copy)\b/iu.test(content) && /^\s*(?:from|set)\b/iu.test(next))) {
+        (/^\s*(?:select|update|copy)\b/iu.test(content) && /^\s*(?:(?:from|set)\b|,)/iu.test(next))) {
       if (!continuingSql) sql = { quote: '', depth: 0, copy: /\bcopy\b/iu.test(content) };
       copied = sql.copy && (/\bfrom\s+stdin\b/iu.test(content) || (sql.from && /^\s*stdin\b/iu.test(content)));
       sql.from = /\bfrom\s*$/iu.test(content);
@@ -166,8 +178,9 @@ export function summary(value, secrets = []) {
     indentedCode = false;
     const prose = stripInlineCode(content);
     if (pathMention.test(prose.normalize('NFKC'))) continue;
-    if (sourceLine.test(prose)) {
-      source = { quote: '', depth: 0 };
+    const isPythonImport = pythonImport.test(prose);
+    if (isPythonImport || sourceLine.test(prose) || javascriptBlock.test(prose)) {
+      source = { quote: '', depth: 0, language: isPythonImport ? 'python' : 'javascript' };
       scanBlock(prose, source);
       if (!openBlock(source) && !/(?:=|=>|\\)\s*$/u.test(prose)) source = null;
       continue;
