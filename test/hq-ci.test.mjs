@@ -92,6 +92,32 @@ test('CI cho qua mã nguồn T-184 với fixture chỉ sinh lúc chạy', () => 
   }
 });
 
+test('CI chỉ nhận đúng dòng T-147 ở hunk của tệp kiểm thử cũ', () => {
+  const file = 'test/hq-drive-filter.test.mjs';
+  const sample = "  assert.equal(summary('Một phần công khai\\n" + pemMarker() + "\\nNỘI DUNG'), 'Một phần công khai');";
+  const patch = (name, diff) => `diff --git a/${name} b/${name}\n@@ -1 +1 @@\n${diff}`;
+  for (const prefix of ['+', '-', ' ']) assert.equal(scanCIDiff([file], patch(file, prefix + sample)), '');
+  const clean = patch(file, '+' + sample);
+  for (const changed of ['+' + sample, clean + ' ', clean + '\n+' + pemMarker(),
+    patch('other.mjs', '+' + sample), clean + '\n' + patch('other.mjs', '+' + sample),
+    clean + '\ncommit ' + head + '\n ' + sample]) {
+    assert.match(scanCIDiff([file, 'other.mjs'], changed), /bí mật/);
+  }
+  assert.match(scanCIDiff([], clean), /bí mật/);
+  assert.match(scanCIDiff([file, 'data/x'], clean), /đường dẫn/);
+  assert.equal(scanCIDiff([file], fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8')), '');
+});
+
+test('CI chỉ nhận đúng dòng bị xóa của T-184, vẫn từ chối thêm lại', () => {
+  const file = 'tests/unit/redact.test.mjs';
+  const sample = "  assert.match(redact('git clone https://" + 'gh' + 'p_' + 'ABCDEFGHIJ' + '1234567890' + "@github.com/x/y'), /•••/);";
+  const patch = `diff --git a/${file} b/${file}\n@@ -1 +1 @@\n`;
+  assert.equal(scanCIDiff([file], patch + '-' + sample), '');
+  for (const line of ['+' + sample, ' ' + sample, '-' + sample + ' ']) {
+    assert.match(scanCIDiff([file], patch + line), /bí mật/);
+  }
+});
+
 test('CI chặn OAuth JSON ngắn qua runner giả và che log vé sửa', async t => {
   const marker = randomBytes(6).toString('hex');
   const payload = JSON.stringify({ access_token: marker, refreshToken: marker, client_secret: marker });

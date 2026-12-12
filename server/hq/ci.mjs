@@ -13,6 +13,23 @@ const INERT_FIXTURE_LINES = new Set([
   'b333ea4ae198d089651eba5cd650290fb1fa606cb1c713af8e6845dc67649dee',
 ]);
 
+// Các fixture tổng hợp đã xuất hiện trong lịch sử trước khi chuyển sang sinh
+// khi chạy. Chỉ nhận đúng dòng trong hunk của tệp đã duyệt. Hai mẫu T-184
+// chỉ hợp lệ ở phía bị xóa, không cho phép đưa trở lại.
+const OLD_TEST_LINES = new Map([
+  ['test/hq-drive-filter.test.mjs', new Set([
+    '3cbc9702561377ef67e3a46e398bea4aeaffdc59febacc5ea52259c0e65dd4fa',
+    '68254887f35f43bce791d59fe48f15d2cbeda2bbbffd61b7e083b2e640e17f01',
+    'cd1ebab9c1efe617c732d316c8e781040269baa726d81fb9dcebde8dfe83518b',
+    'd4280f18155aa02ccfd5ec2a430bb5fcab2dc38a4c4f888a1765c63bdad5919f',
+    'e9ee07241d91e70c546a7da19d108a72179cfb64a71b9f0423a2e727e54af0b4',
+  ])],
+  ['tests/unit/redact.test.mjs', new Set([
+    '68519818e393c3fe689c4fbcfe5cdd2e54473203da883306397f7029ae2506cb',
+    'daa1d3f9fe55243bcca99bd15bd57d812a31d78f0efad551ee314429487e09ca',
+  ])],
+]);
+
 export function allowedCIRef(branch) {
   return branch === BRANCH || /^hq\/ci\/[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(branch) &&
     !branch.includes('..') && !branch.includes('//') && !branch.endsWith('/') && !branch.endsWith('.lock');
@@ -20,9 +37,22 @@ export function allowedCIRef(branch) {
 
 export function scanCIDiff(files, diff) {
   const blocked = files.some((file) => /(^|\/)data(\/|$)|(^|\/)\.env(?:[./]|$)/i.test(file.replaceAll('\\', '/')));
+  const digest = value => createHash('sha256').update(value).digest('hex');
+  const paths = new Set(files);
+  let file = '', hunk = false;
   const content = String(diff).split(/\r?\n/).filter((line) => {
-    const inert = (value) => INERT_FIXTURE_LINES.has(createHash('sha256').update(value).digest('hex'));
-    return !inert(line) && !(/^[+ -]/.test(line) && inert(line.slice(1)));
+    if (line.startsWith('diff --git ') || line.startsWith('commit ')) {
+      const match = /^diff --git a\/(\S+) b\/\1$/.exec(line);
+      file = match && paths.has(match[1]) && OLD_TEST_LINES.has(match[1]) ? match[1] : '';
+      hunk = false;
+    } else if (file && line.startsWith('@@ ')) hunk = true;
+    if (!SECRET.test(line)) return true;
+    if (INERT_FIXTURE_LINES.has(digest(line))) return false;
+    if (!/^[+ -]/.test(line)) return true;
+    const hash = digest(line.slice(1));
+    if (INERT_FIXTURE_LINES.has(hash)) return false;
+    if (!hunk || (file === 'tests/unit/redact.test.mjs' && line[0] !== '-')) return true;
+    return !OLD_TEST_LINES.get(file).has(hash);
   }).join('\n');
   // Không đưa dòng chứa bí mật vào log/tin nhắn.
   return blocked ? 'Diff có đường dẫn data/ hoặc .env' : SECRET.test(content) || hasOAuthCredential(content) ? 'Diff có dấu hiệu bí mật' : '';

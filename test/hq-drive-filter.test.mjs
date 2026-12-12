@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { reviewDiff, summary } from '../server/hq/drive-filter.mjs';
 
 const lines = (...rows) => rows.join('\n');
+const pemMarker = (type, prefix = 'BEGIN') => ['-----' + prefix, type, 'PRIVATE', 'KEY-----'].filter(Boolean).join(' ');
 const fakePin = String(270000 + 53);
 const fakeApiKey = 'AIza' + '0123456789abc';
 const fakeAccessToken = 'ghp_' + '0123456789abc';
@@ -31,12 +32,12 @@ test('summary loại PIN, giá trị cấu hình nhiều dòng, khóa PEM và đ
     '  gia-tri-rieng-1', '  gia-tri-rieng-2', 'OPENAI_API_KEY', '  =', 'gia-tri-rieng-3',
     'privateKey: |-', '  dong-rieng-1', '  dong-rieng-2', 'Le premier point est public.',
     'client_secret = "gia-tri-rieng-4', 'gia-tri-rieng-5"', 'database_url: postgres://user:pass@local/test',
-    'Chuỗi nhận diện ' + fakeAccessToken, '-----BEGIN OPENSSH PRIVATE KEY-----', '', 'NOI DUNG KHOA',
-    '-----END OPENSSH PRIVATE KEY-----', 'Đã xem data/hq/run.json', 'Đã xem config/.env.local',
+    'Chuỗi nhận diện ' + fakeAccessToken, pemMarker('OPENSSH'), '', 'NOI DUNG KHOA',
+    pemMarker('OPENSSH', 'END'), 'Đã xem data/hq/run.json', 'Đã xem config/.env.local',
     'Đã xem local/db.json.', 'Đã xem private/client.pem', 'Đã xem dist/node_modules/example',
     'Đã xem src/.next-verify/example', 'Đã xem source/.git/config', 'Tổng hợp cuối ngày.'));
   assert.equal(output, 'Mục tiêu công khai Le premier point est public. Tổng hợp cuối ngày.');
-  assert.equal(summary('Một phần công khai\n-----BEGIN PRIVATE KEY-----\nNỘI DUNG'), 'Một phần công khai');
+  assert.equal(summary(lines('Một phần công khai', pemMarker(), 'NỘI DUNG')), 'Một phần công khai');
 });
 
 test('summary kiểm cấu hình trên nguyên văn và giữ thụt lề trong trích dẫn Markdown', () => {
@@ -214,7 +215,7 @@ test('reviewDiff từ chối toàn bộ diff nếu bí mật nằm ở dòng th�
   const values = ['Mã PIN: QA_ONLY_123', 'PIN ' + fakePin, 'OPENAI_API_KEY="dummy-value"',
     '"account_token": "dummy-value"', 'refreshToken: dummy-value', 'settings["loginPin"] = "dummy-value"',
     'database_url: invalid-as-a-url', 'Authorization: Bearer dummy-token',
-    '-----BEGIN EC PRIVATE KEY-----', fakeApiKey, fakeAccessToken, 'https://user:test@localhost',
+    pemMarker('EC'), fakeApiKey, fakeAccessToken, 'https://user:test@localhost',
     'known-dummy-secret'];
   const known = ['', 'known-dummy-secret'];
   for (const value of values) {
