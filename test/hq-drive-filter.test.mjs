@@ -118,6 +118,26 @@ test('summary loại SELECT tính toán trên một hoặc nhiều dòng', () =>
   }
 });
 
+test('summary loại SELECT có lời gọi hàm ở mọi vị trí danh sách, kể cả dòng tiếp', () => {
+  for (const query of ['SELECT category, COUNT(*) AS total FROM items GROUP BY category;',
+    'SELECT category, SUM(price * quantity) AS total FROM items GROUP BY category;',
+    lines('SELECT category, COUNT(*) AS total FROM items', 'GROUP BY category;'),
+    lines('SELECT category, SUM(price * quantity) AS total', 'FROM items', 'GROUP BY category;'),
+    lines('SELECT category,', '  COUNT(*) AS total', 'FROM items', 'GROUP BY category;'),
+    lines('SELECT category, COUNT(*) AS total FROM items GROUP BY category', 'HAVING COUNT(*) > 1;'),
+    'select name, round(sum(price), 2) total from items group by name;',
+    'SELECT COALESCE(ROUND(SUM(price), 2), 0) AS total, category FROM items;',
+    'SELECT category, COUNT(DISTINCT id) FROM items GROUP BY category;',
+    'SELECT id, UPPER(name) AS label, price * 1.1 AS vat FROM items WHERE id > 3;',
+    'SELECT category, COUNT (*) AS total FROM items GROUP BY category;', 'SELECT count (*) FROM items;']) {
+    assert.equal(summary(lines('Đầu.', query, 'Cuối.'), []), 'Đầu. Cuối.', query);
+  }
+  for (const prose of ['Please select item(s) from the list.', 'Select option (A) from the menu.',
+    'Hãy chọn mục (A) rồi bấm Lưu.', 'Count(*) shows the total, select carefully.']) {
+    assert.equal(summary(lines('Đầu.', prose, 'Cuối.'), []), `Đầu. ${prose} Cuối.`);
+  }
+});
+
 test('summary loại khai báo destructuring, import Python và khối điều kiện JavaScript', () => {
   for (const block of ['const { name } = item;', lines('let [', '  first, second', '] = items;'),
     lines('import math', 'print(math.pi)'), "import pathlib as paths, sys # Don't export this",

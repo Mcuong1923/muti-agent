@@ -26,12 +26,16 @@ const pinBreak = new RegExp(String.raw`${explicitPinLabel}${pinLineBreak}${expli
 const sqlStart = /\b(?:(?:insert|replace|merge)\s+into\b|delete\s+from\b|update\s+\S+\s+set\b|(?:create|alter|drop|truncate)\s+(?:(?:or\s+replace|temporary|unique)\s+)?(?:table|view|index|database|schema|function|procedure|trigger)\b|with\s+(?:recursive\s+)?[\w."-]+\s+as\s*\(|copy\s+\S[^\n;]*\s+from\s+stdin\b|(?:grant|revoke)\s+.+\s+on\s+|set\s+(?:search_path|role)\b|begin\s+transaction\b)/iu;
 const sqlIdentifier = String.raw`(?:[\w$]+|"[^"\n]+"|\x60[^\x60\n]+\x60|\[[^\]\n]+\])`;
 const sqlColumn = String.raw`${sqlIdentifier}(?:\.${sqlIdentifier})*`;
-const sqlOperand = String.raw`(?:${sqlColumn}|'[^'\n]*')`;
+// Lời gọi hàm SQL (COUNT(*), SUM(a * b), ROUND(SUM(x), 2)...) ở mọi vị trí trong danh sách SELECT, lồng tối đa hai cấp.
+const sqlArgs = String.raw`(?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))*`;
+const sqlFunction = String.raw`(?:count|sum|avg|min|max|round|coalesce|nullif|ifnull|cast|concat|upper|lower|length|substr(?:ing)?|abs|date|now)\b`;
+const sqlCall = String.raw`(?:${sqlColumn}|${sqlFunction}[ \t]+)\(${sqlArgs}\)`;
+const sqlOperand = String.raw`(?:${sqlCall}|${sqlColumn}|'[^'\n]*'|\d+(?:\.\d+)?)`;
 const sqlOperator = String.raw`[ \t]*(?:[-+*/%]|\|\|)[ \t]*`;
 const sqlTerm = String.raw`(?:${sqlOperand}|\([ \t]*${sqlOperand}(?:${sqlOperator}${sqlOperand})*[ \t]*\))`;
 const sqlField = String.raw`(?:\*|${sqlColumn}\.\*|${sqlTerm}(?:${sqlOperator}${sqlTerm})*)(?:[ \t]+(?:as[ \t]+)?${sqlIdentifier})?`;
-const selectProse = String.raw`(?:(?:a|an|the)[ \t]+)?[\p{L}-]+[ \t]+from[ \t]+(?:a|an|the)[ \t]+[\p{L}-]+(?:(?:[ \t]+[\p{L}-]+)*[.!?])?[ \t]*$`;
-const sqlSelect = new RegExp(String.raw`\bselect[ \t]+(?!${selectProse})(?:distinct[ \t]+)?(?:\*|['"(0-9]|[\w.]+\s*\(|${sqlField}(?:[ \t]*,[ \t]*${sqlField})*(?:[ \t]+from\b|[ \t]*[,;]\s*$))`, 'iu');
+const selectProse = String.raw`(?:(?:a|an|the)[ \t]+)?[\p{L}-]+(?:\(\p{L}{1,3}\))?[ \t]+from[ \t]+(?:a|an|the)[ \t]+[\p{L}-]+(?:(?:[ \t]+[\p{L}-]+)*[.!?])?[ \t]*$`;
+const sqlSelect = new RegExp(String.raw`\bselect[ \t]+(?!${selectProse})(?:distinct[ \t]+)?(?:\*|['"(0-9]|[\w.]+\(|${sqlFunction}[ \t]+\(|${sqlField}(?:[ \t]*,[ \t]*${sqlField})*(?:[ \t]+from\b|[ \t]*[,;]\s*$))`, 'iu');
 const sqlLead = /^\s*(?:select|insert|replace|merge|update|delete|with|create|alter|drop|truncate|copy)\s*$/iu;
 const sqlContinuation = /^\s*(?:[(),;'"`$]|--|\/\*|(?:from|into|values|where|set|as|join|inner|left|right|cross|full|on|and|or|order\s+by|group\s+by|having|limit|offset|union|returning|select|commit|rollback|end)\b|[\w.*]+(?:[,;)]\s*|\s*(?:=|<>|!=|<=|>=|::).*)$)/iu;
 const sqlNeedsValue = /(?:[,=]|\b(?:select|distinct|insert|into|replace|merge|update|delete|with|recursive|create|alter|drop|truncate|copy|from|where|set|as|join|on|values|by|table|view|index|function|procedure))\s*$/iu;
