@@ -8,13 +8,13 @@ import { renderer, envDay } from '../scene/renderer.js';
 import { disposeChibi, makeChibi } from '../people/chibi-rig.js';
 import { state } from '../core/state.js';
 import { hash } from '../people/workers.js';
+import { initials, cliLogo } from './chat-logo.js';
 
 const S = 96, BG = [['#BFD8FF', '#5E9BF0'], ['#FFD2B0', '#EE8A52'], ['#C6EDCF', '#5DB477'], ['#E9CDF5', '#A66BCB'], ['#FFEBA8', '#E0AE2A'], ['#C3E6EA', '#4E9CA8'], ['#FFC9D3', '#E26A86']];
 const INITIAL_BG = ['#4F8EF7', '#F2994A', '#27AE60', '#9B51E0', '#EB5757', '#2D9CDB', '#F2C94C', '#219653'];
 const cache = new Map(), waiting = new Map();   // look key -> data URL; look key -> the elements waiting for it
 let busy = false;
 const keyOf = (look) => `${state.LOOK}|${look.shirt}|${look.hair}|${look.style}|${look.acc}|${look.outfit}|${look.skin}`;
-const initials = (name) => String(name || '?').trim().split(/\s+/).slice(-2).map((w) => w[0]).join('').toUpperCase().slice(0, 2);
 
 function draw(look) {
   const scene = new THREE.Scene(); scene.environment = envDay;
@@ -56,9 +56,10 @@ function next() {
 }
 /** A round avatar for { name, look }: the chibi when it has a look, its initials until then. size in px. */
 export function avatar(p, size = 40) {
+  const logo = cliLogo(p?.key === '__claude' ? 'claude' : p?.kind, size);
+  if (logo) return logo;
   const el = document.createElement('span'); el.className = 'zc-av'; el.style.width = el.style.height = `${size}px`;
   el.setAttribute('aria-hidden', 'true');
-  if (p?.key === '__claude') { el.textContent = '✳'; el.style.background = 'linear-gradient(135deg, #D97757, #E8A07A)'; el.style.fontSize = `${Math.round(size * 0.5)}px`; return el; }   // (Claude itself: a new conversation's answers)
   if (p?.key === 'me' || !p?.look) { el.textContent = initials(p?.name); el.style.background = p?.key === 'me' ? 'linear-gradient(135deg, #2B3A55, #4A6491)' : INITIAL_BG[hash(p?.name || '') % INITIAL_BG.length]; el.style.fontSize = `${Math.round(size * 0.38)}px`; return el; }
   const k = keyOf(p.look);
   el.style.background = INITIAL_BG[hash(p.name || '') % INITIAL_BG.length]; el.style.backgroundSize = 'cover'; el.style.fontSize = `${Math.round(size * 0.38)}px`;

@@ -4,6 +4,7 @@
 import { el } from '../core/env.js';
 import { icon } from './icons.js';
 import { avatar } from './chat-avatars.js';
+import { cliLogo } from './chat-logo.js';
 import { t as tr, locale } from '../../i18n/index.js';
 
 export const hq = { ok: false, channels: [], active: null, items: [], seen: {}, error: '' };
@@ -95,22 +96,9 @@ export function companyLogo(size = 46) {
   a.title = tr('chat.hq.companyLogo');
   return a;
 }
-const TILE = ['#2563EB', '#7C3AED', '#DB2777', '#EA580C', '#059669', '#0891B2', '#4F46E5', '#B45309'];
-const hashOf = (s) => [...String(s)].reduce((h, ch) => (h * 31 + ch.codePointAt(0)) >>> 0, 7);
-/** Logo nhóm dự án: ô màu với chữ viết tắt tên dự án (bot_page → BP) */
-export function projectLogo(c, size = 46) {
-  const a = el('span', 'zc-av zc-hq-plogo'); a.style.width = a.style.height = `${size}px`;
-  const words = String(c.name || '?').split(/[\s_\-.]+/).filter(Boolean);
-  a.textContent = (words.length > 1 ? words[0][0] + words[1][0] : String(c.name || '?').slice(0, 2)).toUpperCase();
-  a.style.background = `linear-gradient(135deg, ${TILE[hashOf(c.name) % TILE.length]}, ${TILE[(hashOf(c.name) + 3) % TILE.length]})`;
-  a.style.fontSize = `${Math.round(size * 0.36)}px`;
-  a.title = c.name;
-  return a;
-}
 /** Logo nhóm Văn phòng Claude Code */
 export function officeLogo(size = 46) {
-  const a = el('span', 'zc-av zc-hq-plogo'); a.style.width = a.style.height = `${size}px`;
-  a.textContent = '✳'; a.style.background = 'linear-gradient(135deg, #D97757, #E8A07A)'; a.style.fontSize = `${Math.round(size * 0.5)}px`;
+  const a = cliLogo('claude', size);
   a.title = tr('chat.group');
   return a;
 }
@@ -119,7 +107,7 @@ export function face(id, size = 32) {
   const m = memberOf(id), box = el('span', 'zc-hq-face');
   box.dataset.kind = m.kind || '';
   if (m.kind === 'bot') { const a = el('span', 'zc-av zc-hq-bot'); a.style.width = a.style.height = `${size}px`; a.append(icon('logo')); box.append(a); }
-  else box.append(avatar({ key: id === 'commander' ? 'me' : id, name: m.name }, size));
+  else box.append(avatar({ key: id === 'commander' ? 'me' : id, name: m.name, kind: m.kind }, size));
   box.title = `${m.name}${m.title ? ` · ${m.title}` : ''}`;
   return box;
 }
