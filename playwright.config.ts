@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import os from 'node:os';
 import { defineConfig } from '@playwright/test';
 
 // End-to-end smoke test: the production build in demo mode (no Claude Code needed), on its own port and data folder.
@@ -19,9 +20,10 @@ export default defineConfig({
   outputDir: OUT,
   timeout: 90_000,
   retries: process.env.CI ? 1 : 0,
-  workers: 2,                       // each test builds a whole 3D office: two at a time is plenty
+  // Mỗi worker vẽ cả văn phòng; giới hạn theo CPU, vẫn chừa tài nguyên cho server và shard khác.
+  workers: Math.max(1, Math.min(4, Math.floor((os.availableParallelism?.() || os.cpus().length) / 2))),
   expect: { timeout: 30_000 },      // the office takes a few seconds to build on a busy machine or a CI runner
-  use: { baseURL: `http://127.0.0.1:${PORT}`, viewport: { width: 1440, height: 900 } },
+  use: { baseURL: `http://127.0.0.1:${PORT}`, viewport: { width: 1440, height: 900 }, screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   webServer: {
     command: 'node server/index.mjs',
     url: `http://127.0.0.1:${PORT}/health`,

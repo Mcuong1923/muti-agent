@@ -9,6 +9,14 @@ import { fakeNpmEnv, isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
 isolateHqFixtures();
 
+test('verify queued không chạy lại lệnh cục bộ; shard chỉ dùng với e2e và phải hợp lệ', async () => {
+  const { verify } = await import('../server/hq/verify.mjs');
+  assert.equal(await verify('e2e', { queued: true }), undefined);
+  await assert.rejects(verify('test', { cwd: '.', ticket: 'T-1', shard: '1/2' }), /Chỉ E2E/);
+  await assert.rejects(verify('build', { cwd: '.', ticket: 'T-1', spec: 'a.spec.ts' }), /Chỉ E2E/);
+  await assert.rejects(verify('e2e', { cwd: '.', ticket: 'T-1', shard: '0/2' }), /Shard/);
+});
+
 async function until(check) {
   for (let i = 0; i < 600; i++) {
     if (check()) return;

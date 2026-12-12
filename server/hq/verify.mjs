@@ -45,8 +45,15 @@ export function releaseVerify() {
   fs.rmdirSync(lock);
 }
 
-export async function verify(kind, { cwd, ticket }) {
+export async function verify(kind, { cwd, ticket, shard, spec, queued } = {}) {
+  // Shard đã được server nhận: CLI không khởi chạy lại và không giữ lượt QA chờ.
+  if (queued) return;
   if (!['build', 'test', 'e2e'].includes(kind) || !/^T-\d+$/.test(ticket)) throw new Error('Yêu cầu xác minh không hợp lệ');
+  if (shard !== undefined || spec !== undefined) {
+    if (kind !== 'e2e') throw new Error('Chỉ E2E hỗ trợ shard');
+    const { queueShard } = await import('./shards.mjs');
+    return queueShard({ cwd, ticket, shard, spec });
+  }
   const env = { ...process.env, OFFICE_DIST_DIR: '.next-verify-' + ticket.toLowerCase(), E2E_OUT: 'test-results-' + ticket.toLowerCase() };
   delete env.TURBOPACK;
   const run = (cmd, args) => new Promise((resolve, reject) => {

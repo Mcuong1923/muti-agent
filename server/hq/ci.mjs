@@ -1,0 +1,159 @@
+// CI do server điều khiển: gom merge, quét toàn bộ diff và chỉ push ref CI đã cho phép.
+import { execFile } from 'node:child_process';
+
+const BRANCH = 'hq/integration';
+const SHA = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
+const SECRET = /AIza[\w-]{20,}|sk-[\w-]{16,}|gh[opsu]_[\w]{16,}|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|AKIA[A-Z0-9]{16}/;
+
+export function allowedCIRef(branch) {
+  return branch === BRANCH || /^hq\/ci\/[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(branch) &&
+    !branch.includes('..') && !branch.includes('//') && !branch.endsWith('/') && !branch.endsWith('.lock');
+}
+
+export function scanCIDiff(files, diff) {
+  const blocked = files.some((file) => /(^|\/)data(\/|$)|(^|\/)\.env(?:[./]|$)/i.test(file.replaceAll('\\', '/')));
+  // Không đưa dòng chứa bí mật vào log/tin nhắn.
+  return blocked ? 'Diff có đường dẫn data/ hoặc .env' : SECRET.test(diff) ? 'Diff có dấu hiệu bí mật' : '';
+}
+
+function runCommand(file, args, { cwd, input } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(file, args, { cwd, encoding: 'utf8', timeout: 120_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, out, stderr) => {
+      // Lỗi git/gh có thể chứa remote hoặc dòng log có bí mật: không truyền nguyên văn ra ngoài.
+      if (err) reject(new Error(`${file}: lệnh CI thất bại (${typeof err.code === 'number' ? err.code : 'không chạy được'})`));
+      else resolve({ out, err: stderr, code: 0 });
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(input ?? '');
+  });
+}
+
+function githubRepo(url) {
+  const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url.trim());
+  return match?.[1] || '';
+}
+function safeLog(text) {
+  return String(text).replace(/AIza[\w-]+|sk-[\w-]+|gh[opsu]_[\w]+|AKIA[A-Z0-9]+/g, '[đã ẩn]')
+    .replace(/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)/g, '[đã ẩn khóa riêng]');
+}
+
+export function createCI({ store, note = () => {}, notifyCommander = () => {}, createTicket = () => {},
+  run = runCommand, debounceMs = 180_000, pollMs = 15_000 } = {}) {
+  const jobs = new Map();
+  let stopped = false;
+  const projectOf = (id) => store.project?.(id) || store.db.projects.find((p) => p.id === id);
+  const enabled = (p) => store.db.settings.ciAutoPush !== false && p.ciAutoPush !== false && p.workMode !== 'direct';
+  const save = (p, patch) => { p.ci = { ...p.ci, ...patch, updatedAt: new Date().toISOString() }; store.save(); };
+  const command = async (p, file, args, input) => {
+    const result = await run(file, args, { cwd: p.repoPath, input });
+    if (result?.code && result.code !== 0) throw new Error(`${file}: lệnh CI thất bại (${result.code})`);
+    return String(typeof result === 'string' ? result : result?.out ?? '').trimEnd();
+  };
+  const timer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; };
+  const inform = (t, text, kind = 'info') => { if (t) note(t, 'hệ thống', text, kind); store.save(); };
+  function jobFor(id) {
+    if (!jobs.has(id)) jobs.set(id, { timer: null, poll: null, running: false, pending: [], watches: new Map() });
+    return jobs.get(id);
+  }
+  function schedulePoll(p, job) {
+    if (!stopped && job.watches.size) job.poll = timer(() => poll(p, job), pollMs);
+  }
+  async function poll(p, job) {
+    job.poll = null;
+    if (stopped) return;
+    for (const [sha, watch] of job.watches) {
+      try {
+        const list = JSON.parse(await command(p, 'gh', ['run', 'list', '--repo', watch.repo, '--branch', BRANCH,
+          '--commit', sha, '--workflow', 'ci.yml', '--limit', '20', '--json', 'databaseId,status,conclusion,headSha,url']));
+        if (stopped) return;
+        if (!Array.isArray(list)) throw new Error('Kết quả GitHub không hợp lệ');
+        const current = list.filter((r) => r.headSha === sha).sort((a, b) => b.databaseId - a.databaseId)[0];
+        if (!current) { if (p.ci?.sha === sha) save(p, { state: 'waiting' }); continue; }
+        if (p.ci?.sha === sha) save(p, { state: current.status === 'completed' ? current.conclusion : 'running', runId: current.databaseId, url: current.url });
+        if (current.status !== 'completed') continue;
+        // Lấy kết quả bằng view để xác nhận run (không suy ra xanh từ một job trong matrix).
+        const view = JSON.parse(await command(p, 'gh', ['run', 'view', String(current.databaseId), '--repo', watch.repo,
+          '--json', 'status,conclusion,headSha,url']));
+        if (stopped) return;
+        if (view.headSha !== sha || view.status !== 'completed') continue;
+        if (view.conclusion === 'success') {
+          const parent = watch.ticket.parentId && store.ticket?.(watch.ticket.parentId);
+          inform(parent || watch.ticket, `CI xanh: ${sha.slice(0, 12)} ${view.url || current.url || ''}`);
+        } else if (view.conclusion === 'failure' || view.conclusion === 'timed_out' || view.conclusion === 'startup_failure') {
+          let logs = 'Không đọc được log lỗi';
+          try { logs = safeLog(await command(p, 'gh', ['run', 'view', String(current.databaseId), '--repo', watch.repo, '--log-failed'])); } catch { /* vé sửa vẫn có bằng chứng run */ }
+          const summary = (logs.split(/\r?\n/).filter((line) => /error|fail|not ok|exception|×/i.test(line)).slice(-30).join('\n') || logs.slice(-3000)).slice(0, 6000);
+          await createTicket({ projectId: p.id, title: `Sửa CI sau ${watch.ticket.id}`, createdBy: 'hệ thống',
+            assignee: (!store.agent || store.agent(watch.ticket.assignee)) ? watch.ticket.assignee || undefined : undefined, skill: 'ci', parentId: watch.ticket.parentId || null,
+            scope: ['**'], accept: ['node --test test/*.test.mjs tests/unit/*.test.mjs', 'npx eslint .'],
+            body: `CI đỏ trên ${BRANCH}, SHA ${sha}.\n${view.url || current.url || ''}\n\n${summary}` });
+          inform(watch.ticket, `CI đỏ: đã tạo vé sửa cho bản ${sha.slice(0, 12)}`, 'error');
+        } else inform(watch.ticket, `CI kết thúc: ${view.conclusion}; chưa xác nhận xanh.`, 'warning');
+        if (p.ci?.sha === sha) save(p, { state: view.conclusion });
+        job.watches.delete(sha);
+      } catch {
+        if (p.ci?.sha === sha) save(p, { state: 'monitor-error', error: 'Không đọc được GitHub Actions; sẽ thử lại' });
+      }
+    }
+    schedulePoll(p, job);
+  }
+  async function push(p, job) {
+    job.timer = null;
+    if (stopped || job.running) return;
+    const batch = job.pending.splice(0), ticket = batch.at(-1);
+    if (!ticket) return;
+    if (!enabled(p)) { save(p, { state: 'disabled' }); return; }
+    job.running = true;
+    try {
+      const urls = (await command(p, 'git', ['remote', 'get-url', '--push', '--all', 'origin'])).split(/\r?\n/);
+      const repo = urls.length === 1 && githubRepo(urls[0]);
+      if (!repo) { save(p, { state: 'disabled', error: 'Cần một remote push origin GitHub' }); return; }
+      const sha = await command(p, 'git', ['rev-parse', '--verify', `refs/heads/${BRANCH}`]);
+      if (!SHA.test(sha) || !allowedCIRef(BRANCH)) throw new Error('Ref CI không hợp lệ');
+      const remote = await command(p, 'git', ['ls-remote', 'origin', `refs/heads/${BRANCH}`]);
+      const base = remote ? remote.split(/\s+/)[0] : await command(p, 'git', ['hash-object', '-t', 'tree', '--stdin'], '');
+      if (!SHA.test(base)) throw new Error('Không xác định được bản origin để quét');
+      const files = (await command(p, 'git', ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '-z', base, sha, '--'])).split('\0').filter(Boolean);
+      const diff = await command(p, 'git', ['diff', '--no-ext-diff', '--no-textconv', '--binary', base, sha, '--']);
+      // Quét từng commit được đẩy: bí mật có thể đã bị xóa khỏi diff cuối nhưng vẫn còn trong lịch sử.
+      const range = remote ? `${base}..${sha}` : sha;
+      const historyFiles = (await command(p, 'git', ['log', '--format=', '--name-only', '--diff-merges=first-parent', '-z', range, '--'])).split(/[\0\r\n]/).filter(Boolean);
+      const history = await command(p, 'git', ['log', '--format=medium', '--patch', '--diff-merges=first-parent', '--no-ext-diff', '--no-textconv', '--binary', range, '--']);
+      const reason = scanCIDiff([...files, ...historyFiles], diff + '\n' + history);
+      if (reason) throw new Error(reason);
+      if (stopped || !enabled(p)) { save(p, { state: 'disabled' }); return; }
+      // Push đúng SHA đã quét, không ref động, không force, không main, không tùy chọn từ ticket.
+      await command(p, 'git', ['-c', 'push.followTags=false', 'push', '--no-follow-tags', 'origin', `${sha}:refs/heads/${BRANCH}`]);
+      save(p, { state: 'waiting', sha, ticket: ticket.id, branch: BRANCH, error: '' });
+      job.watches.set(sha, { ticket, repo });
+      if (!job.poll) schedulePoll(p, job);
+      inform(ticket, `Server đã push CI ${BRANCH} (${sha.slice(0, 12)}), chờ GitHub Actions`);
+    } catch (err) {
+      const reason = ['Diff có đường dẫn data/ hoặc .env', 'Diff có dấu hiệu bí mật', 'Ref CI không hợp lệ', 'Không xác định được bản origin để quét'].includes(err.message) ? err.message : 'Không thể quét hoặc push CI; đã chặn';
+      save(p, { state: 'blocked', error: reason });
+      inform(ticket, `Chặn CI: ${reason}`, 'error');
+      notifyCommander(ticket, `Chặn CI của ${p.name || p.id}: ${reason}`);
+    } finally {
+      job.running = false;
+      if (!stopped && job.pending.length && !job.timer) job.timer = timer(() => push(p, job), debounceMs);
+    }
+  }
+  return {
+    merged(ticket) {
+      const p = projectOf(ticket.projectId);
+      if (stopped || !p || !ticket.merged || !p.repoPath || p.workMode === 'direct') return { queued: false };
+      if (!enabled(p)) { save(p, { state: 'disabled' }); return { queued: false }; }
+      const job = jobFor(p.id);
+      job.pending.push(ticket);
+      save(p, { state: 'queued', ticket: ticket.id, sha: '', runId: null, url: '', error: '' });
+      // Cửa sổ cố định: nhiều merge liên tục không hoãn push vô hạn.
+      if (!job.timer && !job.running) job.timer = timer(() => push(p, job), debounceMs);
+      return { queued: true };
+    },
+    status(projectId) {
+      const p = projectOf(projectId);
+      return p ? { projectId, branch: BRANCH, autoPush: enabled(p), state: 'idle', ...p.ci } : null;
+    },
+    stop() { stopped = true; for (const job of jobs.values()) { clearTimeout(job.timer); clearTimeout(job.poll); } },
+  };
+}
