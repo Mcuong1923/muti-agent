@@ -56,17 +56,17 @@ function codexUsage(bin, account, now) {
   const child = spawn(cmd.file, cmd.args, { ...cmd.options, cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
   return new Promise(resolve => {
     const timer = setTimeout(() => finish(), TIMEOUT);
-    let next = 1, pending = '', size = 0, finished = false;
-    function finish(result = empty()) {
+    let next = 1, pending = '', size = 0, finished = false, result;
+    function finish(reading = empty()) {
       if (finished) return;
       finished = true;
+      result = reading;
       clearTimeout(timer);
       child.kill('SIGKILL');
-      resolve(result);
     }
     const send = msg => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
     child.once('error', () => finish());
-    child.once('close', () => finish());
+    child.once('close', () => { finish(); resolve(result); });
     child.stdin.on('error', () => finish());
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', chunk => {
