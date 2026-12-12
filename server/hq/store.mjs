@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 
+const pendingFlushes = new Set();
+process.on('exit', () => { for (const flush of pendingFlushes) flush(); });
+
 const EMPTY = () => ({
   version: 1,
   seq: { ticket: 0, msg: 0, run: 0 },
@@ -30,6 +33,7 @@ export function createStore(dir) {
 
   function flush() {
     clearTimeout(timer); timer = null;
+    pendingFlushes.delete(flush);
     // giữ file gọn: 300 lượt chạy và 3000 tin nhắn gần nhất
     if (db.runs.length > 300) db.runs = db.runs.slice(-300);
     if (db.messages.length > 3000) db.messages = db.messages.slice(-3000);
@@ -38,10 +42,12 @@ export function createStore(dir) {
     fs.renameSync(tmp, file);
   }
   function save() {
-    if (!timer) timer = setTimeout(flush, 120);
+    if (!timer) {
+      pendingFlushes.add(flush);
+      timer = setTimeout(flush, 120);
+    }
     ev.emit('change');
   }
-  process.on('exit', () => { if (timer) flush(); });
 
   return {
     get db() { return db; },

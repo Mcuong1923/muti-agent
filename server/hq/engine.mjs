@@ -76,6 +76,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   const db = () => store.db;
   const live = new Map(); // runId -> { child, run, ticket, agent, mode, decision, lastText }
   const starting = new Map(); // Giữ chỗ trong lúc Git chuẩn bị worktree, trước khi có tiến trình CLI.
+  const sessionEnds = new Map();
   const runsDir = path.join(dataDir, 'runs');
   const wtRoot = path.join(dataDir, 'worktrees');
   const binDir = path.join(dataDir, 'bin');
@@ -314,8 +315,11 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   }
 
   // ---------- chọn việc và chạy ----------
-  let ticking = false, pending = false;
-  function kick() { setTimeout(tick, 50); }
+  let kickTimer, shuttingDown;
+  function kick() {
+    if (shuttingDown || kickTimer) return;
+    kickTimer = setTimeout(() => { kickTimer = null; tick(); }, 50);
+  }
   const runningFor = (agentId) => [...starting.values(), ...live.values()].filter((l) => l.agent.id === agentId).length;
   function fulfilled(ticket) {
     ticket = effectiveTicket(store, ticket);
@@ -343,92 +347,100 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       (assignee?.teamId && cands.find((a) => a.id === assignee.reportsTo)) || cands.find((a) => a.role === 'cto') || cands.find((a) => a.role === 'lead') || cands[0] || null;
   }
 
-  async function tick() {
-    if (ticking) { pending = true; return; }
-    ticking = true;
-    try {
-      const s = db().settings;
-      if (!s.autoRun) return;
-      const queue = db().tickets
-        .filter((t) => !t.lock && ((t.status === 'todo' && depsDone(t)) || (t.status === 'review' && t.reviewer)))
-        .sort((a, b) => (b.priority - a.priority) || (a.createdAt - b.createdAt));
-      const waitingWriters = [];
-      for (const t of queue) {
-        if (starting.size + live.size >= (s.maxConcurrent || 3)) break;
-        const mode = t.status === 'review' ? 'review' : 'work';
-        const agent = structuredClone(memberFor(t.projectId, mode === 'review' ? t.reviewer : t.assignee));
-        if (mode === 'review' && (!canReview(agent, t) || isOut(budget(), outMarks, agent.kind) || !resolveBin(agent.kind, s))) {
-          t.reviewer = pickReviewer(t)?.id || '';
-          if (!t.reviewer) requestCommanderReview(t);
-          store.save();
-          continue;
-        }
-        if (mode === 'work' && !agent) {
-          t.status = 'blocked';
-          note(t, 'hệ thống', 'Hãy giao lại cho một agent đang bật và có quyền làm dự án này.', 'error');
-          store.save();
-          continue;
-        }
-        if (mode === 'work' && isOut(budget(), outMarks, agent.kind)) {
-          if (!reroute(t, agent, 'trước khi bắt đầu')) blockQuota(t, agent, 'trước khi bắt đầu');
-          continue;
-        }
-        if (!resolveBin(agent.kind, s)) continue;
-        if (runningFor(agent.id) >= (agent.maxParallel || 1)) continue;
-        const reader = Boolean(ROLES[agent.role]?.readOnly || (isDirect(t.projectId) && mode === 'review'));
-        if (reader && agent.kind === 'agy') {
-          t.status = 'blocked';
-          const reason = 'Antigravity headless chưa xác minh được quyền đọc tệp và giới hạn ghi. Hãy giao cho reader Codex.';
-          note(t, 'hệ thống', reason, 'error');
-          notifyCommander(t, reason);
-          store.save();
-          continue;
-        }
-        let lane = null;
-        if (isDirect(t.projectId)) {
-          const root = store.project(t.projectId).repoPath;
-          try {
-            lane = { root: fs.realpathSync(root), projectId: t.projectId, reader, scope: reader ? [] : reservationScope(root, normalizeScope(root, t.scope)) };
-          } catch (err) {
-            t.status = 'blocked'; note(t, 'hệ thống', err.message, 'error'); store.save(); continue;
-          }
-          if (db().tickets.some((k) => k.recoveryHold && (!k.directRoot || relatedRoots(lane.root, k.directRoot)))) continue;
-          if ([...starting.values(), ...live.values()].some((l) => conflicts(lane, l.lane)) ||
-              waitingWriters.some((other) => conflicts(lane, other))) {
-            if (!reader && !lane.scope.length) waitingWriters.push(lane);
-            continue;
-          }
-        }
-        // nhận việc ngay (đồng bộ, trước mọi await): không ai khác lấy được ticket này nữa
-        const runId = `R-${store.next('run')}`;
-        delete t.commanderReviewRequested;
-        t.lock = runId;
-        starting.set(runId, { agent, ticket: t, lane });
-        if (mode === 'work') t.status = 'doing';
+  function tick() {
+    if (shuttingDown) return;
+    const s = db().settings;
+    if (!s.autoRun) return;
+    const queue = db().tickets
+      .filter((t) => !t.lock && ((t.status === 'todo' && depsDone(t)) || (t.status === 'review' && t.reviewer)))
+      .sort((a, b) => (b.priority - a.priority) || (a.createdAt - b.createdAt));
+    const waitingWriters = [];
+    for (const t of queue) {
+      if (starting.size + live.size >= (s.maxConcurrent || 3)) break;
+      const mode = t.status === 'review' ? 'review' : 'work';
+      const agent = structuredClone(memberFor(t.projectId, mode === 'review' ? t.reviewer : t.assignee));
+      if (mode === 'review' && (!canReview(agent, t) || isOut(budget(), outMarks, agent.kind) || !resolveBin(agent.kind, s))) {
+        t.reviewer = pickReviewer(t)?.id || '';
+        if (!t.reviewer) requestCommanderReview(t);
         store.save();
-        start(runId, t, agent, mode, lane).catch((err) => {
-          log.error('[hq] start', err);
-          note(t, 'hệ thống', `Không chạy được: ${err.message}`, 'error');
-          const running = live.get(runId);
-          if (running) {
-            running.spawnError = err.message;
-            stopRun(runId); // close giữ khóa và hoàn tất lượt sau khi dọn cây.
-            return;
-          }
-          t.lock = null; t.status = 'blocked';
-          delete t.groupPid; delete t.windowsJob; delete t.directRoot;
-          const r = store.run(runId); if (r) { r.status = 'error'; r.endedAt = now(); r.summary = err.message; }
-          store.save();
-        }).finally(() => {
-          if (starting.delete(runId)) kick();
-        });
+        continue;
       }
-    } finally {
-      ticking = false;
-      if (pending) { pending = false; kick(); }
+      if (mode === 'work' && !agent) {
+        t.status = 'blocked';
+        note(t, 'hệ thống', 'Hãy giao lại cho một agent đang bật và có quyền làm dự án này.', 'error');
+        store.save();
+        continue;
+      }
+      if (mode === 'work' && isOut(budget(), outMarks, agent.kind)) {
+        if (!reroute(t, agent, 'trước khi bắt đầu')) blockQuota(t, agent, 'trước khi bắt đầu');
+        continue;
+      }
+      if (!resolveBin(agent.kind, s)) continue;
+      if (runningFor(agent.id) >= (agent.maxParallel || 1)) continue;
+      const reader = Boolean(ROLES[agent.role]?.readOnly || (isDirect(t.projectId) && mode === 'review'));
+      if (reader && agent.kind === 'agy') {
+        t.status = 'blocked';
+        const reason = 'Antigravity headless chưa xác minh được quyền đọc tệp và giới hạn ghi. Hãy giao cho reader Codex.';
+        note(t, 'hệ thống', reason, 'error');
+        notifyCommander(t, reason);
+        store.save();
+        continue;
+      }
+      let lane = null;
+      if (isDirect(t.projectId)) {
+        const root = store.project(t.projectId).repoPath;
+        try {
+          lane = { root: fs.realpathSync(root), projectId: t.projectId, reader, scope: reader ? [] : reservationScope(root, normalizeScope(root, t.scope)) };
+        } catch (err) {
+          t.status = 'blocked'; note(t, 'hệ thống', err.message, 'error'); store.save(); continue;
+        }
+        if (db().tickets.some((k) => k.recoveryHold && (!k.directRoot || relatedRoots(lane.root, k.directRoot)))) continue;
+        if ([...starting.values(), ...live.values()].some((l) => conflicts(lane, l.lane)) ||
+            waitingWriters.some((other) => conflicts(lane, other))) {
+          if (!reader && !lane.scope.length) waitingWriters.push(lane);
+          continue;
+        }
+      }
+      // nhận việc ngay (đồng bộ, trước mọi await): không ai khác lấy được ticket này nữa
+      const runId = `R-${store.next('run')}`;
+      delete t.commanderReviewRequested;
+      t.lock = runId;
+      const queued = { agent, ticket: t, lane };
+      starting.set(runId, queued);
+      if (mode === 'work') t.status = 'doing';
+      queued.done = Promise.resolve().then(() => start(runId, t, agent, mode, lane)).catch((err) => {
+        log.error('[hq] start', err);
+        note(t, 'hệ thống', `Không chạy được: ${err.message}`, 'error');
+        const running = live.get(runId);
+        if (running) {
+          running.spawnError = err.message;
+          stopRun(runId); // close giữ khóa và hoàn tất lượt sau khi dọn cây.
+          return;
+        }
+        t.lock = null; t.status = 'blocked';
+        delete t.groupPid; delete t.windowsJob; delete t.directRoot;
+        const r = store.run(runId); if (r) { r.status = 'error'; r.endedAt = now(); r.summary = err.message; }
+        store.save();
+      }).finally(() => {
+        if (starting.delete(runId)) kick();
+      });
+      store.save();
     }
   }
-  setInterval(tick, 4000).unref();
+  const poll = setInterval(tick, 4000).unref();
+
+  function shutdown() {
+    return shuttingDown ||= (async () => {
+      clearInterval(poll);
+      clearTimeout(kickTimer);
+      await Promise.all([...starting.values()].map(l => l.done));
+      const runs = [...live.values()].filter(l => l.done);
+      for (const l of runs) if (!l.finishing) stopRun(l.run.id);
+      await Promise.all(runs.map(l => l.done));
+      for (const end of sessionEnds.values()) end();
+      store.flush();
+    })();
+  }
 
   async function prepare(t) {
     const project = store.project(t.projectId);
@@ -537,19 +549,18 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     if ((lane || windowsJob) && child.pid) t.groupPid = child.pid;
     const tree = windowsJob && windowsJobLifecycle(child, windowsJob, err => log.error('[hq] Windows Job', err), windows.inspect);
     const logFile = fs.createWriteStream(path.join(runsDir, `${runId}.log`), { flags: 'a' });
+    const L = { lane, child, tree, run, ticket: t, agent, mode, decision: null, lastText: '', result: null, lastTool: '' };
+    logFile.on('error', (err) => { L.logError = err; });
+    const logClosed = new Promise(resolve => logFile.once('close', resolve));
     logFile.write(`### ${new Date().toISOString()} ${agent.kind} ${bin} ${args.filter((a) => a !== prompt).join(' ')}\n### PROMPT\n${prompt}\n### OUTPUT\n`);
-    const L = { lane, child, tree, run, ticket: t, agent, mode, decision: null, lastText: '', result: null, logFile, lastTool: '' };
     starting.delete(runId);
     live.set(runId, L);
 
     // văn phòng 3D: lượt chạy hiện thành một nhân viên ngồi ở bàn của dự án
     const hook = (ev, extra = {}) => { try { emitHook({ hook_event_name: ev, session_id: sessionId, cwd: t.worktree, permission_mode: 'bypassPermissions', hq_name: `${agent.name} · ${t.id}`, hq_agent: agent.id, hq_kind: agent.kind, ...extra }); } catch (err) { log.error('[hq] 3d', err.message); } };
-    hook('SessionStart', { source: 'startup' });
-    hook('UserPromptSubmit', { prompt: `${mode === 'review' ? 'Review ' : ''}${t.id}: ${t.title}` });
-
     const parse = createParser(agent.kind);
     let buf = '';
-    let idle = setTimeout(() => {}, 0);
+    let idle;
     const limit = (db().settings.runTimeoutMin || 45) * 60_000;
     const touch = () => { clearTimeout(idle); idle = setTimeout(() => { note(t, 'hệ thống', `Không có phản hồi ${limit / 60000} phút — dừng lượt chạy`, 'error'); stopRun(runId); }, limit); };
     touch();
@@ -586,29 +597,49 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     });
     child.stderr.on('data', (chunk) => { touch(); logFile.write(chunk); const s = chunk.toString('utf8').trim(); if (s) tail(`⚠️ ${s.slice(0, 280)}`); });
     child.stdin.on('error', () => {});
-    child.stdin.write(stdin);
-    if (endStdin) child.stdin.end();
-
     child.on('error', (err) => { L.spawnError = err.message; });
     // Tiến trình cháu có thể giữ stdout mở sau khi CLI thoát.
     child.once('exit', () => {
       if (tree) { L.finishing = true; tree.drain(); }
     });
-    child.on('close', async (code) => {
+    L.done = new Promise(resolve => child.once('close', resolve)).then(async (code) => {
       clearTimeout(idle);
-      if (buf.trim()) for (const e of parse(buf.trim())) onEvent(e);
       L.finishing = true;
-      if (tree) await tree.drain();
-      else await (L.drain ||= drainGroup(child.pid));
-      if (L.verifyOwner) {
-        try { releaseVerify(); } catch (err) { log.error('[hq] Nhả khóa verify', err); }
+      try {
+        if (buf.trim()) for (const e of parse(buf.trim())) onEvent(e);
+      } finally {
+        if (tree) await tree.drain();
+        else await (L.drain ||= drainGroup(child.pid));
+        if (L.verifyOwner) {
+          try { releaseVerify(); } catch (err) { log.error('[hq] Nhả khóa verify', err); }
+        }
+        logFile.end(`\n### EXIT ${code}\n`);
+        await logClosed;
+        hook('Stop');
+        const end = () => {
+          clearTimeout(timer);
+          sessionEnds.delete(runId);
+          hook('SessionEnd', { reason: 'exit' });
+        };
+        const timer = setTimeout(end, 5000);
+        sessionEnds.set(runId, end);
       }
-      logFile.end(`\n### EXIT ${code}\n`);
-      hook('Stop');
-      setTimeout(() => hook('SessionEnd', { reason: 'exit' }), 5000);
-      finish(L, code).catch((err) => { log.error('[hq] finish', err); note(t, 'hệ thống', `Lỗi khi kết thúc: ${err.message}`, 'error'); t.status = 'blocked'; })
-        .finally(() => { t.lock = null; delete t.groupPid; delete t.windowsJob; delete t.directRoot; live.delete(runId); store.save(); kick(); });
+      if (L.logError) throw L.logError;
+      await finish(L, code);
+    }).catch((err) => {
+      log.error('[hq] finish', err);
+      run.status = 'error'; run.endedAt = now(); run.summary = err.message;
+      note(t, 'hệ thống', `Lỗi khi kết thúc: ${err.message}`, 'error'); t.status = 'blocked';
+    }).finally(() => {
+      t.lock = null; delete t.groupPid; delete t.windowsJob; delete t.directRoot;
+      live.delete(runId);
+      store.save();
+      kick();
     });
+    hook('SessionStart', { source: 'startup' });
+    hook('UserPromptSubmit', { prompt: `${mode === 'review' ? 'Review ' : ''}${t.id}: ${t.title}` });
+    child.stdin.write(stdin);
+    if (endStdin) child.stdin.end();
     if (lane || windowsJob) {
       try { store.flush(); }
       catch (err) { log.error('[hq] Ghi nhóm tiến trình', err); stopRun(runId); }
@@ -619,7 +650,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const { run, ticket: t, agent, mode } = L;
     const project = store.project(t.projectId);
     const hasReport = L.lastText.trim() || L.decision?.summary?.trim() || (L.decision && L.decision.type !== 'done');
-    const empty = !L.quotaRejected && !hasReport && !L.spawnError && code === 0 && L.result?.ok !== false;
+    const empty = !L.stopped && !L.quotaRejected && !hasReport && !L.spawnError && code === 0 && L.result?.ok !== false;
     const ok = !L.quotaRejected && !empty && !L.denied && !L.spawnError && code === 0 && L.result?.ok !== false && !L.stopped;
     run.status = L.stopped ? 'stopped' : ok ? 'ok' : 'error';
     run.endedAt = now();
@@ -1110,5 +1141,5 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   }
 
   const drive = createDriveBridge({ store, desk, createTicket });
-  return { drive, rosterFor, createTicket, sendMessage, commanderAction, agentOp, stopRun, kick, live, hqBin, runsDir, desk, agentBusy: (id) => runningFor(id) > 0, quota: () => ({ usage: budget(), outMarks: { ...outMarks } }) };
+  return { drive, rosterFor, createTicket, sendMessage, commanderAction, agentOp, stopRun, shutdown, kick, live, hqBin, runsDir, desk, agentBusy: (id) => runningFor(id) > 0, quota: () => ({ usage: budget(), outMarks: { ...outMarks } }) };
 }

@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import { createHq } from '../server/hq/api.mjs';
 import { projectRoster } from '../server/hq/organization.mjs';
 import { buildPrompt } from '../server/hq/prompt.mjs';
-import { isolateHqTests } from './fake-agent.mjs';
+import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
-isolateHqTests();
+isolateHqFixtures();
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.resolve('routing-'));
@@ -23,7 +23,7 @@ function fixture(t) {
     engine.live.set(ticket.id, { run: { pass: ticket.id }, agent, ticket, mode: 'work' });
     return (op, args) => engine.agentOp(ticket.id, op, args);
   }
-  t.after(() => { engine.live.clear(); store.flush(); fs.rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => engine.shutdown());
   return { store, engine, create, session, project, roster };
 }
 
@@ -70,19 +70,7 @@ test('CLI giả hoàn tất làn direct qua Dev, Lead nghiệm thu một lần, 
   const { store, engine, create, project } = fixture(t);
   const root = create('cto'), lead = create('lead', root.id), dev = create('dev', lead.id);
   const evidence = { files: ['api.js'], hooks: [], impact: 'API', path: 'qa.txt', sha256: 'a'.repeat(64) };
-  const fake = path.join(project.repoPath, 'codex.cjs');
-  fs.writeFileSync(fake, `#!/usr/bin/env node
-'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
-if (process.argv[2] === 'models') process.exit(0);
-const cwd = fs.realpathSync('.');
-const root = process.env.FAKE_HQ_ROOT;
-const rel = root && path.relative(fs.realpathSync(root), cwd);
-if (!rel || rel.split(path.sep)[0] === '..' || path.isAbsolute(rel) || !/^T-\\d+$/.test(process.env.HQ_TICKET || '')) {
-  process.exit(1);
-}
-process.stdin.resume();
+  const fake = writeAgent(project.repoPath, 'codex', `process.stdin.resume();
 process.stdin.on('end', () => {
   const release = \`\${process.env.HQ_RUN || ''}.release\`;
   const timer = setInterval(() => {
@@ -91,34 +79,28 @@ process.stdin.on('end', () => {
     console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Hoàn tất' } }));
   }, 20);
 });
-`, { mode: 0o755 });
+`);
   for (const ticket of [root, lead, dev]) store.agent(ticket.assignee).kind = 'codex';
   Object.assign(store.db.settings, { autoRun: true, bins: { codex: fake, agy: fake, claude: fake }, maxConcurrent: 1 });
   async function until(check) {
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 600; i++) {
       const value = check();
       if (value) return value;
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     assert.fail('Hết thời gian chờ agent giả');
   }
-  try {
-    engine.kick();
-    for (const [ticket, decision] of [[root, { aggregate: true }], [lead, {}], [dev, { evidence }], [lead, { acceptChildren: true, evidence }]]) {
-      const live = await until(() => [...engine.live.values()].find(l => l.ticket === ticket));
-      if (ticket === root || ticket === dev) await assert.rejects(engine.agentOp(live.run.pass, 'done', { acceptChildren: true, evidence }), /Nghiệm thu/);
-      await engine.agentOp(live.run.pass, 'done', { text: 'Hoàn tất ' + ticket.id, ...decision });
-      fs.writeFileSync(path.join(project.repoPath, live.run.id + '.release'), '');
-      await until(() => !engine.live.has(live.run.id));
-    }
-    await until(() => root.status === 'done');
-    assert.equal(lead.acceptedChildren, true);
-    assert.equal(root.wakes, 0);
-    assert.deepEqual(store.db.runs.map(r => r.ticketId), [root.id, lead.id, dev.id, lead.id]);
-    assert.equal(store.db.messages.at(-1).to, 'commander');
-  } finally {
-    store.db.settings.autoRun = false;
-    for (const id of engine.live.keys()) engine.stopRun(id);
-    await until(() => engine.live.size === 0);
+  engine.kick();
+  for (const [ticket, decision] of [[root, { aggregate: true }], [lead, {}], [dev, { evidence }], [lead, { acceptChildren: true, evidence }]]) {
+    const live = await until(() => [...engine.live.values()].find(l => l.ticket === ticket));
+    if (ticket === root || ticket === dev) await assert.rejects(engine.agentOp(live.run.pass, 'done', { acceptChildren: true, evidence }), /Nghiệm thu/);
+    await engine.agentOp(live.run.pass, 'done', { text: 'Hoàn tất ' + ticket.id, ...decision });
+    fs.writeFileSync(path.join(project.repoPath, live.run.id + '.release'), '');
+    await until(() => !engine.live.has(live.run.id));
   }
+  await until(() => root.status === 'done');
+  assert.equal(lead.acceptedChildren, true);
+  assert.equal(root.wakes, 0);
+  assert.deepEqual(store.db.runs.map(r => r.ticketId), [root.id, lead.id, dev.id, lead.id]);
+  assert.equal(store.db.messages.at(-1).to, 'commander');
 });

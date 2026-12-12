@@ -23,7 +23,7 @@ const apiAt = (base) => async (p, body) => {
 
 test('fake-agent chỉ chạy trong fixture với ticket hợp lệ', () => {
   assert.deepEqual(Object.keys(process.env).filter((key) => key.startsWith('HQ_')), []);
-  const tmp = process.cwd();
+  const tmp = fs.realpathSync.native(process.cwd());
   for (const key of ['TMPDIR', 'TEMP', 'TMP', 'FAKE_HQ_ROOT', 'GIT_CEILING_DIRECTORIES']) assert.equal(process.env[key], tmp);
   const repo = fs.mkdtempSync(path.join(tmp, 'repo-'));
   const scripts = path.join(repo, 'test');
@@ -116,10 +116,8 @@ test('luồng trưởng nhóm → 2 dev song song → review → gộp', { timeo
     const t2 = (await api('/hq/api/command', { projectId: project.id, to: 'codex', title: 'Thử quyền', body: 'x' })).ticket;
     assert.ok(t2.id);
   } finally {
-    hq.store.db.settings.autoRun = false;
-    for (const id of hq.engine.live.keys()) hq.engine.stopRun(id);
-    await new Promise((resolve) => srv.close(resolve));
-    hq.store.flush();
+    try { await hq.engine.shutdown(); }
+    finally { await new Promise(resolve => srv.close(resolve)); }
   }
 });
 
@@ -147,7 +145,7 @@ test('B3 rút hộp thư và ticket, tra đủ theo ID đúng dự án và ngư�
   const ticket = { id: 'T-99', assignee: agent.id, projectId: project.id, notes: [], body: 'a'.repeat(500) + 'CUỐI' };
   store.db.tickets.push(ticket);
   engine.live.set('fixture', { run: { pass: 'fixture' }, agent, ticket, mode: 'work' });
-  t.after(() => { engine.live.clear(); store.flush(); });
+  t.after(() => engine.shutdown());
   const op = (name, args) => engine.agentOp('fixture', name, args);
   const msg = { projectId: project.id, from: 'commander', to: agent.id, body: ticket.body };
   for (let i = 1; i <= 7; i++) store.db.messages.push({ ...msg, id: 'M-' + i });

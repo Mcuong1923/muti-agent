@@ -8,6 +8,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createHq } from '../server/hq/api.mjs';
 import { createHqFixture, writeFakeAgent } from './fake-agent.mjs';
+import { linkDirectory } from './hq-fixture.mjs';
 
 const fixture = createHqFixture();
 let hq, base;
@@ -28,10 +29,15 @@ async function api(route, body) {
 }
 
 try {
-  const repo = path.join(fixture.dir, 'dự án smoke');
+  const projects = path.join(fixture.dir, 'projects');
+  const repo = path.join(projects, 'dự án smoke');
+  const alias = path.join(fixture.dir, 'gốc bí danh');
   const bin = path.join(fixture.dir, 'entry có khoảng trắng');
-  fs.mkdirSync(repo);
+  fs.mkdirSync(repo, { recursive: true });
   fs.mkdirSync(bin);
+  linkDirectory(projects, alias);
+  // Temp trên Windows có thể đi qua tên 8.3. Giữ bí danh gốc để thử cùng cwd đầy đủ.
+  process.env.FAKE_HQ_ROOT = process.platform === 'win32' && fixture.tempPath !== fixture.dir ? fixture.tempPath : alias;
   const fake = writeFakeAgent(bin, { extension: 'cjs' });
   process.env.FAKE_HQ_CHECK_SHIM = '1';
 
@@ -86,13 +92,7 @@ try {
   }
   process.exitCode = 1;
 } finally {
-  if (hq) {
-    hq.store.db.settings.autoRun = false;
-    for (const id of hq.engine.live.keys()) hq.engine.stopRun(id);
-    const deadline = Date.now() + 10_000;
-    while (hq.engine.live.size && Date.now() < deadline) await sleep(100);
-    hq.store.flush();
-  }
-  if (server.listening) await new Promise(resolve => server.close(resolve));
-  fixture.cleanup();
+  try { await hq?.engine.shutdown(); }
+  finally { if (server.listening) await new Promise(resolve => server.close(resolve)); }
+  await fixture.cleanup();
 }

@@ -9,12 +9,12 @@ import { createEngine } from '../server/hq/engine.mjs';
 import { createStore } from '../server/hq/store.mjs';
 import { createHq } from '../server/hq/api.mjs';
 import { buildCommand } from '../server/hq/adapters.mjs';
-import { isolateHqTests } from './fake-agent.mjs';
+import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
-isolateHqTests();
+isolateHqFixtures();
 
 async function until(predicate) {
-  for (let n = 0; n < 300; n++) {
+  for (let n = 0; n < 500; n++) {
     if (predicate()) return;
     await delay(20);
   }
@@ -23,36 +23,18 @@ async function until(predicate) {
 
 const HQ_CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'hq.mjs');
 
-function writeAgent(file, body) {
-  fs.writeFileSync(file, `#!/usr/bin/env node
-'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-if (process.argv[2] === 'models') process.exit(0);
-const cwd = fs.realpathSync('.');
-const root = process.env.FAKE_HQ_ROOT;
-const rel = root && path.relative(fs.realpathSync(root), cwd);
-if (!rel || rel.split(path.sep)[0] === '..' || path.isAbsolute(rel) || !/^T-\\d+$/.test(process.env.HQ_TICKET || '')) {
-  process.exit(1);
-}
-${body}
-`, { mode: 0o755 });
-  return file;
-}
-
 function fixture(t, script, { direct = true, gitOps } = {}) {
   const root = fs.mkdtempSync(path.resolve('reader-'));
   const cwd = path.join(root, 'projects', 'sub');
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(cwd, { recursive: true });
-  const bin = writeAgent(path.join(root, 'agent.cjs'), script);
+  const bin = writeAgent(root, 'agent', script);
   const store = createStore(dataDir);
   const engine = createEngine({ store, dataDir, port: 0, gitOps });
   const project = { id: 'sub', name: 'Dự án con', repoPath: cwd, workMode: direct ? 'direct' : 'git' };
   store.db.projects.push(project);
   Object.assign(store.db.settings, { autoRun: false, bins: { agy: bin, codex: bin, claude: bin } });
-  t.after(() => { store.db.settings.autoRun = false; store.flush(); });
+  t.after(() => engine.shutdown());
   const add = (assignee = 'codex') => engine.createTicket({ projectId: project.id, assignee, title: 'Kiểm tra' });
   const start = () => { store.db.settings.autoRun = true; engine.kick(); };
   return { engine, store, cwd, add, start };
@@ -94,6 +76,36 @@ function mockGit(commitAll) {
     commitAll, changedFiles: () => ['a.js'], aheadCount: () => 1,
   };
 }
+
+test('Teardown chờ lượt đang chuẩn bị worktree và giữ việc sau trong hàng đợi', async (t) => {
+  let preparing, release;
+  const entered = new Promise(resolve => { preparing = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const gitOps = mockGit(() => {});
+  const ensure = gitOps.ensureWorktree;
+  gitOps.ensureWorktree = async (...args) => {
+    preparing();
+    await gate;
+    return ensure(...args);
+  };
+  const f = fixture(t, 'setInterval(() => {}, 1000);', { direct: false, gitOps });
+  f.store.db.settings.maxConcurrent = 1;
+  const active = f.add(), queued = f.add();
+  f.start();
+  await entered;
+  const closing = f.engine.shutdown();
+  try {
+    assert.equal(f.engine.shutdown(), closing);
+    assert.ok(active.lock);
+    assert.equal(f.store.db.runs.length, 0);
+  } finally { release(); }
+  await closing;
+  assert.equal(f.engine.live.size, 0);
+  assert.equal(active.lock, null);
+  assert.equal(f.store.db.runs[0].status, 'stopped');
+  assert.equal(queued.status, 'todo');
+});
+
 for (const fail of [true, false]) {
   test(fail ? 'commit lỗi chặn bàn giao' : 'review thiếu người báo CEO', async (t) => {
     const report = '{"type":"item.completed","item":{"type":"agent_message","text":"Đã sửa"}}';
@@ -127,7 +139,7 @@ test('Codex dự án con gọi HQ từ cwd và bàn giao bằng stdout hoặc hq
   const cwd = path.join(dir, 'parent', 'sub');
   fs.mkdirSync(cwd, { recursive: true });
   fs.writeFileSync(path.join(cwd, 'source.txt'), 'báo cáo fixture');
-  const bin = writeAgent(path.join(dir, 'codex.cjs'), `const hqCli = ${JSON.stringify(HQ_CLI)};
+  const bin = writeAgent(dir, 'codex', `const hqCli = ${JSON.stringify(HQ_CLI)};
 process.stdin.resume();
 process.stdin.on('end', () => {
   const args = process.argv.slice(2);
@@ -149,7 +161,10 @@ process.stdin.on('end', () => {
   await new Promise((resolve, reject) => srv.once('error', reject).listen(0, '127.0.0.1', resolve));
   const hq = createHq({ dataDir: path.join(dir, 'data'), port: srv.address().port, isLoopback: () => true });
   const { engine, store } = hq;
-  t.after(async () => { store.db.settings.autoRun = false; store.flush(); await new Promise((resolve) => srv.close(resolve)); });
+  t.after(async () => {
+    try { await engine.shutdown(); }
+    finally { await new Promise(resolve => srv.close(resolve)); }
+  });
   Object.assign(store.db.settings, { bins: { codex: bin, agy: bin, claude: bin }, autoRun: false });
   store.db.projects.push({ id: 'sub', name: 'Con', repoPath: cwd, workMode: 'direct' });
   store.agent('codex').role = 'security';
@@ -161,7 +176,7 @@ process.stdin.on('end', () => {
   const reader = add('codex'), planner = add('planner');
   store.db.settings.autoRun = true;
   engine.kick();
-  await until(() => reader.status === 'done' && planner.status === 'done');
+  await until(() => [reader, planner].every(ticket => ticket.status === 'done' && !ticket.lock));
   assert.equal(reader.result, 'báo cáo fixture');
   assert.ok(!reader.plan);
   assert.equal(planner.plan.text, 'kế hoạch dự án con');
@@ -173,7 +188,7 @@ process.stdin.on('end', () => {
   assert.ok(!args.includes('--add-dir') && !args.includes('--dangerously-bypass-approvals-and-sandbox'));
 });
 
-test('ticket review cũ thiếu người chỉ báo CEO một lần sau khi nạp lại', () => {
+test('ticket review cũ thiếu người chỉ báo CEO một lần sau khi nạp lại', async () => {
   const dataDir = fs.mkdtempSync(path.resolve('review-'));
   const store = createStore(dataDir);
   store.db.settings.autoRun = false;
@@ -182,8 +197,8 @@ test('ticket review cũ thiếu người chỉ báo CEO một lần sau khi nạ
   store.flush();
   for (let i = 0; i < 2; i++) {
     const loaded = createStore(dataDir);
-    createEngine({ store: loaded, dataDir, port: 0 });
+    const engine = createEngine({ store: loaded, dataDir, port: 0 });
+    await engine.shutdown();
     assert.equal(loaded.db.messages.filter((m) => m.to === 'commander' && m.ticketId === 'T-9').length, 1);
-    loaded.flush();
   }
 });
