@@ -131,6 +131,13 @@ async function fakeCli(root) {
     process.stdin.destroy();
     return;
   }
+  if (outcome === '429-em' || outcome === '429-strong') {
+    const wrap = outcome === '429-em' ? '_' : '__';
+    const address = ['qa.person', 'example.test'].join('@');
+    emit({ type: 'turn.failed', error: { status: 429, message: 'Quota exceeded for ' + wrap + address + wrap } });
+    process.exitCode = 1;
+    return;
+  }
   if (outcome === '429' || outcome === '429-email') {
     if (agy) {
       if (outcome === '429-email') {
@@ -727,3 +734,28 @@ test('Antigravity legacy tách email qua nhiều step_update RUNNING/ERROR và d
     );
   }
 });
+
+for (const outcome of ['429-em', '429-strong']) {
+  test(`Codex ${outcome} che email Markdown trước khi chuyển profile`, async t => {
+    const f = fixture(t, [{ id: 'first', pct: 2 }, { id: 'second', pct: 10 }]);
+    const ticket = f.create({ skill: 'server' });
+    f.release(ticket, 'first', outcome);
+    f.go();
+    const next = await f.turn(ticket, 1);
+    assert.equal(next.account, 'second');
+    f.release(ticket, 'second');
+    await f.done(ticket);
+    f.store.flush();
+    const runs = f.runs(ticket);
+    assert.equal(runs.length, 2);
+    assert.equal(runs[0].stopReason?.cause, 'quota');
+    const report = fs.readFileSync(runs[0].handover, 'utf8');
+    assert.match(report, /429/);
+    assert.ok(next.prompt.startsWith(report));
+    const db = fs.readFileSync(path.join(f.dataDir, 'db.json'), 'utf8');
+    const logs = runs.map(r => fs.readFileSync(path.join(f.engine.runsDir, r.id + '.log'), 'utf8'));
+    for (const text of [db, report, next.prompt, ...logs]) {
+      assert.ok(!text.includes('qa.person') && !text.includes('@example.test'), 'Email Markdown xuất hiện trong kết quả');
+    }
+  });
+}

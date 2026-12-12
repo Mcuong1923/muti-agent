@@ -34,7 +34,8 @@ const MAX_HOPS = 6;
 const PEER_ROLES = new Set(['dev', 'frontend', 'backend', 'data', 'devops', 'sre', 'tester', 'reviewer', 'security']);
 
 const AGY_RESET_PATTERN = /\bresets in\s+(?:(\d{1,3})d\s*)?(?:(\d{1,4})h\s*)?(?:(\d{1,2})m\s*)?(?:(\d{1,2})s)?(?=[.!,\s]|$)/i;
-const EMAIL_PATTERN = /(?<![A-Za-z0-9_%*+-])[A-Za-z0-9_%*+-][A-Za-z0-9._%*+-]{0,63}(?:@|%40)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{2,59})\b/gi;
+// Dấu gạch dưới kết thúc chữ nghiêng hoặc chữ đậm trong Markdown vẫn là ký tự từ với regex.
+const EMAIL_PATTERN = /(?<![A-Za-z0-9_%*+-])[A-Za-z0-9_%*+-][A-Za-z0-9._%*+-]{0,63}(?:@|%40)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{2,59})(?![A-Za-z0-9])/gi;
 const LABELED_EMAIL_PATTERN = /(\b[\w-]*email["']?\s*[:=]\s*["']?)[^\s"',}<>&;)\]]*@[^\s"',}<>&;)\]]+/gi;
 
 function resetSignal(text) {
