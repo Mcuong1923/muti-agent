@@ -18,14 +18,15 @@ export function isolateHqFixtures() {
   });
 }
 
-export async function waitForFixture(check, message = 'Hết thời gian chờ fixture') {
+export async function waitForFixture(check, message = 'Hết thời gian chờ fixture', onTimeout) {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const value = check();
     if (value) return value;
     await delay(20);
   }
-  throw new Error(message);
+  const diagnostics = onTimeout ? await onTimeout() : '';
+  throw new Error(diagnostics ? message + '\n' + diagnostics : message);
 }
 
 const fixtureGuard = `

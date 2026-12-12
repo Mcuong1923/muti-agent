@@ -184,6 +184,26 @@ async function fakeCli(root) {
   else emit({ type: 'item.completed', item: { type: 'agent_message', text: 'Xong' } });
 }
 
+// Giữ cả stderr thô lẫn stack lỗi trước khi Node/Windows Job đóng tiến trình.
+async function runFakeCli(root) {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const file = process.env.HQ_RUN && path.join(root, process.env.HQ_RUN + '.err');
+  const write = process.stderr.write;
+  if (file) process.stderr.write = function (chunk, ...args) {
+    fs.appendFileSync(file, chunk);
+    return write.call(this, chunk, ...args);
+  };
+  try {
+    await fakeCli(root);
+  } catch (err) {
+    if (file) fs.appendFileSync(file, String(err.stack || err) + '\n');
+    throw err;
+  } finally {
+    process.stderr.write = write;
+  }
+}
+
 function fixture(t, rows, { gitOps, accountUsage, now = Date.now, allowedKinds = ['codex', 'agy'] } = {}) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.resolve('accounts-engine-')));
   const dataDir = path.join(root, 'hq');
@@ -212,7 +232,7 @@ function fixture(t, rows, { gitOps, accountUsage, now = Date.now, allowedKinds =
   });
   fs.writeFileSync(path.join(profiles, 'accounts.json'), JSON.stringify({ version: 1, profiles: metadata }));
   const bin = path.join(root, 'agent.mjs');
-  fs.writeFileSync(bin, fakeCli.toString() + '\nawait fakeCli(' + JSON.stringify(root) + ');\n');
+  fs.writeFileSync(bin, fakeCli.toString() + '\n' + runFakeCli.toString() + '\nawait runFakeCli(' + JSON.stringify(root) + ');\n');
   let engine, store;
   if (gitOps || accountUsage) {
     store = createStore(dataDir);
@@ -233,13 +253,35 @@ function fixture(t, rows, { gitOps, accountUsage, now = Date.now, allowedKinds =
   };
   const go = () => { store.db.settings.autoRun = true; engine.kick(); };
   const runs = ticket => store.db.runs.filter(r => r.ticketId === ticket.id);
-  const turn = (ticket, index = 0) => waitForFixture(() => {
+  const readDiagnostic = (file, lastLines) => {
+    try {
+      const text = fs.readFileSync(file, 'utf8');
+      return lastLines ? text.replace(/\r?\n$/, '').split(/\r?\n/).slice(-lastLines).join('\n') : text;
+    } catch (err) {
+      return '[Không đọc được: ' + err.code + ']';
+    }
+  };
+  const diagnostics = () => [
+    'Chẩn đoán fixture: ' + root,
+    'runs: ' + JSON.stringify(store.db.runs.map(run => ({
+      id: run.id, ticketId: run.ticketId, status: run.status, summary: run.summary ?? null,
+      stopReason: run.stopReason ?? null, exitCode: run.exitCode ?? null,
+    }))),
+    ...store.db.runs.flatMap(run => [
+      '--- ' + path.join(engine.runsDir, run.id + '.log') + ' (40 dòng cuối) ---',
+      readDiagnostic(path.join(engine.runsDir, run.id + '.log'), 40),
+      '--- stderr CLI giả: ' + path.join(root, run.id + '.err') + ' ---',
+      readDiagnostic(path.join(root, run.id + '.err')),
+    ]),
+  ].join('\n');
+  const wait = (check, message) => waitForFixture(check, message, diagnostics);
+  const turn = (ticket, index = 0) => wait(() => {
     const run = runs(ticket)[index];
     const file = run && path.join(root, run.id + '.json');
     return file && fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8'));
   }, 'CLI chưa nhận lượt ' + ticket.id + ' #' + (index + 1));
-  const done = ticket => waitForFixture(() => ticket.status === 'done' && !ticket.lock, ticket.id + ' chưa hoàn thành');
-  return { root, dataDir, profiles, repo, reset, engine, store, create, release, go, runs, turn, done };
+  const done = ticket => wait(() => ticket.status === 'done' && !ticket.lock, ticket.id + ' chưa hoàn thành');
+  return { root, dataDir, profiles, repo, reset, engine, store, create, release, go, runs, turn, done, wait };
 }
 
 test('Hai profile Codex chạy đồng thời cùng persona, ưu tiên quota và bỏ profile 97%, tắt hoặc đăng xuất', async t => {
@@ -270,7 +312,7 @@ test('429 giữ vé cho profile cùng CLI dù đang đầy, mở đầu bằng b
   f.go();
   await Promise.all([f.turn(retry), f.turn(busy)]);
   f.release(retry, 'first', '429');
-  await waitForFixture(() => retry.handover && !retry.lock);
+  await f.wait(() => retry.handover && !retry.lock);
   assert.equal(retry.status, 'todo');
   assert.equal(f.store.db.accountOutUntil.first, f.reset);
   assert.ok(!f.engine.quota().outMarks.codex);
@@ -359,7 +401,7 @@ test('Giữ chỗ ngay khi starting, cộng sức chứa 2+1 và truyền scope 
   const tickets = [f.create(), f.create(), f.create({ assignee: 'colleague' }), f.create({ assignee: 'colleague' })];
   f.go();
   try {
-    await waitForFixture(() => preparing.length >= 3);
+    await f.wait(() => preparing.length >= 3);
     f.engine.kick();
     assert.equal(preparing.length, 3);
     assert.equal(f.store.db.runs.length, 0);
@@ -415,7 +457,7 @@ test('Peer bị 429 giữ reviewer và lượt review cho đến khi tài khoả
   f.go();
   await Promise.all([f.turn(review), f.turn(busy)]);
   f.release(review, 'first', '429');
-  await waitForFixture(() => review.handover && !review.lock);
+  await f.wait(() => review.handover && !review.lock);
   assert.equal(review.status, 'review');
   f.release(busy, 'second');
   const next = await f.turn(review, 1);
@@ -439,10 +481,10 @@ test('429 Gemini chỉ chặn Gemini, Claude và GPT vẫn chạy trên cùng pr
   const first = f.create({ assignee: gemini.id });
   f.release(first, 'shared', '429');
   f.go();
-  await waitForFixture(() => first.status === 'blocked' && !first.lock, 'Gemini chưa bị chặn');
+  await f.wait(() => first.status === 'blocked' && !first.lock, 'Gemini chưa bị chặn');
   assert.deepEqual(f.runs(first).map(r => [r.accountId, r.stopReason?.cause]), [['shared', 'quota']]);
   const stillBlocked = f.create({ assignee: gemini.id });
-  await waitForFixture(() => stillBlocked.status === 'blocked' && !stillBlocked.lock);
+  await f.wait(() => stillBlocked.status === 'blocked' && !stillBlocked.lock);
   assert.equal(f.runs(stillBlocked).length, 0);
   for (const model of ['claude-opus-5-5-high', 'gpt-oss-120b']) {
     f.store.db.agents.push({ ...gemini, id: model, model });
@@ -534,7 +576,7 @@ test('Chẩn đoán 429 kèm email (profile HQ và legacy) được che ở log,
   const ticket = f.create({ skill: 'server' });
   f.release(ticket, 'first', '429-email');
   f.go();
-  await waitForFixture(() => ticket.handover && !ticket.lock);
+  await f.wait(() => ticket.handover && !ticket.lock);
   assert.equal(f.store.db.accountOutUntil.first, f.reset);
   const report = fs.readFileSync(ticket.handover, 'utf8');
   assert.match(report, /429/);
@@ -589,7 +631,7 @@ test('429 Gemini kèm email ẩn email ở log, DB và bàn giao, vẫn giữ ph
   const first = f.create({ assignee: gemini.id });
   f.release(first, 'shared', '429-email');
   f.go();
-  await waitForFixture(() => first.status === 'blocked' && !first.lock, 'Gemini chưa bị chặn');
+  await f.wait(() => first.status === 'blocked' && !first.lock, 'Gemini chưa bị chặn');
   assert.deepEqual(f.runs(first).map(r => [r.accountId, r.stopReason?.cause]), [['shared', 'quota']]);
   assert.match(f.runs(first)[0].stopReason.reason, /429/);
   for (const model of ['claude-opus-5-5-high', 'gpt-oss-120b']) {
@@ -724,7 +766,7 @@ test('Antigravity legacy tách email qua nhiều step_update RUNNING/ERROR và d
   await eofFixture.turn(eofTicket);
   eofFixture.store.db.settings.autoRun = false;
   eofFixture.release(eofTicket, 'legacy-agy', '429-step-split-eof');
-  await waitForFixture(() => eofTicket.handover && !eofTicket.lock);
+  await eofFixture.wait(() => eofTicket.handover && !eofTicket.lock);
   const eofRun = eofFixture.runs(eofTicket)[0];
   assert.ok(eofRun.tail.some(line => line.includes('💬 HTTP 429 quota for [ẩn]')));
   const eofReport = fs.readFileSync(eofRun.handover, 'utf8');
