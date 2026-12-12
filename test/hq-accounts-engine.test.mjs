@@ -61,20 +61,47 @@ async function fakeCli(root) {
     await sleep(15);
   }
   const outcome = fs.readFileSync(control, 'utf8');
-  if (agy && outcome === 'third-party' && e.HQ_AGENT === 'opus') {
-    process.stderr.write('ERROR Third-party quota reached. Resets in 99h27m53s.\n');
+  if (agy && (outcome === 'third-party' || outcome === 'third-party-email') && e.HQ_AGENT === 'opus') {
+    if (outcome === 'third-party-email') {
+      const bareToken = ['ya29', 'fixture_oauth_secret_123456'].join('.');
+      process.stderr.write('ERROR Third-party quota reached for opus.private+qa@example.test (' + bareToken + '). Resets in 99h27m53s.\n');
+    } else {
+      process.stderr.write('ERROR Third-party quota reached. Resets in 99h27m53s.\n');
+    }
     process.exitCode = 1;
     return;
   }
-  if (outcome === '429') {
-    if (agy) return emit({ event: 'result', result: { status: 'ERROR', error: { code: 429, message: 'Quota exhausted' } } });
-    const auth = JSON.parse(fs.readFileSync(path.join(home, 'auth.json')));
+  if (outcome === '429' || outcome === '429-email') {
+    if (agy) {
+      if (outcome === '429-email') {
+        process.stderr.write('HTTP 429 quota for shared.gemini+1');
+        await sleep(15);
+        process.stderr.write('@example.test (email=shared@example.test)\n');
+        return emit({ event: 'result', result: { status: 'ERROR', error: { code: 429, message: 'Quota exhausted for shared.gemini+1@example.test' } } });
+      }
+      return emit({ event: 'result', result: { status: 'ERROR', error: { code: 429, message: 'Quota exhausted' } } });
+    }
+    const authFile = path.join(home, 'auth.json');
+    const auth = fs.existsSync(authFile) ? JSON.parse(fs.readFileSync(authFile, 'utf8')) : null;
     emit({ type: 'thread.started', thread_id: 'old-account-session' });
     emit({ type: 'item.completed', item: { type: 'agent_message', text: 'Đã xử lý bước đầu' } });
-    process.stderr.write('Thông tin OAuth ' + '{"refresh_');
-    await sleep(15);
-    process.stderr.write('token":' + JSON.stringify(auth.tokens.refresh_token) + '}\n');
-    emit({ type: 'turn.failed', error: { status: 429, message: JSON.stringify(auth.tokens) } });
+    if (outcome === '429-email') {
+      process.stderr.write('HTTP 429 cho ' + account + '.private+qa');
+      await sleep(15);
+      process.stderr.write('@example.test mailto:backup@example.test\n');
+      emit({
+        type: 'turn.failed',
+        error: {
+          status: 429,
+          message: 'Quota exceeded for ' + account + '@example.test email=' + account + '.alt@example.test ' + (auth ? JSON.stringify(auth.tokens) : ''),
+        },
+      });
+    } else {
+      process.stderr.write('Thông tin OAuth ' + '{"refresh_');
+      await sleep(15);
+      process.stderr.write('token":' + JSON.stringify(auth.tokens.refresh_token) + '}\n');
+      emit({ type: 'turn.failed', error: { status: 429, message: JSON.stringify(auth.tokens) } });
+    }
     process.exitCode = 1;
     return;
   }
@@ -427,4 +454,114 @@ test('Hai họ model Antigravity dùng chung giới hạn số lượt của pro
   assert.equal((await f.turn(second)).account, 'single');
   f.release(second, 'single');
   await Promise.all([f.done(first), f.done(second)]);
+});
+
+test('Chẩn đoán 429 kèm email (profile HQ và legacy) được che ở log, DB, bàn giao và prompt', async t => {
+  const f = fixture(t, [{ id: 'first', pct: 2 }, { id: 'second', pct: 10 }]);
+  const ticket = f.create({ skill: 'server' });
+  f.release(ticket, 'first', '429-email');
+  f.go();
+  await waitForFixture(() => ticket.handover && !ticket.lock);
+  assert.equal(f.store.db.accountOutUntil.first, f.reset);
+  const report = fs.readFileSync(ticket.handover, 'utf8');
+  assert.match(report, /429/);
+  const next = await f.turn(ticket, 1);
+  assert.equal(next.account, 'second');
+  assert.ok(next.prompt.startsWith(report));
+  f.release(ticket, 'second');
+  await f.done(ticket);
+  f.store.flush();
+  const logs = f.runs(ticket).map(r => fs.readFileSync(path.join(f.engine.runsDir, r.id + '.log'), 'utf8'));
+  const dbText = fs.readFileSync(path.join(f.dataDir, 'db.json'), 'utf8');
+  for (const text of [report, next.prompt, dbText, ...logs]) {
+    assert.ok(!text.includes('@example.test') && !text.includes(fakeSecret), 'Email hoặc secret lọt vào đầu ra 429');
+  }
+
+  // Trường hợp CLI không dùng profile HQ (legacy) gặp 429 kèm email rồi bàn giao sang Antigravity.
+  const legacy = fixture(t, [], { allowedKinds: ['codex', 'agy'] });
+  const oldHome = process.env.CODEX_HOME;
+  const oldUserHome = process.env.HOME;
+  process.env.CODEX_HOME = path.join(legacy.root, 'legacy-codex');
+  process.env.HOME = path.join(legacy.root, 'legacy-agy');
+  fs.mkdirSync(process.env.CODEX_HOME, { recursive: true });
+  fs.mkdirSync(process.env.HOME, { recursive: true });
+  t.after(() => {
+    if (oldHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = oldHome;
+    if (oldUserHome === undefined) delete process.env.HOME; else process.env.HOME = oldUserHome;
+  });
+  const legacyTicket = legacy.create();
+  legacy.release(legacyTicket, 'legacy-codex', '429-email');
+  legacy.release(legacyTicket, 'legacy-agy');
+  legacy.go();
+  await legacy.done(legacyTicket);
+  const legacyRuns = legacy.runs(legacyTicket);
+  assert.deepEqual(legacyRuns.map(r => r.kind), ['codex', 'agy']);
+  const legacyReport = fs.readFileSync(legacyRuns[0].handover, 'utf8');
+  const legacyNext = await legacy.turn(legacyTicket, 1);
+  assert.ok(legacyNext.prompt.startsWith(legacyReport));
+  legacy.store.flush();
+  const legacyLogs = legacyRuns.map(r => fs.readFileSync(path.join(legacy.engine.runsDir, r.id + '.log'), 'utf8'));
+  const legacyDb = fs.readFileSync(path.join(legacy.dataDir, 'db.json'), 'utf8');
+  for (const text of [legacyReport, legacyNext.prompt, legacyDb, ...legacyLogs]) {
+    assert.ok(!text.includes('@example.test'), 'Email lọt vào đầu ra 429 của lượt legacy');
+  }
+});
+
+test('429 Gemini kèm email ẩn email ở log, DB và bàn giao, vẫn giữ phân nhóm Gemini và Claude/GPT', async t => {
+  const f = fixture(t, [{ id: 'shared', kind: 'agy' }], {
+    allowedKinds: ['agy'], accountUsage: async () => ({ windows: [], until: 0 }),
+  });
+  const gemini = f.store.agent('antigravity');
+  gemini.model = 'gemini-4-neon-high';
+  const first = f.create({ assignee: gemini.id });
+  f.release(first, 'shared', '429-email');
+  f.go();
+  await waitForFixture(() => first.status === 'blocked' && !first.lock, 'Gemini chưa bị chặn');
+  assert.deepEqual(f.runs(first).map(r => [r.accountId, r.stopReason?.cause]), [['shared', 'quota']]);
+  assert.match(f.runs(first)[0].stopReason.reason, /429/);
+  for (const model of ['claude-opus-5-5-high', 'gpt-oss-120b']) {
+    f.store.db.agents.push({ ...gemini, id: model, model });
+    const next = f.create({ assignee: model });
+    f.release(next, 'shared');
+    await f.done(next);
+    assert.deepEqual(f.runs(next).map(r => [r.accountId, r.model]), [['shared', model]]);
+  }
+  f.store.flush();
+  const report = fs.readFileSync(first.handover, 'utf8');
+  const log = fs.readFileSync(path.join(f.engine.runsDir, f.runs(first)[0].id + '.log'), 'utf8');
+  const dbText = fs.readFileSync(path.join(f.dataDir, 'db.json'), 'utf8');
+  for (const text of [report, log, dbText]) {
+    assert.ok(!text.includes('@example.test'), 'Email lọt vào đầu ra 429 của Gemini');
+  }
+});
+
+test('429 third-party kèm email và token trần vẫn che sạch, giữ đúng mốc reset và bàn giao sang Gemini', async t => {
+  const at = Date.now();
+  const f = fixture(t, [{ id: 'shared', kind: 'agy' }], {
+    allowedKinds: ['agy'], now: () => at, accountUsage: async () => ({ windows: [], until: 0 }),
+  });
+  const gemini = f.store.agent('antigravity');
+  gemini.model = 'gemini-4-neon-high';
+  f.store.db.agents.push({ ...gemini, id: 'opus', model: 'claude-opus-5-5-high' },
+    { ...gemini, id: 'sonnet', model: 'claude-sonnet-5-5-high' });
+  const first = f.create({ assignee: 'opus' });
+  f.release(first, 'shared', 'third-party-email');
+  f.go();
+  await f.done(first);
+  assert.deepEqual(f.runs(first).map(r => r.agentId), ['opus', gemini.id]);
+  assert.equal(f.store.db.accountOutUntil['shared:agy:claude'], at + (99 * 3600 + 27 * 60 + 53) * 1000);
+  const second = f.create({ assignee: 'sonnet' });
+  f.release(second, 'shared');
+  await f.done(second);
+  assert.deepEqual(f.runs(second).map(r => r.agentId), [gemini.id]);
+  f.store.flush();
+  const handover = fs.readFileSync(f.runs(first)[0].handover, 'utf8');
+  const nextTurn = await f.turn(first, 1);
+  assert.ok(nextTurn.prompt.startsWith(handover));
+  const logs = f.runs(first).map(r => fs.readFileSync(path.join(f.engine.runsDir, r.id + '.log'), 'utf8'));
+  const dbText = fs.readFileSync(path.join(f.dataDir, 'db.json'), 'utf8');
+  const bareToken = ['ya29', 'fixture_oauth_secret_123456'].join('.');
+  for (const text of [handover, nextTurn.prompt, dbText, ...logs]) {
+    assert.ok(!text.includes('@example.test') && !text.includes(bareToken), 'Email hoặc token trần lọt vào đầu ra third-party 429');
+  }
 });
