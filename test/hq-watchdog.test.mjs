@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { createHq } from '../server/hq/api.mjs';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { trackScope } from '../server/hq/handover.mjs';
+import { createEngine } from '../server/hq/engine.mjs';
+import { createStore } from '../server/hq/store.mjs';
+import { descendantCpu, timeBox, stallMetrics, ticketLimits } from '../server/hq/watchdog.mjs';
+import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
+
+isolateHqFixtures();
+
+async function until(condition) {
+  for (let n = 0; n < 500; n++) {
+    if (condition()) return;
+    await delay(20);
+  }
+  assert.fail('Quá hạn chờ watchdog');
+}
+
+function fixture(t, source, { minute = 60000, cpu, eta, relay = false, gitOps, lead = false } = {}) {
+  const dir = fs.mkdtempSync(path.resolve('watch-'));
+  const repo = path.join(dir, 'repo'), dataDir = path.join(dir, 'data');
+  fs.mkdirSync(repo);
+  const bin = writeAgent(dir, 'fake', 'const prompt = await readPrompt();\n' + source);
+  const store = createStore(dataDir);
+  const engine = createEngine({ store, dataDir, port: 0, gitOps, watchdog: { minute, cpu } });
+  t.after(() => engine.shutdown());
+  const db = store.db;
+  db.projects.push({ id: 'p', name: 'Fixture', repoPath: repo, workMode: gitOps ? 'git' : 'direct', allowedKinds: ['codex', 'agy'] });
+  db.settings.bins = { codex: bin, agy: bin, claude: bin };
+  store.agent('antigravity').enabled = relay;
+  if (lead) store.agent('sol-lead').teamOnly = false;
+  const ticket = engine.createTicket({ projectId: 'p', assignee: 'codex', title: 'Thử treo', scope: ['src/'], eta, accept: ['npm test'] });
+  return { ticket, engine, db, repo, dataDir, wait: () => until(() => !ticket.lock && ['done', 'blocked'].includes(ticket.status)) };
+}
+
+test('time box theo vai trò, ETA và CPU chỉ tính cây con', () => {
+  const box = (role, mode) => timeBox({}, { role }, mode);
+  assert.deepEqual(['lead', 'dev', 'frontend', 'devops', 'tester'].map(r => box(r)), [15, 30, 30, 30, 25]);
+  assert.equal(box('lead', 'review'), 10);
+  assert.equal(timeBox({}, { role: 'dev' }, 'work', { timeBoxes: { dev: 19 } }), 19);
+  assert.equal(timeBox({ eta: 7 }, { role: 'dev' }), 10.5);
+  assert.equal(descendantCpu(9, '9 1 90\n10 9 0\n11 10 6.1\n12 1 88'), 6.1);
+  assert.throws(() => ticketLimits(-5), /eta/);
+  assert.throws(() => ticketLimits(5, [true]), /accept/);
+});
+
+for (const cpu of [5, 6]) test('S1 và B1 · CPU con ' + cpu + '%', async t => {
+  const f = fixture(t, `
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio:'ignore'});
+    fs.writeFileSync('child.pid', String(child.pid));
+    setInterval(() => {}, 1000);
+  `, { minute: 85, cpu: async () => cpu });
+  await f.wait();
+  const r = f.db.runs[0];
+  assert.equal(r.stopReason.code, 'S1');
+  const pid = Number(fs.readFileSync(path.join(f.repo, 'child.pid')));
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  assert.ok(r.stopReason.minutes >= (cpu > 5 ? 20 : 10));
+  assert.equal(f.ticket.notes.filter(n => n.text.includes('B1')).length, 1);
+  const m = stallMetrics(f.db.runs);
+  assert.deepEqual([m.b1, m.b2, m.reasons.S1], [1, 1, 1]);
+  assert.ok(m.savedMin > 0 && m.lostMin > 0);
+});
+
+test('S2 vẫn dừng khi CLI liên tục phát sự kiện', async t => {
+  const f = fixture(t, "setInterval(() => emit({type:'item.completed',item:{type:'agent_message',text:'Đang làm'}}), 20);",
+    { minute: 100, eta: 4 });
+  await f.wait();
+  assert.equal(f.db.runs[0].timeBoxMin, 6);
+  assert.equal(f.db.runs[0].stopReason.code, 'S2');
+});
+
+const loop = String.raw`
+for (let i = 0; i < 4; i++) {
+  const item = {id: 'c' + i, type:'command_execution', command: i % 2 ? "/bin/zsh -lc 'npm  test'" : 'npm test'};
+  emit({type:'item.started', item});
+  emit({type:'item.completed', item:{...item, exit_code:1, aggregated_output:'failed ' + i}});
+}
+setInterval(() => {}, 1000);`;
+
+test('S3 → B2 không commit, có đủ 8 mục, B3 giữ nhánh, file và mở phiên khác', async t => {
+  let commits = 0, worktree;
+  const gitOps = {
+    isRepo: () => true, ensureIntegration() {}, gitDirOf: () => '',
+    ensureWorktree(repo, dir) { worktree = dir; fs.mkdirSync(dir, { recursive: true }); return { reused: false }; },
+    commitAll() { commits++; }, changedFiles: () => [], aheadCount: () => 0, removeWorktree() {},
+    git(dir, args) {
+      assert.ok(args.includes(':(glob)src/**'));
+      return { out: args[0] === 'ls-files' ? 'src/result.js\0' : args[0] === 'diff' ? '1 insertion(+)' : '?? src/result.js' };
+    },
+  };
+  const f = fixture(t, `
+    if (process.env.HQ_AGENT === 'antigravity') {
+      fs.writeFileSync('received', prompt);
+      emit({event:'result',result:{status:'SUCCESS',response:'Đã tiếp sức'}});
+      return;
+    }
+    fs.mkdirSync('src');
+    fs.writeFileSync('src/result.js', 'progress');
+    fs.writeFileSync('outside', 'outside-scope');
+    ${loop} `, { relay: true, gitOps });
+  await f.wait();
+  const r = f.db.runs[0];
+  assert.equal(r.stopReason.code, 'S3');
+  assert.equal(commits, 1);
+  assert.equal(f.ticket.status, 'done');
+  assert.equal(f.ticket.assignee, 'antigravity');
+  const file = path.join(f.dataDir, 'handover', f.ticket.id, r.id + '.md');
+  const report = fs.readFileSync(file, 'utf8');
+  assert.equal(report.match(/^## \d\./gm).length, 8);
+  for (const value of ['npm test', 'exit 1', 'failed 2', '+progress', '1 insertion(+)', f.ticket.branch]) assert.ok(report.includes(value), value);
+  assert.ok(!report.includes('outside-scope'));
+  assert.ok(fs.readFileSync(path.join(worktree, 'received'), 'utf8').startsWith(report.trim()));
+  assert.equal(fs.readFileSync(path.join(worktree, 'src/result.js'), 'utf8'), 'progress');
+  assert.equal(f.db.runs[1].resumedFrom, undefined);
+});
+
+test('S3 lỗi giống nhau, B4 lần 2 báo Lead, lần 3 dừng ở commander', async t => {
+  const f = fixture(t, String.raw`
+    for (let i=0; i<3; i++) emit({type:'item.completed',item:{type:'command_execution',id:i,command:'test '+i,exit_code:1,aggregated_output:'same failure'}});
+    setInterval(() => {}, 1000);`, { lead: true });
+  await f.wait();
+  assert.equal(f.db.runs[0].stopReason.code, 'S3');
+  await f.engine.commanderAction(f.ticket.id, 'retry');
+  await f.wait();
+  assert.equal(f.ticket.b2Count, 3);
+  assert.ok(f.db.messages.some(m => m.to === 'sol-lead' && m.body.includes('lần 2')));
+  assert.ok(f.db.messages.some(m => m.to === 'commander' && m.body.includes('lần 3') && m.body.includes('same failure')));
+});
+
+test('S4 · 429 chuyển ngay sang CLI khác dù CLI cũ chưa thoát', async t => {
+  const f = fixture(t, String.raw`
+    if (process.env.HQ_AGENT === 'codex') {
+      emit({type:'error',message:'HTTP 429 Too Many Requests'});
+      setInterval(() => {}, 1000);
+    } else emit({event:'result',result:{status:'SUCCESS',response:'Đã nhận'}});`, { relay: true });
+  await f.wait();
+  assert.equal(f.db.runs[0].stopReason.cause, 'quota');
+  assert.equal(f.db.runs[1].kind, 'agy');
+  assert.equal(f.ticket.status, 'done');
+  assert.ok(f.engine.quota().outMarks.codex > Date.now());
+});
+
+test('S4 · sandbox từ chối hai lần, không tiếp sức', async t => {
+  const f = fixture(t, "console.error('Permission denied'); console.error('Permission denied'); setInterval(() => {}, 1000);", { relay: true });
+  await f.wait();
+  assert.equal(f.db.runs[0].stopReason.cause, 'permission');
+  assert.equal(f.db.runs.length, 1);
+  assert.ok(f.db.messages.some(m => m.to === 'commander'));
+});
+
+for (const progress of ['outside', 'src/a.js', 'checkpoint']) test('S5 · cache và ' + progress, async t => {
+  const f = fixture(t, `
+    fs.mkdirSync('src');
+    fs.writeFileSync(${JSON.stringify(progress)}, 'done');
+    if (${progress === "checkpoint"}) await waitForFile('continue');
+    emit({type:'item.completed',item:{type:'agent_message',text:'Đã xong'}});
+    emit({type:'turn.completed',usage:{input_tokens:2000001,cached_input_tokens:1900000,output_tokens:50}});`);
+  if (progress === 'checkpoint') {
+    await until(() => fs.existsSync(path.join(f.repo, 'checkpoint')));
+    await f.engine.agentOp(f.engine.live.get(f.ticket.lock).run.pass, 'checkpoint', { text: 'Đã điều tra' });
+    fs.writeFileSync(path.join(f.repo, 'continue'), '');
+  }
+  await f.wait();
+  if (progress === 'outside') assert.equal(f.db.runs[0].stopReason.code, 'S5');
+  else assert.equal(f.ticket.status, 'done');
+});
+
+test('S3 ba lần chạy lại không đổi scope, lệnh có kết quả khác nhau', async t => {
+  const f = fixture(t, "for (let i=0;i<3;i++) emit({type:'item.completed',item:{type:'agent_message',text:'Chạy lại '+i}}); setInterval(() => {}, 1000);");
+  await f.wait();
+  assert.match(f.db.runs[0].stopReason.reason, /3 lần không đổi/);
+});
+
+test('B0 · từ CLI qua server giả: ETA, nhiều accept, checkpoint, verify nền và Cài đặt', async t => {
+  const dir = fs.mkdtempSync(path.resolve('verify-watch-'));
+  const server = http.createServer((req, res) => hq.handle(req, res, new URL(req.url, 'http://localhost')));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const hq = createHq({ dataDir: dir, port, isLoopback: () => true });
+  t.after(async () => { await hq.engine.shutdown(); server.close(); });
+  const repo = path.join(dir, 'repo');
+  for (const name of ['test', 'tests/unit']) fs.mkdirSync(path.join(repo, name), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'test', 'ok.test.mjs'), 'import {setTimeout} from "node:timers/promises"; await setTimeout(250);');
+  const bin = writeAgent(dir, 'fake', `
+    await readPrompt();
+    if (ticket === 'T-1') {
+      hq('task','create','--to','codex','--title','Con','--scope','["src/"]','--eta','8','--accept','node --version','--accept=npm test');
+      hq('checkpoint','Đã tạo vé');
+      fs.writeFileSync('response', hq('verify','test','--background'));
+      for (let i=0; i<50; i++) {
+        if (hq('verify','status').includes('đạt')) break;
+        await delay(50);
+      }
+    }
+    hq('done','Xong');
+  `);
+  const { db } = hq.store;
+  Object.assign(db.settings, { bins: { codex: bin, agy: bin, claude: bin }, autoRun: false });
+  const settings = values => fetch('http://127.0.0.1:' + port + '/hq/api/settings', {
+    method: 'POST', headers: { 'X-HQ': '1' }, body: JSON.stringify({ timeBoxes: values }),
+  });
+  assert.equal((await settings({ dev: -1 })).status, 400);
+  assert.equal((await (await settings({ dev: 33 })).json()).settings.timeBoxes.tester, 25);
+  db.projects.push({ id: 'p', name: 'Fixture', repoPath: repo, workMode: 'direct' });
+  const ticket = hq.engine.createTicket({ projectId: 'p', assignee: 'codex', title: 'Nền' });
+  db.settings.autoRun = true;
+  hq.engine.kick();
+  await until(() => !ticket.lock && (ticket.status === 'blocked' || ticket.status === 'waiting' || ticket.status === 'done'));
+  db.settings.autoRun = false;
+  assert.equal(db.runs[0].timeBoxMin, 33);
+  assert.equal(db.tickets[1]?.eta, 8, db.runs[0].summary);
+  assert.deepEqual(db.tickets[1].accept, ['node --version', 'npm test']);
+  assert.equal(ticket.checkpoint, 'Đã tạo vé');
+  assert.match(fs.readFileSync(path.join(repo, 'response'), 'utf8'), /đang chạy ở nền/);
+  assert.equal(db.runs[0].verification, 'hq verify test đạt');
+});
+
+test('QA báo lỗi mở ngay một vé sửa cho Lead trong khi QA còn chạy', async t => {
+  const f = fixture(t, 'setInterval(() => {}, 1000);', { lead: true });
+  f.db.agents.find(a => a.id === 'codex').role = 'tester';
+  await until(() => f.engine.live.has(f.ticket.lock));
+  f.db.settings.autoRun = false;
+  const pass = f.engine.live.get(f.ticket.lock).run.pass;
+  const bug = () => f.engine.agentOp(pass, 'qa-bug', { title: 'Logo 404', body: 'Trang chat thiếu ảnh', scope: ['public/logo.svg'] });
+  await bug();
+  await bug();
+  assert.equal(f.ticket.status, 'doing');
+  assert.equal(f.db.tickets.length, 2);
+  assert.equal(f.db.tickets[1].assignee, 'sol-lead');
+  assert.deepEqual(f.db.tickets[1].dependsOn, []);
+});
+
+test('Direct chỉ tính thay đổi trong glob và phát hiện khôi phục nội dung', async () => {
+  const worktree = fs.mkdtempSync(path.resolve('scope-watch-'));
+  const file = path.join(worktree, 'src', 'nested', 'a1.js');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'A');
+  const tracker = await trackScope({ worktree, scope: ['src/**/a?.js'] });
+  fs.writeFileSync(path.join(worktree, 'src', 'ignore.js'), 'out');
+  assert.equal(await tracker.changed('retry'), false);
+  fs.writeFileSync(file, 'B');
+  assert.equal(await tracker.changed('retry'), true);
+  assert.equal(await tracker.changed('retry'), false);
+  const diff = await tracker.report(null);
+  assert.match(diff, /-A\n\+B/);
+  assert.doesNotMatch(diff, /ignore/);
+  fs.writeFileSync(file, 'A');
+  assert.equal(await tracker.changed('start'), false);
+});

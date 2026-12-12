@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.mjs';
 import { relatedRoots } from './lanes.mjs';
+import { timeBoxes, stallMetrics } from './watchdog.mjs';
 import { createEngine } from './engine.mjs';
 import { ROLES, DEPARTMENTS, KINDS, defaultPerms, slug } from './roles.mjs';
 import { resolveBin, clearBinCache } from './adapters.mjs';
@@ -50,7 +51,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
   // Không gửi Gemini API key ra trang web
   const publicSettings = (settings) => {
     const { gemini, ...rest } = settings;
-    return { ...rest, driveBridge: driveSettings(settings.driveBridge), gemini: { ...deskSettings(settings), apiKey: undefined } };
+    return { ...rest, timeBoxes: { ...timeBoxes, ...settings.timeBoxes }, driveBridge: driveSettings(settings.driveBridge), gemini: { ...deskSettings(settings), apiKey: undefined } };
   };
 
   async function projectStatus(p) {
@@ -69,6 +70,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
     const models = modelCatalog(s.settings, announce);
     return {
       settings: publicSettings(s.settings),
+      stallMetrics: stallMetrics(s.runs),
       desk: deskSettings(s.settings),
       lookups: (s.lookups || []).slice(-100),
       quota: { ...engine.quota(), order: kindOrder(s.settings) },
@@ -293,7 +295,7 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
         }
         const title = String(b.title || '').trim() || String(b.body || '').trim().split('\n')[0].slice(0, 120);
         if (!title) throw new Error('Nhập mục tiêu hoặc nội dung lệnh');
-        const t = engine.createTicket({ projectId: b.projectId, title, body: b.body || '', assignee: to, createdBy: 'commander', replaces: b.replaces, scope: b.scope, singleMember: b.directToMember === true && to === coordinator?.id && !!project.teamId, priority: b.priority, dependsOn: b.dependsOn || [] });
+        const t = engine.createTicket({ projectId: b.projectId, title, body: b.body || '', assignee: to, createdBy: 'commander', replaces: b.replaces, eta: b.eta, accept: b.accept, scope: b.scope, singleMember: b.directToMember === true && to === coordinator?.id && !!project.teamId, priority: b.priority, dependsOn: b.dependsOn || [] });
         return json(res, 200, { ok: true, ticket: t });
       }
       case '/hq/api/teams/standby': {
@@ -377,6 +379,13 @@ export function createHq({ dataDir, port, emitHook, isLoopback, usage = () => nu
       case '/hq/api/runs/stop': return json(res, 200, { ok: engine.stopRun(b.id) });
       case '/hq/api/settings': {
         const s = db().settings;
+        if (b.timeBoxes != null) {
+          const values = Object.entries(b.timeBoxes);
+          if (!values.length || values.some(([key, min]) => !Object.hasOwn(timeBoxes, key) || !Number.isInteger(min) || min < 1 || min > 1440)) {
+            throw new Error('Thời hạn theo vai trò cần từ 1 đến 1440 phút');
+          }
+          s.timeBoxes = { ...s.timeBoxes, ...b.timeBoxes };
+        }
         if (Object.hasOwn(b, 'driveBridge')) s.driveBridge = driveSettings(b.driveBridge);
         if (b.maxConcurrent != null) s.maxConcurrent = Math.max(1, Math.min(12, Number(b.maxConcurrent) || 3));
         if (b.autoRun != null) s.autoRun = !!b.autoRun;

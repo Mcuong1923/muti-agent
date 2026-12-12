@@ -8,10 +8,10 @@ import { execFileSync } from 'node:child_process';
 const HELP = `Lệnh phối hợp Hypexus
   hq whoami
   hq team [agentId]
-  hq verify test|build|e2e
+  hq verify test|build [--background] | e2e | status
   hq task list [--all]
   hq task show <T-id> [--full]
-  hq task create --to <agentId> --title "..." [--body "..."] [--depends T-1,T-2] [--priority 1] [--scope '["src/a.js"]'] [--direct-to-member] [--replaces T-id]
+  hq task create --to <agentId> --title "..." [--body "..."] [--depends T-1,T-2] [--priority 1] [--eta 20] [--accept "lệnh"]... [--scope '["src/a.js"]'] [--direct-to-member] [--replaces T-id]
   hq msg send --to <agentId|commander|broadcast> [--subject "..."] --body "..." [--act request|inform|query]
   hq inbox [M-id]
   hq memory show
@@ -20,6 +20,7 @@ const HELP = `Lệnh phối hợp Hypexus
   hq memory add "ghi chú"
   hq ask "câu hỏi tài liệu / kiến thức"          hỏi bàn Tra cứu & Tạo ảnh (không tốn token CLI)
   hq image "mô tả ảnh" [--out assets/hinh.png]    xin bàn Tra cứu tạo ảnh, lưu vào worktree
+  hq bug --title "Lỗi QA" --body "Cách tái hiện, kết quả mong đợi" --scope '["src/a.js"]'
   hq checkpoint "phạm vi, đầu ra đã đạt, việc tiếp nối"
   hq done "tóm tắt kết quả" [--aggregate] [--accept-children] [--evidence '{"files":["src/a.js"],"hooks":["render"],"impact":"Trang chính","path":"qa/report.txt","sha256":"<64 ký tự hex>"}']
   hq block "lý do cần commander"
@@ -34,7 +35,11 @@ function parse(argv) {
       const eq = a.indexOf('=');
       const k = eq < 0 ? a.slice(2) : a.slice(2, eq);
       const v = eq < 0 ? undefined : a.slice(eq + 1);
-      if (v !== undefined) flags[k] = v;
+      if (k === 'accept') {
+        const command = v ?? argv[++i];
+        if (!command?.trim() || command.startsWith('--')) throw new Error('Thiếu lệnh --accept');
+        (flags.accept ||= []).push(command);
+      } else if (v !== undefined) flags[k] = v;
       else if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) flags[k] = argv[++i];
       else flags[k] = true;
     } else pos.push(a);
@@ -59,7 +64,11 @@ async function main() {
   const text = (xs) => xs.join(' ').trim();
   switch (group) {
     case 'whoami': op = 'whoami'; break;
-    case 'verify': op = 'verify'; args.kind = sub; break;
+    case 'verify':
+      op = sub === 'status' ? 'verify-status' : 'verify';
+      args.kind = sub;
+      if (flags.background === true) args.background = true;
+      break;
     case 'team': op = 'team'; args.id = sub; break;
     case 'inbox': op = 'inbox'; args.id = sub?.toUpperCase(); break;
     case 'plan':
@@ -69,7 +78,7 @@ async function main() {
     case 'task':
       if (sub === 'list') { op = 'task-list'; args.all = !!flags.all; }
       else if (sub === 'show') { op = 'task-show'; args.id = String(rest[0] || '').toUpperCase(); args.full = flags.full === true; }
-      else if (sub === 'create') { op = 'task-create'; args = { replaces: flags.replaces, directToMember: flags['direct-to-member'] === true, scope: flags.scope === undefined ? undefined : JSON.parse(flags.scope), to: flags.to, title: flags.title || text(rest), body: flags.body || '', depends: flags.depends || '', priority: flags.priority }; }
+      else if (sub === 'create') { op = 'task-create'; args = { eta: flags.eta, accept: flags.accept, replaces: flags.replaces, directToMember: flags['direct-to-member'] === true, scope: flags.scope === undefined ? undefined : JSON.parse(flags.scope), to: flags.to, title: flags.title || text(rest), body: flags.body || '', depends: flags.depends || '', priority: flags.priority }; }
       break;
     case 'msg':
       op = 'msg-send';
@@ -78,6 +87,10 @@ async function main() {
       if (flags.scope !== undefined) args.scope = JSON.parse(flags.scope);
       break;
     case 'memory': if (sub === 'show') { op = 'memory-show'; break; } op = 'memory-add'; args.text = sub === 'add' ? text(rest) : text([sub, ...rest].filter(Boolean)); break;
+    case 'bug':
+      op = 'qa-bug';
+      args = { title: flags.title, body: flags.body, scope: JSON.parse(flags.scope || '[]') };
+      break;
     case 'checkpoint': op = 'checkpoint'; args.text = text([sub, ...rest].filter(Boolean)); break;
     case 'done':
       op = 'done';
@@ -100,7 +113,7 @@ async function main() {
   const out = await res.text();
   let j = null; try { j = JSON.parse(out); } catch { /* text */ }
   if (!res.ok || (j && j.ok === false)) { console.error(j?.error || out); process.exit(1); }
-  if (op === 'verify') {
+  if (op === 'verify' && !args.background) {
     const { verify } = await import('../server/hq/verify.mjs');
     try { await verify(args.kind, j.out); }
     finally {

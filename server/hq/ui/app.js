@@ -78,7 +78,7 @@ async function showTicket(id) {
     <div class="row" style="margin-top:8px"><span class="muted">Giao lại cho</span><div style="width:280px">${agentSelect('d-to', t.assignee, t.projectId)}</div><button data-op="reassign" ${running ? 'disabled' : ''}>Giao lại</button></div>
     ${t.files?.length ? `<h2>File thay đổi (${t.files.length}) <button id="d-diff" class="link">Xem diff</button></h2><div class="card mono pre">${esc(r.diffStat || t.files.join('\n'))}</div><div id="d-difftext"></div>` : ''}
     <h2>Diễn biến</h2>${(t.notes || []).slice().reverse().map((n) => `<div class="note ${esc(n.kind)}"><div class="faint">${esc(agentName(n.by))} · ${new Date(n.at).toLocaleString('vi-VN')}</div><div class="pre">${esc(n.text)}</div></div>`).join('')}
-    <h2>Lượt chạy</h2>${r.runs.length ? `<div class="table-wrap"><table><tr><th>Lượt</th><th>Agent</th><th>Loại</th><th>Token</th><th>Kết quả</th><th></th></tr>${r.runs.slice().reverse().map((x) => `<tr><td class="mono">${esc(x.id)}</td><td>${kindBadge(x.agentId)}</td><td>${x.mode === 'review' ? 'review' : 'làm'}</td><td>${esc(usageText(x.usage))}</td><td>${esc(x.status)} · ${x.tools} lệnh${x.cost ? ` · $${x.cost.toFixed(2)}` : ''}</td><td><button class="link" data-log="${esc(x.id)}">Log</button></td></tr>`).join('')}</table></div>` : '<div class="empty">Chưa chạy</div>'}
+    <h2>Lượt chạy</h2>${r.runs.length ? `<div class="table-wrap"><table><tr><th>Lượt</th><th>Agent</th><th>Loại</th><th>Token</th><th>Kết quả</th><th></th></tr>${r.runs.slice().reverse().map((x) => `<tr><td class="mono">${esc(x.id)}</td><td>${kindBadge(x.agentId)}</td><td>${x.mode === 'review' ? 'review' : 'làm'}</td><td>${esc(usageText(x.usage))}</td><td>${runStatus(x)} · ${x.tools} lệnh${x.cost ? ` · $${x.cost.toFixed(2)}` : ''}</td><td><button class="link" data-log="${esc(x.id)}">Log</button></td></tr>`).join('')}</table></div>` : '<div class="empty">Chưa chạy</div>'}
     <div id="d-log"></div>`;
   const note = $('#d-note');
   note.value = noteDrafts.get(id) || '';
@@ -511,17 +511,28 @@ const projects = {
 };
 
 // ================= Lượt chạy =================
+function runStatus(run) {
+  if (run.stopReason) return '<span class="warn">' + esc(run.stopReason.code + ' · ' + run.stopReason.reason) + '</span>';
+  if (run.status !== 'running') return esc(run.status);
+  return run.slow ? '<span class="badge warn">chậm</span> ' + esc(run.slow.reason) : '<span class="dot on"></span>đang chạy';
+}
+
 const runs = {
-  build() { return `<h1>Lượt chạy</h1><p class="sub">Theo dõi tiến độ và xem nhật ký các lượt làm việc hoặc review. I: đầu vào gồm cache; C: đọc cache; W: ghi cache; U: đầu vào chưa cache; O: đầu ra. Không cộng I với C hoặc W. Chỉ hiển thị các lượt còn lưu.</p><div id="usage-summary"></div><div class="table-wrap"><table class="runs-table"><thead><tr><th>Lượt</th><th>Agent</th><th>Ticket</th><th>Vai trò / mục đích</th><th>Token</th><th>Trạng thái</th><th>Bắt đầu</th><th>Tóm tắt</th><th></th></tr></thead><tbody id="r-list"></tbody></table></div><div id="r-log"></div>`; },
+  build() { return `<h1>Lượt chạy</h1><p class="sub">Theo dõi tiến độ và xem nhật ký các lượt làm việc hoặc review. I: đầu vào gồm cache; C: đọc cache; W: ghi cache; U: đầu vào chưa cache; O: đầu ra. Không cộng I với C hoặc W. Chỉ hiển thị các lượt còn lưu.</p><div id="stall-summary"></div><div id="usage-summary"></div><div class="table-wrap"><table class="runs-table"><thead><tr><th>Lượt</th><th>Agent</th><th>Ticket</th><th>Vai trò / mục đích</th><th>Token</th><th>Trạng thái</th><th>Bắt đầu</th><th>Tóm tắt</th><th></th></tr></thead><tbody id="r-list"></tbody></table></div><div id="r-log"></div>`; },
   bind() {},
   update() {
+    const m = S.stallMetrics;
+    if (m) $('#stall-summary').innerHTML = `<h2>Hiệu suất xử lý lượt chậm</h2>
+      <div class="table-wrap"><table><thead><tr><th>B1 · Cảnh báo</th><th>B2 · Dừng</th><th>Lý do</th><th>Phút đã dùng</th><th>Phút tiết kiệm ước tính</th></tr></thead>
+      <tbody><tr><td>${m.b1}</td><td>${m.b2}</td><td>${esc(Object.entries(m.reasons).map(([code,n]) => code + ' × ' + n).join(', ') || '—')}</td><td>${m.lostMin.toFixed(1)}</td><td>${m.savedMin.toFixed(1)}</td></tr></tbody></table></div>
+      <p class="faint">Ước tính theo thời gian còn lại khi dừng sớm. Chỉ tính các lượt còn lưu.</p>`;
     $('#usage-summary').innerHTML = ['ticketId', 'agentId', 'kind'].map((key) => {
       const label = { ticketId: 'Ticket', agentId: 'Agent', kind: 'CLI' }[key];
       const rows = usageGroups(S.runs, key).map((g) => `<tr><td>${esc(g.name)}</td><td>${g.count}</td>${['I', 'C', 'W', 'U', 'O'].map((f) => `<td>${esc(g.values[f] == null ? 'chưa có' : g.values[f].toLocaleString('vi-VN'))}${g.missing[f] ? ` <span class="faint">(thiếu ${g.missing[f]} lượt)</span>` : ''}</td>`).join('')}</tr>`).join('');
       return `<details><summary>Token theo ${label}</summary><div class="table-wrap"><table><thead><tr><th>${label}</th><th>Lượt</th><th>I</th><th>C</th><th>W</th><th>U</th><th>O</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
     }).join('');
     $('#r-list').innerHTML = S.runs.slice().reverse().map((r) => `<tr><td class="mono">${esc(r.id)}</td><td>${kindBadge(r.agentId)}${r.model || r.effort ? `<small class="run-model faint">${esc(r.model || 'Model mặc định')} · ${formatEffort(r.effort)}</small>` : ''}</td><td>${ticketLink(r.ticketId)}</td><td>${esc(r.role || 'chưa có')} · ${esc(r.intent || (r.mode === 'review' ? 'review' : 'chưa có'))}</td><td>${esc(usageText(r.usage))}</td>
-      <td>${r.status === 'running' ? '<span class="dot on"></span>đang chạy' : esc(r.status)} · ${r.tools} lệnh</td><td class="faint">${ago(r.startedAt)} trước</td><td class="faint" style="max-width:360px">${esc((r.summary || '').slice(0, 200))}</td>
+      <td>${runStatus(r)} · ${r.tools} lệnh</td><td class="faint">${ago(r.startedAt)} trước</td><td class="faint" style="max-width:360px">${esc((r.summary || '').slice(0, 200))}</td>
       <td><button class="link" data-rlog="${esc(r.id)}">Xem log</button>${r.status === 'running' ? ` · <button class="link danger" data-rstop="${esc(r.id)}">Dừng</button>` : ''}</td></tr>`).join('');
     if (!S.runs.length) $('#r-list').innerHTML = `<tr><td colspan="9">${empty('pulse', 'Chưa có lượt chạy')}</td></tr>`;
     for (const a of document.querySelectorAll('[data-rlog]')) a.onclick = act(() => showLog(a.dataset.rlog, '#r-log'));
@@ -538,7 +549,10 @@ const settings = {
     <label class="inline"><input type="checkbox" id="s-review" ${s.requireReview !== false ? 'checked' : ''}> Yêu cầu reviewer hoặc trưởng nhóm duyệt ticket có thay đổi code</label><br>
     <label class="inline"><input type="checkbox" id="s-merge" ${s.autoMerge !== false ? 'checked' : ''}> Tự gộp ticket đã duyệt vào ${esc(S.integration)}</label>
     <div class="grid2"><div><label for="s-max">Số agent tối đa chạy cùng lúc</label><input id="s-max" type="number" min="1" max="12" value="${s.maxConcurrent}"></div>
-    <div><label for="s-timeout">Thời gian chờ phản hồi (phút)</label><input id="s-timeout" type="number" min="5" max="240" value="${s.runTimeoutMin || 45}"></div></div>
+    <div><label for="s-timeout">Giới hạn im lặng (tối đa 10 phút, 20 khi CPU con trên 5%)</label><input id="s-timeout" type="number" min="5" max="10" value="${Math.min(s.runTimeoutMin || 10, 10)}"></div></div>
+    <h2>Thời hạn mỗi lượt (phút)</h2><p class="faint">Áp dụng từ lượt kế tiếp. Vé có ETA dùng 1,5 lần ETA.</p>
+    <div class="grid2">${Object.entries({ lead: 'Lead lập kế hoạch', dev: 'Lập trình', frontend: 'Giao diện', devops: 'Vận hành', tester: 'Kiểm thử', review: 'Duyệt' }).map(([key, label]) =>
+      `<div><label for="box-${key}">${label}</label><input type="number" id="box-${key}" data-box="${key}" min="1" max="1440" value="${esc(s.timeBoxes[key])}"></div>`).join('')}</div>
     <h2>Đường dẫn CLI</h2>
     ${Object.entries(S.kinds).map(([k, v]) => `<label for="bin-${k}">${esc(v.label)} · <span class="mono">${esc(v.bin || 'không tìm thấy')}</span></label><input id="bin-${k}" data-bin="${k}" value="${esc(s.bins?.[k] || '')}" placeholder="Để trống để tự tìm">`).join('')}
     <h2>Bàn Tra cứu &amp; Tạo ảnh (Gemini API)</h2>
@@ -565,7 +579,8 @@ const settings = {
       const bins = {}; for (const i of document.querySelectorAll('[data-bin]')) if (i.value.trim()) bins[i.dataset.bin] = i.value.trim();
       const gemini = { apiKey: $('#g-key').value, mode: $('#g-mode').value, textModel: $('#g-text').value, imageModel: $('#g-image').value };
       const driveBridge = { enabled: $('#drive-enabled').checked, path: $('#drive-path').value.trim() };
-      await api('/hq/api/settings', { autoRun: $('#s-auto').checked, requireReview: $('#s-review').checked, autoMerge: $('#s-merge').checked, maxConcurrent: Number($('#s-max').value), runTimeoutMin: Number($('#s-timeout').value), bins, gemini, driveBridge });
+      const timeBoxes = Object.fromEntries([...document.querySelectorAll('[data-box]')].map(el => [el.dataset.box, Number(el.value)]));
+      await api('/hq/api/settings', { timeBoxes, autoRun: $('#s-auto').checked, requireReview: $('#s-review').checked, autoMerge: $('#s-merge').checked, maxConcurrent: Number($('#s-max').value), runTimeoutMin: Number($('#s-timeout').value), bins, gemini, driveBridge });
       toast('Đã lưu'); await update();
       if (tab === 'settings') show(tab, true);
     });
