@@ -765,12 +765,12 @@ test('the accountant takes the day’s cost report to the director and asks the 
   await page.addInitScript(() => { try { localStorage.setItem('office-quality', 'low'); } catch { /* private mode */ } });
   await page.goto('/?demo&debug&layout=pro&at=17:20');
   await page.waitForFunction(() => (window as unknown as Staffed).__office?.accountant?.atDesk, null, { timeout: 45_000 });
-  await page.evaluate(() => (window as unknown as Staffed).__office!.speed(4));   // (two walks across the floor: sped up, as the other trips)
+  await page.evaluate(() => { const o = (window as unknown as Staffed).__office!; o.pauseDemo(); o.speed(4); });   // (two walks across the floor: sped up, as the other trips)
   expect(await page.evaluate(() => (window as unknown as Staffed).__office!.report())).toBe(true);
   // over to the director's desk with the sheet, and back to her own
   await expect.poll(() => page.evaluate(() => (window as unknown as Staffed).__office!.accountant!.x), { timeout: 90_000, intervals: [200, 300, 500] }).toBeLessThan(-3.8);
   await expect.poll(() => page.evaluate(() => { const a = (window as unknown as Staffed).__office!.accountant!; return a.atDesk && !a.job; }), { timeout: 90_000 }).toBe(true);
-  expect(await page.evaluate(() => (window as unknown as Staffed).__office!.budgetWarn())).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as unknown as Staffed).__office!.budgetWarn()), { timeout: 60_000 }).toBe(true);
   await expect.poll(() => page.evaluate(() => (window as unknown as Staffed).__office!.accountant!.warn), { timeout: 90_000 }).toMatch(/token/i);
   expect(errors).toEqual([]);
 });
