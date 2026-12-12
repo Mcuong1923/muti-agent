@@ -60,9 +60,16 @@ function safeAccountText(value) {
   }
 }
 
+function maskRecord(record) {
+  return JSON.parse(JSON.stringify(record, (key, value) => {
+    if (/^[\w-]*email$/i.test(key)) return '[ẩn]';
+    return typeof value === 'string' ? maskEmails(value) : value;
+  }));
+}
+
 function safeAccountRecord(record) {
   return JSON.parse(JSON.stringify(record, (key, value) => {
-    if (/^(?:(?:access|refresh|id|oauth)?[_-]?token|(?:client[_-]?)?secret|.*api[_-]?key|authorization|password|cookie|hq_run_pass|(?:[\w-]*[_-])?email)$/i.test(key)) return '[ẩn]';
+    if (/^(?:(?:access|refresh|id|oauth)?[_-]?token|(?:client[_-]?)?secret|.*api[_-]?key|authorization|password|cookie|hq_run_pass|[\w-]*email)$/i.test(key)) return '[ẩn]';
     return typeof value === 'string' ? safeAccountText(value) : value;
   }));
 }
@@ -878,7 +885,9 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const hook = (ev, extra = {}) => { try { emitHook({ hook_event_name: ev, session_id: sessionId, cwd: t.worktree, permission_mode: 'bypassPermissions', hq_name: `${agent.name} · ${t.id}`, hq_agent: agent.id, hq_kind: agent.kind, ...extra }); } catch (err) { log.error('[hq] 3d', err.message); } };
     const parse = createParser(agent.kind);
     let buf = '';
-    L.writeLog = account ? accountLines(line => logFile.write(line + '\n')) : chunk => logFile.write(chunk);
+    const sanitizeDiagnostic = account ? safeAccountText : maskEmails;
+    const sanitizeRecord = account ? safeAccountRecord : maskRecord;
+    L.writeLog = accountLines(line => logFile.write(line + '\n'), sanitizeDiagnostic);
     L.watch = monitorRun({ ...watchdog, run, workerPid: () => L.background?.pid, pid: child.pid, idleMin: db().settings.runTimeoutMin,
       changed: scopeTracker.changed,
       warn(reason) { note(t, 'hệ thống', 'B1 · chậm · ' + reason, 'warning'); store.save(); },
@@ -890,18 +899,10 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         store.save();
       },
     });
-    const sanitizeDiagnostic = account ? safeAccountText : maskEmails;
     const tail = (line) => { run.tail.push(sanitizeDiagnostic(line).slice(0, 300)); if (run.tail.length > 40) run.tail.shift(); };
     const onEvent = (e) => {
-      if (account) {
-        e = safeAccountRecord(e);
-        logFile.write(JSON.stringify(e) + '\n');
-      } else {
-        if (typeof e.text === 'string') e = { ...e, text: maskEmails(e.text) };
-        if (e.t === 'toolDone') {
-          e = { ...e, ...(e.error ? { error: maskEmails(e.error) } : {}), ...(e.result ? { result: maskEmails(e.result) } : {}) };
-        }
-      }
+      e = sanitizeRecord(e);
+      logFile.write(JSON.stringify(e) + '\n');
       if (e.t === 'text') { L.lastText = e.text; tail(`💬 ${e.text.replace(/\s+/g, ' ').slice(0, 280)}`); }
       if (e.t === 'warning') tail(`⚠️ ${e.text.replace(/\s+/g, ' ').slice(0, 280)}`);
       if (e.t === 'tool') { run.tools++; L.lastTool = e.name; tail(`🔧 ${e.name} ${sanitizeDiagnostic(JSON.stringify(e.input || {})).slice(0, 200)}`); hook('PreToolUse', { tool_name: e.name, tool_input: e.input || {} }); }
@@ -927,7 +928,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         for (const e of parse(line)) onEvent(e);
       } else {
         const message = sanitizeDiagnostic(line);
-        if (account) logFile.write(message + '\n');
+        logFile.write(message + '\n');
         L.watch.stderr(message);
       }
     };
@@ -937,7 +938,6 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const raw = buf.slice(0, i); buf = buf.slice(i + 1);
-        if (!account) logFile.write(maskEmails(raw) + '\n');
         readOutput(raw.trim());
       }
     });
@@ -961,8 +961,8 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       L.finishing = true;
       try {
         stderrLines('\n');
-        if (!account && buf) logFile.write(maskEmails(buf));
         readOutput(buf.trim());
+        buf = '';
       } finally {
         if (code !== 0) L.background?.stop('agent thoát ' + (child.signalCode || code));
         await L.background?.done;
@@ -972,7 +972,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         if (L.verifyOwner) {
           try { releaseVerify(); } catch (err) { log.error('[hq] Nhả khóa verify', err); }
         }
-        if (account) L.writeLog('\n');
+        L.writeLog('\n');
         logFile.end(`\n### EXIT ${code}\n`);
         await logClosed;
         hook('Stop');

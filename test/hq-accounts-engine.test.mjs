@@ -83,6 +83,54 @@ async function fakeCli(root) {
     });
     return emit({ event: 'result', result: { status: 'ERROR', error: { code: 429 } } });
   }
+  if (outcome === '429-step-split-email' && agy) {
+    emit({
+      event: 'step_update',
+      step_update: {
+        step_index: 2,
+        step_type: 'agent_response',
+        state: 'RUNNING',
+        text_delta: 'HTTP 429 quota for qa.person',
+      },
+    });
+    emit({
+      event: 'step_update',
+      step_update: {
+        step_index: 2,
+        step_type: 'agent_response',
+        state: 'ERROR',
+        text_delta: '@example.test',
+      },
+    });
+    // Cố ý bỏ newline ở dòng JSON cuối để kiểm tra nhánh flush buf khi đóng stdout.
+    process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'ERROR', error: { code: 429 } } }));
+    process.stdin.destroy();
+    return;
+  }
+  if (outcome === '429-step-split-eof' && agy) {
+    emit({
+      event: 'step_update',
+      step_update: {
+        step_index: 2,
+        step_type: 'agent_response',
+        state: 'RUNNING',
+        text_delta: 'HTTP 429 quota for eof.person',
+      },
+    });
+    // Dòng step_update cuối thiếu newline: phải ghép bước trước khi che và ghi log.
+    process.stdout.write(JSON.stringify({
+      event: 'step_update',
+      step_update: {
+        step_index: 2,
+        step_type: 'agent_response',
+        state: 'ERROR',
+        text_delta: '@example.test',
+      },
+    }));
+    process.exitCode = 1;
+    process.stdin.destroy();
+    return;
+  }
   if (outcome === '429' || outcome === '429-email') {
     if (agy) {
       if (outcome === '429-email') {
@@ -610,5 +658,72 @@ test('Antigravity legacy phát step_update ERROR kèm email trước 429 đượ
   const dbText = fs.readFileSync(path.join(f.dataDir, 'db.json'), 'utf8');
   for (const text of [report, next.prompt, dbText, ...logs]) {
     assert.ok(!text.includes('qa.person@example.test') && !text.includes('@example.test'), 'Email trong step_update ERROR lọt vào đầu ra legacy 429');
+  }
+});
+
+test('Antigravity legacy tách email qua nhiều step_update RUNNING/ERROR và dòng cuối thiếu newline được ghép che trước khi ghi log, DB, bàn giao, prompt và chuyển Codex', async t => {
+  const f = fixture(t, [], { allowedKinds: ['codex', 'agy'] });
+  const oldCodexHome = process.env.CODEX_HOME;
+  const oldUserHome = process.env.HOME;
+  process.env.CODEX_HOME = path.join(f.root, 'legacy-codex');
+  process.env.HOME = path.join(f.root, 'legacy-agy');
+  fs.mkdirSync(process.env.CODEX_HOME, { recursive: true });
+  fs.mkdirSync(process.env.HOME, { recursive: true });
+  t.after(() => {
+    if (oldCodexHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = oldCodexHome;
+    if (oldUserHome === undefined) delete process.env.HOME; else process.env.HOME = oldUserHome;
+  });
+
+  const ticket = f.create({ assignee: 'antigravity' });
+  f.release(ticket, 'legacy-agy', '429-step-split-email');
+  f.release(ticket, 'legacy-codex');
+  f.go();
+  await f.done(ticket);
+  const runs = f.runs(ticket);
+  assert.deepEqual(runs.map(r => r.kind), ['agy', 'codex']);
+  assert.equal(runs[0].stopReason?.cause, 'quota');
+  assert.match(runs[0].stopReason.reason, /429/);
+  assert.ok(runs[0].tail.some(line => line.includes('💬 HTTP 429 quota for [ẩn]')));
+  const report = fs.readFileSync(runs[0].handover, 'utf8');
+  assert.match(report, /HTTP 429 quota for \[ẩn\]/);
+  const next = await f.turn(ticket, 1);
+  assert.equal(next.agent, 'codex');
+  assert.ok(next.prompt.startsWith(report));
+  f.store.flush();
+  const logs = runs.map(r => fs.readFileSync(path.join(f.engine.runsDir, r.id + '.log'), 'utf8'));
+  assert.match(logs[0], /HTTP 429 quota for \[ẩn\]/);
+  const dbText = fs.readFileSync(path.join(f.dataDir, 'db.json'), 'utf8');
+  for (const text of [report, next.prompt, dbText, ...logs]) {
+    assert.ok(
+      !text.includes('qa.person') && !text.includes('@example.test') && !text.includes('qa.person@example.test'),
+      'Mảnh email trong step_update RUNNING/ERROR lọt vào đầu ra legacy 429',
+    );
+  }
+
+  // Kiểm tra riêng trường hợp dòng step_update ERROR cuối cùng thiếu newline ở EOF.
+  const eofFixture = fixture(t, [], { allowedKinds: ['codex', 'agy'] });
+  process.env.CODEX_HOME = path.join(eofFixture.root, 'legacy-codex');
+  process.env.HOME = path.join(eofFixture.root, 'legacy-agy');
+  fs.mkdirSync(process.env.CODEX_HOME, { recursive: true });
+  fs.mkdirSync(process.env.HOME, { recursive: true });
+  const eofTicket = eofFixture.create({ assignee: 'antigravity' });
+  eofFixture.go();
+  await eofFixture.turn(eofTicket);
+  eofFixture.store.db.settings.autoRun = false;
+  eofFixture.release(eofTicket, 'legacy-agy', '429-step-split-eof');
+  await waitForFixture(() => eofTicket.handover && !eofTicket.lock);
+  const eofRun = eofFixture.runs(eofTicket)[0];
+  assert.ok(eofRun.tail.some(line => line.includes('💬 HTTP 429 quota for [ẩn]')));
+  const eofReport = fs.readFileSync(eofRun.handover, 'utf8');
+  assert.match(eofReport, /HTTP 429 quota for \[ẩn\]/);
+  const eofLog = fs.readFileSync(path.join(eofFixture.engine.runsDir, eofRun.id + '.log'), 'utf8');
+  assert.match(eofLog, /HTTP 429 quota for \[ẩn\]/);
+  eofFixture.store.flush();
+  const eofDbText = fs.readFileSync(path.join(eofFixture.dataDir, 'db.json'), 'utf8');
+  for (const text of [eofReport, eofDbText, eofLog]) {
+    assert.ok(
+      !text.includes('eof.person') && !text.includes('@example.test') && !text.includes('eof.person@example.test'),
+      'Mảnh email ở dòng step_update cuối thiếu newline lọt vào log, DB hoặc bàn giao',
+    );
   }
 });
