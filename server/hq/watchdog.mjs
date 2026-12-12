@@ -48,7 +48,30 @@ async function cpuUsage(pid) {
   return descendantCpu(pid, stdout);
 }
 
-const normalize = text => String(text).trim().replace(/\s+/g, ' ').replace(/^(?:\/\S+\/)?(?:ba|z)?sh -[lc]+ (['"])(.*)\1$/, '$2').trim();
+const unwrapShell = text => String(text).trim().replace(/^(?:\/\S+\/)?(?:ba|z)?sh -[lc]+ (['"])([\s\S]*)\1$/, '$2');
+const normalize = text => unwrapShell(text).trim().replace(/\s+/g, ' ');
+
+function isCheckCommand(command) {
+  const shell = unwrapShell(command);
+  if (/\$\(|`/.test(shell.replace(/'[^']*'/g, ''))) return false;
+  // Giữ dấu phân cách lệnh bên ngoài đối số trích dẫn (ví dụ mẫu grep hay nội dung hq msg).
+  const parts = shell.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, arg => {
+    const value = arg.slice(1, -1);
+    return /^[\w./-]+$/.test(value) ? value : 'ARG';
+  }).replace(/\s+2>&1(?=\s|[;|&]|$)/g, '').split(/[;&|\n]+/);
+  return parts.every(part => {
+    const cmd = part.trim().replace(/^(?:(?:env|export)\s+)?(?:\w+=\S+(?:\s+|$))+/, '');
+    if (!cmd) return true;
+    if (/[<>]/.test(cmd)) return false;
+    const tool = cmd.replace(/^\S*\//, '').replace(/^npx\s+(?:--no-install\s+)?/, '');
+    if (/^(?:eslint|npm\s+run\s+lint)(?:\s|$)/.test(tool)) return !/\s--fix(?:\s|$)/.test(tool);
+    return /^(?:ls|pwd|cd|cat|shasum|grep|rg|head|tail)(?:\s|$)/.test(tool)
+      || /^sed\s+-n(?:\s|$)/.test(tool)
+      || /^git\s+(?:status|diff|log)(?:\s|$)/.test(tool)
+      || /^hq\s+(?:inbox|msg|checkpoint)(?:\s|$)/.test(tool)
+      || /^(?:node\s+--test|npm\s+(?:test|run\s+(?:test|typecheck))|tsc|playwright\s+test)(?:\s|$)/.test(tool);
+  });
+}
 // Chỉ khóa cả CLI khi có mã lỗi HTTP/API hoặc thông báo cạn hạn mức.
 const http429 = /\b(?:HTTP(?:\/[\d.]+)?(?: error| status)?|API error|status(?:[_ ]?code)?)["']?\s*[:=]?\s*["']?429\b|\b429\s+Too Many Requests\b/i;
 const exhausted = /hit your [\w -]*limit|RESOURCE_EXHAUSTED|(?:quota|(?:usage|rate)[_ -]limit)[_ -](?:exceeded|reached|exhausted)|exceeded (?:your |the )?(?:current )?(?:quota|(?:usage|rate) limit)|hết hạn mức/i;
@@ -63,7 +86,7 @@ const count = (map, key) => {
 export function monitorRun({ run, pid, idleMin, stop, warn, changed, workerPid = () => null, cpu = cpuUsage, minute = 60000 }) {
   const commands = new Map(), errors = new Map(), attempts = [], findings = [];
   let idleAt = Date.now(), denials = 0, retries = 0, sampling = false, closed = false, checkpoint = false;
-  let pending = Promise.resolve(), extended = false;
+  let pending = Promise.resolve(), extended = false, scopeVersion = 0;
   const elapsed = () => (Date.now() - run.startedAt) / minute;
   const halt = (code, reason, cause = '') => {
     if (run.stopReason || closed) return;
@@ -95,10 +118,26 @@ export function monitorRun({ run, pid, idleMin, stop, warn, changed, workerPid =
     halt('S1', 'Không có phản hồi ' + idle.toFixed(1) + ' phút, CPU con ' + percent + '%');
   }
   const timer = setInterval(check, Math.max(10, Math.min(1000, minute / 5, idleLimit * minute / 3))).unref();
-  function retry() {
+  function trackCommand(item) {
+    const previous = commands.get(item.cmd);
+    commands.set(item.cmd, item);
+    // Chốt kết quả đã biết và tuổi lượt ngay khi lệnh bắt đầu, trước khi đọc scope bất đồng bộ.
+    const retry = previous?.failed === true;
+    const mature = elapsed() >= 5;
     pending = pending.then(async () => {
-      if (await changed('retry')) retries = 0;
-      else if (++retries >= 3) halt('S3', 'Chạy lại 3 lần không đổi file trong scope');
+      if (run.stopReason) return;
+      if (await changed('retry')) {
+        scopeVersion++;
+        retries = 0;
+      }
+      item.scopeVersion = scopeVersion;
+      item.streak = 1;
+      if (!retry || previous.scopeVersion !== scopeVersion) return;
+      retries++;
+      item.streak += previous.streak;
+      if (!mature) return;
+      if (item.streak >= 4) halt('S3', 'Cùng lệnh 4 lần: ' + item.cmd.slice(0, 400));
+      else if (retries >= 3) halt('S3', 'Chạy lại 3 lần không đổi file trong scope');
     });
   }
   function diagnostic(text, infrastructure = false, denied = 0) {
@@ -120,11 +159,9 @@ export function monitorRun({ run, pid, idleMin, stop, warn, changed, workerPid =
       findings.push(e.text.slice(0, 1000));
     }
     if (e.t === 'tool' && e.input?.command) {
-      const cmd = normalize(e.input.command);
-      attempts.push({ cmd, id: e.id });
-      const n = count(commands, cmd);
-      if (n >= 4) halt('S3', 'Cùng lệnh 4 lần: ' + cmd.slice(0, 400));
-      else if (n > 1 && !/^hq\s/.test(cmd)) retry();
+      const item = { cmd: normalize(e.input.command), id: e.id };
+      attempts.push(item);
+      if (!isCheckCommand(e.input.command)) trackCommand(item);
     }
     if (e.t === 'toolDone') {
       const item = attempts.findLast(a => !a.result && a.id === e.id);
