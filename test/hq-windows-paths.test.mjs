@@ -367,6 +367,48 @@ test('gốc direct lưu qua junction và gốc con 8.3 giữ cùng khóa, phân 
   }
 });
 
+test('removeWorktree win32 bảo vệ cây đang khóa và dọn thư mục sót sau khi Git gỡ đăng ký', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-remove-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+  const repo = path.join(root, 'repo');
+  const wt = path.join(root, 'wt');
+  const pkg = path.join(repo, 'node_modules');
+  const link = path.join(wt, 'node_modules');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'index.js'), 'ok');
+  fs.mkdirSync(wt);
+  fs.writeFileSync(path.join(wt, '.git'), 'gitdir: fixture');
+  fs.symlinkSync(pkg, link, dependencyLinkType());
+
+  const registered = fs.realpathSync.native(wt).replaceAll('\\', '/');
+  const main = 'worktree ' + repo + '\0HEAD a\0branch refs/heads/main\0\0';
+  const ticket = 'worktree ' + registered + '\0HEAD b\0branch refs/heads/hq/t-102\0';
+  let list = main;
+  let dropRegistration = false;
+  const runGit = async (_cwd, args) => {
+    if (args[1] === 'list') return { code: 0, out: list, err: '' };
+    if (args[1] === 'prune') return { code: 0, out: '', err: '' };
+    assert.deepEqual(args, ['worktree', 'remove', '--force', '--', registered]);
+    assert.equal(fs.lstatSync(link, { throwIfNoEntry: false }), undefined);
+    if (dropRegistration) list = main;
+    return { code: 1, out: '', err: 'Permission denied' };
+  };
+  const options = { platform: 'win32', runGit };
+  await assert.rejects(removeWorktree(repo, wt, options), /chưa đăng ký/);
+  list = main + ticket + 'locked bảo trì\0\0';
+  await assert.rejects(removeWorktree(repo, wt, options), /bị khóa/);
+  assert.ok(fs.lstatSync(link).isSymbolicLink());
+
+  list = main + ticket + '\0';
+  await assert.rejects(removeWorktree(repo, wt, options), /Permission denied/);
+  assert.ok(fs.existsSync(path.join(wt, '.git')));
+  dropRegistration = true;
+  await removeWorktree(repo, wt, options);
+  assert.equal(fs.existsSync(wt), false);
+  assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), 'ok');
+  await removeWorktree(repo, wt, options);
+});
+
 test('worktree thật kiểm tra gốc git và giữ nguyên node_modules gốc khi gỡ worktree', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-win-paths-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
@@ -387,5 +429,15 @@ test('worktree thật kiểm tra gốc git và giữ nguyên node_modules gốc 
 
   await removeWorktree(repo, wt);
   assert.equal(fs.existsSync(wt), false);
-  assert.equal(fs.existsSync(path.join(pkg, 'index.js')), true);
+  assert.equal(await checkedOutAt(repo, 'hq/t-83'), '');
+  assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), 'module.exports = "ok";');
+
+  if (process.platform !== 'win32') {
+    // Chạy cả nhánh gỡ của Windows với danh sách worktree do Git thật xuất ra.
+    await ensureWorktree(repo, wt, 'hq/t-83');
+    await removeWorktree(repo, wt, { platform: 'win32' });
+    assert.equal(fs.existsSync(wt), false);
+    assert.equal(await checkedOutAt(repo, 'hq/t-83'), '');
+    assert.equal(fs.readFileSync(path.join(pkg, 'index.js'), 'utf8'), 'module.exports = "ok";');
+  }
 });

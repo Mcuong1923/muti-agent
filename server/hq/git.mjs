@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const INTEGRATION = 'hq/integration';
+const sharedDependencies = ['node_modules', 'vendor', '.venv', 'bower_components'];
 
 export function dependencyLinkType(platform = process.platform) {
   return platform === 'win32' ? 'junction' : 'dir';
@@ -122,7 +123,7 @@ export const ensureWorktree = (repo, dir, branch, { platform = process.platform,
     }
     // Chỉ chia sẻ phụ thuộc cài sẵn. Cache build và dữ liệu chạy thuộc từng lượt.
     const linkType = dependencyLinkType(platform);
-    for (const name of ['node_modules', 'vendor', '.venv', 'bower_components']) {
+    for (const name of sharedDependencies) {
       const source = pathMod.join(repo, name), target = pathMod.join(dir, name);
       if (!fsImpl.statSync(source, { throwIfNoEntry: false })?.isDirectory()) continue;
       if (name !== 'node_modules' && (await runGit(repo, ['check-ignore', '-q', name + '/'], { allowFail: true })).code !== 0) continue;
@@ -155,10 +156,52 @@ export const ensureWorktree = (repo, dir, branch, { platform = process.platform,
   }, platform);
 };
 
-export const removeWorktree = (repo, dir) => (dir ? locked(repo, async () => {
-  await git(repo, ['worktree', 'remove', '--force', dir], { allowFail: true });
-  await git(repo, ['worktree', 'prune'], { allowFail: true });
-}) : Promise.resolve());
+async function linkedWorktrees(repo, runGit) {
+  const list = await runGit(repo, ['worktree', 'list', '--porcelain', '-z']);
+  // Bản ghi đầu tiên là kho chính.
+  return list.out.split('\0\0').slice(1).filter(Boolean).map(record => record.split('\0'));
+}
+
+async function removeWindowsWorktree(repo, target, runGit) {
+  if (!fs.lstatSync(target, { throwIfNoEntry: false })) return;
+  // Git có thể đăng ký tên dài trong khi thư mục tạm của runner dùng tên 8.3.
+  const real = existingRealPath(target, 'win32');
+  const entry = (await linkedWorktrees(repo, runGit)).find(([field]) =>
+    field.startsWith('worktree ') && [target, real].some(p => sameGitPath(field.slice(9), p, 'win32')));
+  if (!entry || entry.some(field => /^(locked|prunable)( |$)/.test(field))) {
+    throw new Error(`Worktree chưa đăng ký hợp lệ hoặc đang bị khóa: ${target}`);
+  }
+  const registered = entry[0].slice(9);
+  const before = fs.lstatSync(registered, { bigint: true });
+  if (!before.isDirectory() || !fs.lstatSync(path.join(registered, '.git'), { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`Worktree thiếu tệp .git: ${registered}`);
+  }
+  // Gỡ chính junction trước khi Git duyệt cây thư mục trên Windows.
+  for (const name of sharedDependencies) {
+    const link = path.join(registered, name);
+    if (fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) await fs.promises.unlink(link);
+  }
+  const removed = await runGit(repo, ['worktree', 'remove', '--force', '--', registered], { allowFail: true });
+  // Git có thể đã gỡ đăng ký trong khi Windows còn giữ tệp. Giữ lỗi nếu Git vẫn quản lý cây này.
+  if (removed.code && (await linkedWorktrees(repo, runGit)).some(([field]) => field === entry[0])) {
+    throw new Error(`Không gỡ được worktree ${registered}: ${removed.err}`);
+  }
+  const rest = fs.lstatSync(registered, { bigint: true, throwIfNoEntry: false });
+  if (rest) {
+    if (rest.dev !== before.dev || rest.ino !== before.ino) throw new Error(`Thư mục worktree đã bị thay thế: ${registered}`);
+    await fs.promises.rm(registered, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
+export const removeWorktree = (repo, dir, { platform = process.platform, runGit = git } = {}) => (dir ? locked(repo, async () => {
+  if (platform === 'win32') {
+    await removeWindowsWorktree(repo, path.resolve(repo, dir), runGit);
+    await runGit(repo, ['worktree', 'prune']);
+  } else {
+    await runGit(repo, ['worktree', 'remove', '--force', dir], { allowFail: true });
+    await runGit(repo, ['worktree', 'prune'], { allowFail: true });
+  }
+}, platform) : Promise.resolve());
 
 /** Thư mục git riêng của một worktree (nơi để file hq-run.json mà không lọt vào commit) */
 export async function gitDirOf(dir, { platform = process.platform, runGit = git } = {}) {
