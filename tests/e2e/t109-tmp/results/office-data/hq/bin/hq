@@ -1,2 +1,0 @@
-#!/bin/sh
-exec '/opt/homebrew/Cellar/node@24/24.22.2/bin/node' '/Users/mcuong1910/testcode/multi-agent/hq/data/hq/worktrees/t-109/hq/bin/hq.mjs' "$@"

@@ -27,3 +27,7 @@ playwright-report/
 /undefined.txt
 .env
 .env.*
+
+# thư mục tạm của test/QA do agent tạo
+tests/e2e/*-tmp/
+tests/e2e/**/office-data/
