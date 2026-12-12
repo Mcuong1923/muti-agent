@@ -5,13 +5,31 @@
 - Văn phòng 3D: http://localhost:4320
 - Điều phối: http://localhost:4320/hq (hoặc bấm nút **🎯 Hypexus** trong văn phòng)
 
-## Chạy
+## Chạy trên macOS
 
 ```bash
 ./start.sh
 ```
 
 Lần đầu script cài các gói còn thiếu và build giao diện vào `.next-hypexus`. Khi cổng đang chạy phiên Hypexus cũ, dùng `./start.sh --restart`. Script kiểm tra máy chủ thuộc đúng thư mục và các agent đã hoàn tất lượt chạy rồi mới dừng phiên cũ. Ứng dụng đọc lại dự án, ticket, lịch sử và cấu hình CLI trong `data/hq/`.
+
+## Windows 10/11 (không cần WSL)
+
+Cài Node.js 24 LTS, Git for Windows, Codex CLI và Antigravity CLI (`agy`), rồi đăng nhập các CLI cần dùng. Mở PowerShell mới và kiểm tra PATH:
+
+```powershell
+node --version
+npm --version
+git --version
+codex --version
+agy --version
+```
+
+Trong thư mục dự án, chạy `.\start.cmd` (hoặc `powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1`). Lần đầu chương trình cài gói còn thiếu và build vào `.next-hypexus`. Mở http://localhost:4320/hq; dừng bằng Ctrl+C. Để khởi động lại, dừng phiên cũ trước rồi chạy lại lệnh. Có thể đặt `$env:OFFICE_PORT`, `$env:OFFICE_LANG` và `$env:OFFICE_DIST_DIR` trước khi chạy; mặc định là `4320`, `vi` và `.next-hypexus`.
+
+### Windows setup (English)
+
+On Windows 10/11, install Node.js 24 LTS, Git for Windows, Codex CLI and Antigravity CLI (`agy`), and sign in to the CLIs you use. No WSL is required. Open a new PowerShell and run the five version checks above to verify PATH. In the project folder run `.\start.cmd` or `powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1`. The first run installs missing dependencies and builds `.next-hypexus`. Open http://localhost:4320/hq; stop with Ctrl+C before restarting. Optionally set `OFFICE_PORT`, `OFFICE_LANG`, and `OFFICE_DIST_DIR` in PowerShell; their defaults are `4320`, `vi`, and `.next-hypexus`.
 
 Cần có CLI đã đăng nhập (trang **Agent → CLI trên máy** báo cái nào tìm thấy, đặt đường dẫn tay ở **Cài đặt**):
 
@@ -115,7 +133,7 @@ Kiểm tra giao diện, cách hiển thị việc con và cập nhật dữ li�
 node --test test/hq-ui.test.mjs test/hypexus-roles.test.mjs
 ```
 
-Kiểm tra luồng điều phối đầy đủ trên cổng 4399.
+Kiểm tra các tệp test HQ (bao gồm luồng điều phối đầy đủ trên cổng động).
 
 ```bash
 npm run hq:test
