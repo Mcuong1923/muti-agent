@@ -352,6 +352,29 @@ test('QA báo lỗi mở ngay một vé sửa cho Lead trong khi QA còn chạy'
   assert.deepEqual(f.db.tickets[1].dependsOn, []);
 });
 
+test('Direct với scope src/ ghi patch cho file lồng và bỏ qua thư mục ngoài scope', async () => {
+  const worktree = fs.mkdtempSync(path.resolve('scope-watch-'));
+  const file = path.join(worktree, 'src', 'nested', 'a.js');
+  const outside = path.join(worktree, 'src-other', 'nested', 'a.js');
+  for (const name of [file, outside]) {
+    fs.mkdirSync(path.dirname(name), { recursive: true });
+    fs.writeFileSync(name, 'A');
+  }
+  const tracker = await trackScope({ worktree, scope: ['src/'] });
+  fs.writeFileSync(outside, 'outside-scope');
+  assert.equal(await tracker.changed('start'), false);
+  assert.equal(await tracker.changed('retry'), false);
+
+  fs.writeFileSync(file, 'B');
+  assert.equal(await tracker.changed('start'), true);
+  assert.equal(await tracker.changed('retry'), true);
+  assert.equal(await tracker.changed('retry'), false);
+  const diff = await tracker.report(null);
+  assert.ok(diff.includes('--- a/src/nested/a.js\n+++ b/src/nested/a.js\n'));
+  assert.match(diff, /-A\n\+B/);
+  assert.doesNotMatch(diff, /src-other|outside-scope/);
+});
+
 test('Direct chỉ tính thay đổi trong glob và phát hiện khôi phục nội dung', async () => {
   const worktree = fs.mkdtempSync(path.resolve('scope-watch-'));
   const file = path.join(worktree, 'src', 'nested', 'a1.js');

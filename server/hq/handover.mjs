@@ -48,7 +48,9 @@ async function snapshot(ticket) {
       if (skip.test(item.name) || item.isSymbolicLink()) continue;
       const name = prefix + item.name;
       if (item.isDirectory()) {
-        if (!patterns.length || patterns.some(p => p.startsWith(name + '/') || /[*?]/.test(p))) await visit(name + '/');
+        const dir = name + '/';
+        if (!patterns.length || patterns.some(p =>
+          p.startsWith(dir) || (p.endsWith('/') && dir.startsWith(p)) || /[*?]/.test(p))) await visit(dir);
       } else if (item.isFile() && matches(name)) {
         const file = path.join(ticket.worktree, name);
         const st = await fs.lstat(file);
