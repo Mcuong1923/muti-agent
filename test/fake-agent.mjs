@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { before, after } from 'node:test';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 // Mỗi tệp test chạy trong một process Node riêng. Engine lấy env và cwd từ process này.
 export function isolateHqTests() {
@@ -26,17 +27,24 @@ export function isolateHqTests() {
 }
 
 const argv = process.argv.slice(2);
+const fixtureFile = fs.realpathSync(fileURLToPath(import.meta.url));
 const kind = argv[0] === 'exec' ? 'codex' : argv.includes('--input-format') ? 'agy' : 'claude';
 const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const hq = (...a) => execFileSync('hq', a, { encoding: 'utf8', env: process.env }).trim();
 
+function isEntryPoint() {
+  if (!process.argv[1]) return false;
+  try { return fs.realpathSync(process.argv[1]) === fixtureFile; }
+  catch { return false; }
+}
+
 let input = '';
 // Node có thể tự phát hiện tệp này khi chạy node --test không truyền danh sách.
-if (import.meta.main && argv.includes('--fixture-agent') && argv[0] !== 'models') {
+if (argv.includes('--fixture-agent') && argv[0] !== 'models' && isEntryPoint()) {
   const cwd = fs.realpathSync('.');
   const root = process.env.FAKE_HQ_ROOT;
   const relative = root && path.relative(fs.realpathSync(root), cwd);
-  if (cwd === fs.realpathSync(path.join(import.meta.dirname, '..')) ||
+  if (cwd === path.dirname(path.dirname(fixtureFile)) ||
       !relative || relative.split(path.sep)[0] === '..' || path.isAbsolute(relative) ||
       !/^T-\d+$/.test(process.env.HQ_TICKET || '')) {
     throw new Error('Fake-agent cần cwd trong fixture và mã ticket giả hợp lệ');
