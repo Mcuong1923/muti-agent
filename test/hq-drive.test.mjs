@@ -7,9 +7,27 @@ import { Readable } from 'node:stream';
 import { createDriveBridge } from '../server/hq/drive.mjs';
 import { createStore } from '../server/hq/store.mjs';
 import { createHq } from '../server/hq/api.mjs';
-import { isolateHqTests } from './fake-agent.mjs';
+import { isolateHqFixtures, linkDirectory, writeAgent } from './hq-fixture.mjs';
 
-isolateHqTests();
+isolateHqFixtures();
+
+function linkOutsideFile(target, link) {
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(target, link);
+    return;
+  }
+  try {
+    fs.symlinkSync(path.resolve(target), link, 'file');
+  } catch (err) {
+    if (err?.code !== 'EPERM') throw err;
+    fs.linkSync(target, link);
+  }
+}
+
+function unlinkDirectoryLink(link) {
+  if (process.platform === 'win32') fs.rmdirSync(link);
+  else fs.unlinkSync(link);
+}
 
 function temp() {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hq-drive-')));
@@ -36,7 +54,7 @@ function fixture(t) {
   } }, createTicket: (args) => tickets.push(args), launch: (...args) => opened.push(args) };
   const bridge = createDriveBridge(options);
   const enable = (enabled) => { db.settings.driveBridge.enabled = enabled; store.save(); };
-  t.after(() => { enable(false); store.flush(); fs.rmSync(tmp, { recursive: true, force: true }); });
+  t.after(() => { enable(false); store.flush(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
   return { tmp, root, store, db, secret, options, bridge, enable, answers, tickets, opened };
 }
 
@@ -134,21 +152,21 @@ test('biên nhận bền qua lỗi lưu trữ và khởi tạo lại, chặn li�
   fs.mkdirSync(outside);
   fs.writeFileSync(path.join(dir, 'plan.md'), 'Kế hoạch');
   fs.writeFileSync(path.join(outside, 'secret.md'), 'Ngoài dự án');
-  fs.symlinkSync(path.join(outside, 'secret.md'), path.join(dir, 'link.md'));
-  fs.symlinkSync(outside, path.join(dir, 'da-giao'));
+  linkOutsideFile(path.join(outside, 'secret.md'), path.join(dir, 'link.md'));
+  linkDirectory(outside, path.join(dir, 'da-giao'));
   bridge.scan(); bridge.scan();
   assert.equal(tickets.length, 1);
   assert.equal(bridge.status().pendingFiles, 2);
   assert.deepEqual(fs.readdirSync(outside), ['secret.md']);
   const fresh = createStore(path.join(tmp, 'store'));
   const restarted = createDriveBridge({ ...options, store: fresh });
-  fs.unlinkSync(path.join(dir, 'da-giao'));
+  unlinkDirectoryLink(path.join(dir, 'da-giao'));
   restarted.scan(); restarted.scan();
   assert.equal(tickets.length, 1);
   assert.ok(fs.existsSync(path.join(dir, 'da-giao/plan.md')));
   fresh.db.settings.driveBridge.enabled = false; fresh.save(); fresh.flush();
   store.db.projects.push({ id: '../ngoai' }, { id: 'link' });
-  fs.symlinkSync(outside, path.join(root, 'link'));
+  linkDirectory(outside, path.join(root, 'link'));
   bridge.scan();
   assert.deepEqual(fs.readdirSync(outside), ['secret.md']);
 });
@@ -156,7 +174,8 @@ test('biên nhận bền qua lỗi lưu trữ và khởi tạo lại, chặn li�
 test('API cấu hình, trạng thái mặc định và từ chối đường dẫn client khi mở', async () => {
   const tmp = temp();
   const hq = createHq({ dataDir: tmp, port: 0, isLoopback: () => true });
-  hq.store.db.settings.bins = { codex: '/usr/bin/false', agy: '/usr/bin/false', claude: '/usr/bin/false' };
+  const disabled = writeAgent(tmp, 'disabled', 'process.exitCode = 1;');
+  hq.store.db.settings.bins = { codex: disabled, agy: disabled, claude: disabled };
   const api = (route, payload) => new Promise((resolve) => {
     const req = Readable.from(payload ? [Buffer.from(JSON.stringify(payload))] : []);
     Object.assign(req, { method: payload ? 'POST' : 'GET', headers: { 'x-hq': '1' } });
@@ -196,6 +215,6 @@ test('API cấu hình, trạng thái mặc định và từ chối đường d�
   } finally {
     await api('settings', { autoRun: false, driveBridge: { enabled: false, path: '' } });
     hq.store.flush();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
