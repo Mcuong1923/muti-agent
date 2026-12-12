@@ -13,12 +13,13 @@ import { isolateHqFixtures, writeAgent } from './hq-fixture.mjs';
 
 isolateHqFixtures();
 
-async function until(condition) {
-  for (let n = 0; n < 500; n++) {
+async function until(condition, { timeout = 10_000, state = () => '' } = {}) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
     if (condition()) return;
     await delay(20);
   }
-  assert.fail('Quá hạn chờ watchdog');
+  assert.fail('Quá hạn chờ watchdog: ' + state());
 }
 
 function fixture(t, source, { minute = 60000, cpu, eta, assignee = 'codex', relay = false, gitOps, workflow, lead = false } = {}) {
@@ -358,7 +359,10 @@ test('B0 · từ CLI qua server giả: ETA, nhiều accept, checkpoint, verify n
   const ticket = hq.engine.createTicket({ projectId: 'p', assignee: 'codex', title: 'Nền' });
   db.settings.autoRun = true;
   hq.engine.kick();
-  await until(() => !ticket.lock && (ticket.status === 'blocked' || ticket.status === 'waiting' || ticket.status === 'done'));
+  await until(() => !ticket.lock && (ticket.status === 'blocked' || ticket.status === 'waiting' || ticket.status === 'done'), {
+    timeout: process.platform === 'win32' ? 60_000 : 10_000,
+    state: () => JSON.stringify({ status: ticket.status, lock: ticket.lock, runs: db.runs, checkpoint: ticket.checkpoint }),
+  });
   db.settings.autoRun = false;
   assert.equal(db.runs[0].timeBoxMin, 33);
   assert.equal(db.tickets[1]?.eta, 8, db.runs[0].summary);
