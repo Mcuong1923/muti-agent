@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { prepareCommand, prependPath, writeHqShim } from './process.mjs';
+import { inspectWindowsJob, spawnWindowsJob, windowsJobLifecycle } from './windows.mjs';
 import { createParser, buildCommand, resolveBin, runUsage, validSessionId } from './adapters.mjs';
 import { buildPrompt, INBOX_BATCH, inboxPreview, oneLine } from './prompt.mjs';
 import { ROLES, DEPARTMENTS, KINDS, resolveEffort, canAssign, defaultPerms } from './roles.mjs';
@@ -50,9 +52,9 @@ function runIntent(ticket, role, mode) {
   return role || 'task';
 }
 
-function groupExists(pid) {
+function groupExists(pid, platform = process.platform) {
   if (!pid) return false;
-  try { process.kill(-pid, 0); return true; }
+  try { process.kill(platform === 'win32' ? pid : -pid, 0); return true; }
   catch (err) { return err.code !== 'ESRCH'; }
 }
 
@@ -66,7 +68,8 @@ async function drainGroup(pid) {
   while (groupExists(pid)) await new Promise((resolve) => setTimeout(resolve, 500));
 }
 
-export function createEngine({ store, dataDir, port, emitHook = () => {}, log = console, usage = () => null, gitOps: G = git }) {
+export function createEngine({ store, dataDir, port, emitHook = () => {}, log = console, usage = () => null,
+  gitOps: G = git, platform = process.platform, windows = { spawn: spawnWindowsJob, inspect: inspectWindowsJob } }) {
   // hạn mức của 3 tài khoản CLI (văn phòng đọc), và các CLI vừa báo hết hạn mức: kind -> đến khi nào
   const outMarks = {};
   const budget = () => normalizeUsage(usage());
@@ -79,10 +82,7 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   fs.mkdirSync(runsDir, { recursive: true });
 
   // lệnh `hq` cho agent: một shim gọi node + bin/hq.mjs
-  const hqScript = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../bin/hq.mjs');
-  const hqBin = path.join(binDir, 'hq');
-  fs.mkdirSync(binDir, { recursive: true });
-  fs.writeFileSync(hqBin, `#!/bin/sh\nexec "${process.execPath}" "${hqScript}" "$@"\n`, { mode: 0o755 });
+  const hqBin = writeHqShim(binDir, { platform });
 
   const now = () => Date.now();
   const note = (t, by, text, kind = 'info') => { (t.notes ||= []).push({ at: now(), by, text: String(text).slice(0, 4000), kind }); t.updatedAt = now(); };
@@ -90,14 +90,15 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
   // ---------- khởi động lại: dọn các lượt chạy dở ----------
   for (const r of db().runs) if (r.status === 'running') { r.status = 'lost'; r.endedAt = now(); }
   for (const t of db().tickets) {
-    if (t.lock && store.project(t.projectId)?.workMode === 'direct' && (!t.groupPid || groupExists(t.groupPid))) {
+    const direct = store.project(t.projectId)?.workMode === 'direct';
+    if (t.lock && (t.windowsJob || (direct && (platform === 'win32' || !t.groupPid || groupExists(t.groupPid, platform))))) {
       t.recoveryHold = true;
       t.status = 'blocked';
       note(t, 'hệ thống', 'Lượt cũ chưa xác minh đã thoát. Kiểm tra toàn nhóm tiến trình rồi Chạy lại với ghi chú “đã kiểm tra tiến trình”.', 'error');
     }
     if (t.recoveryHold && !t.directRoot) {
       // Dữ liệu cũ có thể đăng ký gốc qua symlink; so cùng hệ đường dẫn với live.
-      try { t.directRoot = fs.realpathSync(store.project(t.projectId).repoPath); }
+      try { t.directRoot = fs.realpathSync(t.windowsJob && !direct ? t.worktree : store.project(t.projectId).repoPath); }
       catch { /* Chưa biết gốc thật: chờ xác minh trước khi cấp làn direct. */ }
     }
     if (t.lock) { t.lock = null; if (t.status === 'doing') t.status = 'todo'; }
@@ -387,7 +388,6 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         if (isDirect(t.projectId)) {
           const root = store.project(t.projectId).repoPath;
           try {
-            if (process.platform === 'win32') throw new Error('Làn direct cần nhóm tiến trình POSIX');
             lane = { root: fs.realpathSync(root), projectId: t.projectId, reader, scope: reader ? [] : reservationScope(root, normalizeScope(root, t.scope)) };
           } catch (err) {
             t.status = 'blocked'; note(t, 'hệ thống', err.message, 'error'); store.save(); continue;
@@ -409,9 +409,15 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         start(runId, t, agent, mode, lane).catch((err) => {
           log.error('[hq] start', err);
           note(t, 'hệ thống', `Không chạy được: ${err.message}`, 'error');
+          const running = live.get(runId);
+          if (running) {
+            running.spawnError = err.message;
+            stopRun(runId); // close giữ khóa và hoàn tất lượt sau khi dọn cây.
+            return;
+          }
           t.lock = null; t.status = 'blocked';
+          delete t.groupPid; delete t.windowsJob; delete t.directRoot;
           const r = store.run(runId); if (r) { r.status = 'error'; r.endedAt = now(); r.summary = err.message; }
-          live.delete(runId);
           store.save();
         }).finally(() => {
           if (starting.delete(runId)) kick();
@@ -516,15 +522,23 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const inbox = takeInbox(agent.id, project.id);
     const prompt = buildPrompt({ store, agent, ticket: t, project, mode, cwd: t.worktree, branch: t.branch, inbox, hqBin, overlaps: overlapsFor(t), budget: mode === 'work' && ROLES[agent.role]?.commandPriority ? budgetBrief(budget(), outMarks, db().settings, now(), projectKinds(project, teamOf(db(), project))) : '' });
     const { args, stdin, endStdin } = buildCommand(agent, { prompt, cwd: t.worktree, sessionId, resumeId, readOnly: lane?.reader });
-    const env = { ...process.env, HQ_URL: `http://127.0.0.1:${port}`, HQ_RUN_PASS: pass, HQ_RUN: runId, HQ_AGENT: agent.id, HQ_TICKET: t.id, OFFICE_DIST_DIR: '.next-verify-' + t.id.toLowerCase(), E2E_OUT: 'test-results-' + t.id.toLowerCase(), PATH: `${binDir}:${process.env.PATH || ''}` };
+    const env = { ...prependPath(process.env, binDir, platform), HQ_URL: `http://127.0.0.1:${port}`, HQ_RUN_PASS: pass, HQ_RUN: runId, HQ_AGENT: agent.id, HQ_TICKET: t.id, OFFICE_DIST_DIR: '.next-verify-' + t.id.toLowerCase(), E2E_OUT: 'test-results-' + t.id.toLowerCase() };
+    if (platform === 'win32') env.HQ_NODE_EXE = process.execPath;
     delete env.CLAUDECODE; delete env.CLAUDE_CODE_ENTRYPOINT; delete env.CLAUDE_CODE_SSE_PORT;
 
+    const command = prepareCommand(bin, args, { env, cwd: t.worktree, platform });
+    const windowsJob = platform === 'win32' ? 'Local\\Hypexus-' + crypto.randomUUID() : null;
+    if (lane) t.directRoot = lane.root;
+    if (windowsJob) t.windowsJob = windowsJob;
+    if (lane || windowsJob) { delete t.groupPid; store.flush(); }
+    const options = { cwd: t.worktree, env, stdio: ['pipe', 'pipe', 'pipe'] };
+    const child = windowsJob ? windows.spawn(windowsJob, command, options)
+      : spawn(command.file, command.args, { ...options, ...command.options, detached: true });
+    if ((lane || windowsJob) && child.pid) t.groupPid = child.pid;
+    const tree = windowsJob && windowsJobLifecycle(child, windowsJob, err => log.error('[hq] Windows Job', err), windows.inspect);
     const logFile = fs.createWriteStream(path.join(runsDir, `${runId}.log`), { flags: 'a' });
     logFile.write(`### ${new Date().toISOString()} ${agent.kind} ${bin} ${args.filter((a) => a !== prompt).join(' ')}\n### PROMPT\n${prompt}\n### OUTPUT\n`);
-    if (lane) { t.directRoot = lane.root; delete t.groupPid; store.flush(); } // Ghi ý định trước spawn, kể cả khi server mất điện.
-    const child = spawn(bin, args, { cwd: t.worktree, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
-    if (lane && child.pid) t.groupPid = child.pid;
-    const L = { lane, child, run, ticket: t, agent, mode, decision: null, lastText: '', result: null, logFile, lastTool: '' };
+    const L = { lane, child, tree, run, ticket: t, agent, mode, decision: null, lastText: '', result: null, logFile, lastTool: '' };
     starting.delete(runId);
     live.set(runId, L);
 
@@ -576,11 +590,16 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     if (endStdin) child.stdin.end();
 
     child.on('error', (err) => { L.spawnError = err.message; });
+    // Tiến trình cháu có thể giữ stdout mở sau khi CLI thoát.
+    child.once('exit', () => {
+      if (tree) { L.finishing = true; tree.drain(); }
+    });
     child.on('close', async (code) => {
       clearTimeout(idle);
       if (buf.trim()) for (const e of parse(buf.trim())) onEvent(e);
       L.finishing = true;
-      if (process.platform !== 'win32') await (L.drain ||= drainGroup(child.pid));
+      if (tree) await tree.drain();
+      else await (L.drain ||= drainGroup(child.pid));
       if (L.verifyOwner) {
         try { releaseVerify(); } catch (err) { log.error('[hq] Nhả khóa verify', err); }
       }
@@ -588,9 +607,9 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
       hook('Stop');
       setTimeout(() => hook('SessionEnd', { reason: 'exit' }), 5000);
       finish(L, code).catch((err) => { log.error('[hq] finish', err); note(t, 'hệ thống', `Lỗi khi kết thúc: ${err.message}`, 'error'); t.status = 'blocked'; })
-        .finally(() => { t.lock = null; delete t.groupPid; delete t.directRoot; live.delete(runId); store.save(); kick(); });
+        .finally(() => { t.lock = null; delete t.groupPid; delete t.windowsJob; delete t.directRoot; live.delete(runId); store.save(); kick(); });
     });
-    if (lane) {
+    if (lane || windowsJob) {
       try { store.flush(); }
       catch (err) { log.error('[hq] Ghi nhóm tiến trình', err); stopRun(runId); }
     } else store.save();
@@ -852,9 +871,8 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const L = live.get(runId);
     if (!L) return false;
     L.stopped = true;
-    if (process.platform !== 'win32') { L.drain ||= drainGroup(L.child.pid); return true; }
-    try { L.child.kill('SIGTERM'); } catch { /* đã thoát */ }
-    setTimeout(() => { try { L.child.kill('SIGKILL'); } catch { /* đã thoát */ } }, 5000).unref();
+    if (L.tree) L.tree.stop();
+    else L.drain ||= drainGroup(L.child.pid);
     return true;
   }
 
@@ -863,8 +881,10 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
     const t = store.ticket(id);
     if (!t) throw new Error('Không có ticket');
     if (t.recoveryHold) {
-      if (op !== 'retry' || groupExists(t.groupPid) || text.trim() !== 'đã kiểm tra tiến trình') throw new Error('Cần xác minh nhóm tiến trình cũ trước khi chạy lại');
-      delete t.recoveryHold; delete t.groupPid; delete t.directRoot;
+      if (op !== 'retry' || text.trim() !== 'đã kiểm tra tiến trình' || groupExists(t.groupPid, platform) ||
+          (t.windowsJob && await windows.inspect(t.windowsJob))) throw new Error('Cần xác minh nhóm tiến trình cũ trước khi chạy lại');
+      if (!t.recoveryHold) throw new Error('Một yêu cầu khác đã mở lại ticket');
+      delete t.recoveryHold; delete t.groupPid; delete t.windowsJob; delete t.directRoot;
     }
     if (starting.has(t.lock)) throw new Error('Ticket đang chuẩn bị worktree. Hãy thử lại khi lượt chạy xuất hiện.');
     const busy = Boolean(t.lock && live.has(t.lock));
@@ -947,7 +967,6 @@ export function createEngine({ store, dataDir, port, emitHook = () => {}, log = 
         if (readOnly) throw new Error('Chỉ lượt ghi đang chạy được xác minh');
         if (!['test', 'build', 'e2e'].includes(a.kind)) throw new Error('Chọn test, build hoặc e2e');
         if (L.lane && t.scope?.length && a.kind !== 'test') throw new Error('Build Next có thể cập nhật cấu hình chung. Giao ticket xác minh toàn dự án sau các việc ghi.');
-        if (process.platform === 'win32') throw new Error('Xác minh cần nhóm tiến trình POSIX');
         if (L.verifying) throw new Error('Lượt này đang xác minh');
         if (!L.verifyOwner) reserveVerify(L, t.worktree);
         L.verifyOwner = true;

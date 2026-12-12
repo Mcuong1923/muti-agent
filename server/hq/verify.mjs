@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import net from 'node:net';
+import { prepareCommand } from './process.mjs';
 
 async function probePort(port) {
   const socket = net.createServer();
@@ -36,7 +37,7 @@ export function reserveVerify(run, cwd) {
     if (err.code === 'EEXIST') throw new Error('Khóa verify đang bận. Thử lại sau. Nếu lượt cũ bị ngắt, kiểm tra nhóm tiến trình trước khi dọn ' + lock);
     throw err;
   }
-  fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ serverPid: process.pid, groupPid: run.child.pid, ticket: run.ticket.id, cwd }));
+  fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ serverPid: process.pid, groupPid: run.child.pid, windowsJob: run.ticket.windowsJob, ticket: run.ticket.id, cwd }));
 }
 
 export function releaseVerify() {
@@ -49,7 +50,8 @@ export async function verify(kind, { cwd, ticket }) {
   const env = { ...process.env, OFFICE_DIST_DIR: '.next-verify-' + ticket.toLowerCase(), E2E_OUT: 'test-results-' + ticket.toLowerCase() };
   delete env.TURBOPACK;
   const run = (cmd, args) => new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd, env, stdio: 'inherit' });
+    const command = prepareCommand(cmd, args, { cwd, env });
+    const child = spawn(command.file, command.args, { cwd, env, stdio: 'inherit', ...command.options });
     child.once('error', reject);
     child.once('close', (code) => code === 0 ? resolve() : reject(new Error('Xác minh lỗi: ' + cmd + ' (' + code + ')')));
   });
