@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import http from 'node:http';
 import { createHq } from '../server/hq/api.mjs';
@@ -29,13 +29,22 @@ test('fake-agent chỉ chạy trong fixture với ticket hợp lệ', () => {
   fs.mkdirSync(scripts);
   const fake = path.join(scripts, 'fake-agent.mjs');
   fs.copyFileSync(path.join(ROOT, 'test/fake-agent.mjs'), fake);
-  const run = (cwd, env, args) => execFileSync(process.execPath, [fake, ...args], {
+  const run = (cwd, env, args, entry = [fake]) => execFileSync(process.execPath, [...entry, ...args], {
     cwd, env, input: 'Tạo rac.txt', stdio: ['pipe', 'pipe', 'pipe'],
   });
   const fakeEnv = { ...process.env, HQ_AGENT: 'fixture', HQ_TICKET: 'T-25' };
   run(repo, fakeEnv, []); // Tự phát hiện bởi node --test
+  run(repo, fakeEnv, ['models', '--fixture-agent']);
+  run(repo, fakeEnv, ['--fixture-agent'], [
+    '--import', pathToFileURL(fake).href, '--eval', '', '--', 'entry-khong-ton-tai',
+  ]);
   assert.throws(() => run(repo, fakeEnv, ['--fixture-agent']), /cwd trong fixture/);
   assert.throws(() => run(scripts, process.env, ['--fixture-agent']), /ticket giả hợp lệ/);
+  if (process.platform !== 'win32') {
+    const alias = path.join(tmp, 'fake-agent-link.mjs');
+    fs.symlinkSync(fake, alias);
+    assert.throws(() => run(repo, fakeEnv, ['--fixture-agent'], ['--preserve-symlinks-main', alias]), /cwd trong fixture/);
+  }
   assert.deepEqual(fs.readdirSync(repo), ['test']);
   assert.deepEqual(fs.readdirSync(scripts), ['fake-agent.mjs']);
 });
