@@ -1,0 +1,67 @@
+{
+  "ticket": "T-115",
+  "run": "R-231",
+  "utc": "2026-12-12T12:56:00.776382+00:00",
+  "node": "v24.22.2",
+  "platform": "macOS",
+  "source_file_count": 796,
+  "source_differences": {},
+  "build_id": "EXbdK9V0C7Zre1x8oEd-7",
+  "commands": [
+    {
+      "command": "node --test test/*.test.mjs tests/unit/*.test.mjs",
+      "exit": 0,
+      "tests": 479,
+      "pass": 478,
+      "skip": 1,
+      "fail": 0,
+      "log": "unit-tests.log"
+    },
+    {
+      "command": "npx eslint .",
+      "exit": 0,
+      "log": "eslint.log"
+    },
+    {
+      "command": "node scripts/module-map.mjs --check",
+      "exit": 0,
+      "log": "module-map.log"
+    },
+    {
+      "command": "OFFICE_DIST_DIR=.next-verify npm run build -- --webpack",
+      "exit": 0,
+      "log": "build.log",
+      "environment": "env -u TURBOPACK"
+    },
+    {
+      "command": "node scripts/hq-simulate.mjs",
+      "exit": 0,
+      "log": "simulation.log",
+      "output": "simulation.json",
+      "published_values_match": true,
+      "real_fake_agent_pass": 40
+    }
+  ],
+  "environment": {
+    "PATH_prefix": "/opt/homebrew/opt/node@24/bin",
+    "TMPDIR": "$PWD/.next-verify/cache/t-115-r231/tmp",
+    "NO_PROXY": "127.0.0.1,localhost",
+    "no_proxy": "127.0.0.1,localhost"
+  },
+  "limitations": [
+    "Five original dependency reports unavailable; current exact public version verified instead of claiming those reports restored",
+    "Three old evidence hashes superseded; gate-flow source is approved T-135 and matches public ref",
+    "Simulation misses wall and busy-seat targets; total review waiting is 18 minutes",
+    "Verified ref precedes T-141; no claim for later HEAD or exact final CI 3 OS; no CI initiated"
+  ],
+  "source_manifest_sha256": "91383c36220d1d1b53c91d4774d3e30a617dc0e3c5f9d17d6fb0285229e64464",
+  "verified_ref": "066d9172da8837a51d84461eca765ac347d99e58",
+  "public_version_comparison": {
+    "matched_blobs": 796,
+    "matched_tested_sha256": 796,
+    "public_blob_count": 796,
+    "evidence": "verified-comparison.json",
+    "includes_T112_T114": true,
+    "includes_T141": false
+  }
+}

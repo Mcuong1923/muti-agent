@@ -1,0 +1,94 @@
+{
+  "source": "docs/hq-simulation.md",
+  "source_sha256": "deb79dff1988a75d92055e2572eee9dd7f2842a3bd46b09ef769193c2051fae4",
+  "identical_workload": true,
+  "comparisons": {
+    "before": {
+      "expected": {
+        "wall": 115,
+        "agent": 400,
+        "seats": 3.4782608695652173,
+        "machine": 0,
+        "wait": 31,
+        "review": 48,
+        "reviewCount": 20,
+        "reject": 4,
+        "gateCount": 0,
+        "gateMinutes": 0,
+        "caught": 0,
+        "roles": {
+          "dev": 312,
+          "lead": 48,
+          "tester": 40
+        }
+      },
+      "actual": {
+        "wall": 115,
+        "agent": 400.0,
+        "seats": 3.4782608695652173,
+        "machine": 0,
+        "wait": 31,
+        "review": 48,
+        "reviewCount": 20,
+        "reject": 4,
+        "gateCount": 0,
+        "gateMinutes": 0.0,
+        "caught": 0,
+        "roles": {
+          "dev": 312.0,
+          "lead": 48.0,
+          "tester": 40.0
+        }
+      },
+      "match": true,
+      "fixture_passed": 20
+    },
+    "after": {
+      "expected": {
+        "wall": 84,
+        "agent": 330,
+        "seats": 3.9285714285714284,
+        "machine": 44,
+        "wait": 18,
+        "review": 8,
+        "reviewCount": 4,
+        "reject": 0,
+        "gateCount": 24,
+        "gateMinutes": 24,
+        "caught": 4,
+        "roles": {
+          "dev": 312,
+          "reviewer": 8,
+          "tester": 10
+        }
+      },
+      "actual": {
+        "wall": 84,
+        "agent": 330.0,
+        "seats": 3.9285714285714284,
+        "machine": 44,
+        "wait": 18,
+        "review": 8,
+        "reviewCount": 4,
+        "reject": 0,
+        "gateCount": 24,
+        "gateMinutes": 24.0,
+        "caught": 4,
+        "roles": {
+          "dev": 312.0,
+          "reviewer": 8.0,
+          "tester": 10.0
+        }
+      },
+      "match": true,
+      "fixture_passed": 20
+    }
+  },
+  "targets": {
+    "wall_60_70": false,
+    "busy_seats_gt5": false,
+    "review_execution_lt15": true,
+    "review_wait_lt15": false,
+    "reject_lt15percent": true
+  }
+}

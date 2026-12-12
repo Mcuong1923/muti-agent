@@ -1,0 +1,104 @@
+[
+  {
+    "file": "server/hq/ui/t104-evidence.md",
+    "expected": "10b8a128437a686de193c1bef3ec4c4947a917e1b0c3ea2f8f29d1e60afcc88e",
+    "actual": "10b8a128437a686de193c1bef3ec4c4947a917e1b0c3ea2f8f29d1e60afcc88e",
+    "match": true
+  },
+  {
+    "file": "test/hq-gate-flow.test.mjs",
+    "expected": "6a37e8b56e22f38f8fb3b92a100550102573e9b9350f4d1d4c798463ae1d1b4e",
+    "actual": "72cea29b51b28b3b9494d50273103ceddfb44ae2b7aad85eb6729122e64de1ed",
+    "match": false
+  },
+  {
+    "file": "docs/hq-simulation.md",
+    "expected": "deb79dff1988a75d92055e2572eee9dd7f2842a3bd46b09ef769193c2051fae4",
+    "actual": "deb79dff1988a75d92055e2572eee9dd7f2842a3bd46b09ef769193c2051fae4",
+    "match": true
+  },
+  {
+    "file": "qa/t-103/qa-report.md",
+    "expected": "b26b6caf7bf8e2a7829addf7a2ea6c546fd2fcabf025651cd9743341a3e16d46",
+    "actual": "b26b6caf7bf8e2a7829addf7a2ea6c546fd2fcabf025651cd9743341a3e16d46",
+    "match": true
+  },
+  {
+    "file": "server/hq/api.mjs",
+    "expected": "b6ac675b745afaf201c9b90ef54df377705f3da8cd2d24db19ced26337c69653",
+    "actual": "053488675f8990454035e4e2335621f74de46cd011e93f939289376400d192f1",
+    "match": false
+  },
+  {
+    "file": "server/hq/metrics.mjs",
+    "expected": "ead996f1e5d0eb00dcb1a18c13a674aefbaf90ea3401ec5db7548cde43790734",
+    "actual": "ead996f1e5d0eb00dcb1a18c13a674aefbaf90ea3401ec5db7548cde43790734",
+    "match": true
+  },
+  {
+    "file": "server/hq/ui/app.js",
+    "expected": "89ccb8a9215a18e4ac0a7806dcc10169b4acfb3b8c23d42f0eb143386d6c5644",
+    "actual": "12b1287d9c4cec072bb513a4cf6748366a6f83732f27589119285a4d25b8f461",
+    "match": false
+  },
+  {
+    "file": "server/hq/ui/metrics-ui.js",
+    "expected": "45916d1f2dcf9076b80156446ba33dc117b52aba63a8c088aa7859b1aa806f28",
+    "actual": "45916d1f2dcf9076b80156446ba33dc117b52aba63a8c088aa7859b1aa806f28",
+    "match": true
+  },
+  {
+    "file": "test/hq-metrics.test.mjs",
+    "expected": "4313c73846b0716b73795d0e99c1d15d456b79b35b165dc19735d20565ccd06d",
+    "actual": "4313c73846b0716b73795d0e99c1d15d456b79b35b165dc19735d20565ccd06d",
+    "match": true
+  },
+  {
+    "file": "test/hq-ui.test.mjs",
+    "expected": "2fe6254ea8c953bd555a83e9f2658f538d1ec56c5aace14232d6dddd9c8f46d5",
+    "actual": "2fe6254ea8c953bd555a83e9f2658f538d1ec56c5aace14232d6dddd9c8f46d5",
+    "match": true
+  },
+  {
+    "file": "qa/t-103/01-metrics-desktop-all.png",
+    "expected": "6998bb0fba90349d99e91c95ffceaf18fd85ecdd09941897a0d9ca02f46f2ca7",
+    "actual": "6998bb0fba90349d99e91c95ffceaf18fd85ecdd09941897a0d9ca02f46f2ca7",
+    "match": true
+  },
+  {
+    "file": "qa/t-103/02-metrics-desktop-filtered.png",
+    "expected": "550a382499f9bed9a30e3aa3efcbf617e842c4224bc32561f822cae978518c81",
+    "actual": "550a382499f9bed9a30e3aa3efcbf617e842c4224bc32561f822cae978518c81",
+    "match": true
+  },
+  {
+    "file": "qa/t-103/03-settings-ci-desktop.png",
+    "expected": "50ee40a1463753c95bde487d77554e73de60ffde4e272cc64d42c9aedab153c1",
+    "actual": "50ee40a1463753c95bde487d77554e73de60ffde4e272cc64d42c9aedab153c1",
+    "match": true
+  },
+  {
+    "file": "qa/t-103/04-metrics-mobile.png",
+    "expected": "7dfbd5351d395e7fee3af14d4f246e013f7d41f45c8ab2d3b1e811a5097c2bae",
+    "actual": "7dfbd5351d395e7fee3af14d4f246e013f7d41f45c8ab2d3b1e811a5097c2bae",
+    "match": true
+  },
+  {
+    "file": "qa/t-103/05-settings-ci-mobile.png",
+    "expected": "b95568743b00cae1771e41451e5399eee61aa5946cec5d34c06d38f721d944c2",
+    "actual": "b95568743b00cae1771e41451e5399eee61aa5946cec5d34c06d38f721d944c2",
+    "match": true
+  },
+  {
+    "file": "server/hq/git.mjs",
+    "expected": "f0dd6de80c900992b69cb3df75afbcc3e60c159d13c63bd205e07bc0d6254c59",
+    "actual": "f0dd6de80c900992b69cb3df75afbcc3e60c159d13c63bd205e07bc0d6254c59",
+    "match": true
+  },
+  {
+    "file": "test/hq-windows-paths.test.mjs",
+    "expected": "cdc5c396746da3067b9a67b1b2a2f4c9af519f046b20ffbb7783f856cc81c7f0",
+    "actual": "cdc5c396746da3067b9a67b1b2a2f4c9af519f046b20ffbb7783f856cc81c7f0",
+    "match": true
+  }
+]
